@@ -27,6 +27,10 @@ pnpm-debug.log*
 
 # Prisma
 prisma/migrations/
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
 
 # PM2
 .pm2/
