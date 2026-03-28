@@ -28,7 +28,16 @@
     "status": "pm2 status",
     "logs": "pm2 logs",
 
-    "setup": "pnpm install && pnpm db:generate"
+    "setup": "pnpm install && pnpm db:generate && pnpm db:push"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@nestjs/core",
+      "@prisma/client",
+      "prisma",
+      "esbuild",
+      "vue-demi"
+    ]
   },
   "engines": {
     "node": ">=20.0.0",
