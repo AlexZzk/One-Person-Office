@@ -2,10 +2,10 @@ import { Module } from '@nestjs/common'
 import { HealthModule } from './health/health.module'
 
 /**
- * 员工服务根模块
+ * 人员服务根模块（person-service）
  *
  * Phase E1 将在此注册：
- *   - EmployeeModule（员工 CRUD）
+ *   - PersonModule（Person CRUD，含 Cognition 管理）
  *   - ChatModule（1对1对话）
  *
  * Phase E2 将注册：

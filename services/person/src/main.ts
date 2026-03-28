@@ -8,9 +8,9 @@ async function bootstrap() {
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }))
   app.enableCors()
 
-  const port = process.env.EMPLOYEE_PORT || 8081
+  const port = process.env.PERSON_PORT || 8081
   await app.listen(port)
-  console.log(`[employee-service] running on port ${port}`)
+  console.log(`[person-service] running on port ${port}`)
 }
 
 bootstrap()
