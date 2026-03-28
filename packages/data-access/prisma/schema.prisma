@@ -42,14 +42,18 @@ model Person {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  // 身份层（Identity）
-  name               String
-  role               String                           // 职能/头衔，如 "产品经理"
+  // Identity（身份标识）：这个人「叫什么、是谁」的客观事实
+  name          String
+  role          String                               // 职能/头衔，如 "产品经理"
+  avatarAssetId String?
+
+  // SOUL（灵魂）：这个人「是什么样的人」的性格核心
+  // 构成 AI Prompt 中 Persona 部分的唯一来源
+  // 注意：SOUL 仅指性格特质，不是 Person 所有系统的统称
   backstory          String?
   personality        String   @default("[]")          // JSON 数组: ["严谨","好奇"]
   values             String   @default("[]")          // JSON 数组: ["效率优先"]
   communicationStyle String?
-  avatarAssetId      String?
 
   // 状态层（State）
   activityStatus  String   @default("offline")        // ActivityStatus

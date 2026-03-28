@@ -186,11 +186,12 @@ Company ←──关联──► Tool     （可选，公司可无工具）
 
 | 术语 | 含义 |
 |------|------|
-| Person | 系统中所有「人」的基础实体，通过认知类型（AI/ROBOT/HUMAN）区分，通过 Cognition 组合挂载认知层 |
-| Cognition（认知层） | Person 的可选思维配置；LLM 模式驱动 AI，RULE 模式驱动 ROBOT，HUMAN 类型无需此配置 |
+| Person | 系统中所有「人」的基础实体，由 8 个独立系统组成（Identity/SOUL/Capability/Memory/Reflection/Relationship/Action/Cognition） |
+| SOUL（灵魂） | Person 8 个系统之一，专指「这个人是什么样的人」——性格、价值观、沟通风格。是构建 AI Persona 的唯一来源。注意：SOUL 不是所有系统的统称 |
+| Cognition（认知驱动） | Person 的可选思维配置（组合挂载）；LLM 模式驱动 AI，RULE 模式驱动 ROBOT，HUMAN 类型不需要 |
+| Action（行动） | Person 的 TodoList，记录「打算做什么」，驱动 Worker 执行引擎的工作循环 |
 | Employee（员工） | 不是一种类型，而是 Person 在某公司内的角色身份，由公司模块的 company_member 表维护 |
 | Worker | 不是一种类型，而是 Person 处于任务执行状态时的运行时称谓 |
-| SOUL | Person 的完整内在世界：身份、能力、记忆、反思、关系五层结构 |
 | Tool（工具） | 独立资产，有唯一拥有者（公司或 Person）；拥有者可授权他人使用；可直接调用，无需 Person 或 Company |
 | 工具副本 | 公司出售工具时，买方获得一份独立副本（新资产），原工具不变 |
 | 实体独立原则 | Person/Company/Tool 均可独立存在和使用，相互关联为可选行为 |

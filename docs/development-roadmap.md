@@ -47,12 +47,13 @@
 **目标**：定义真正的「人」，创建一个有人格的 AI 类型 Person，通过 API 与他对话
 
 **开发内容**：
-- Prisma schema：Person（Identity + Capability + State） + Cognition（LLM 模式）
+- Prisma schema：Person（Identity + SOUL + State）+ Cognition（LLM 模式）+ TodoItem（Action 层）
 - `person-service`：Person CRUD，支持 AI / HUMAN / ROBOT 三种认知类型
 - Cognition 管理：LLM 配置（provider/model/token），credential 与 model_preference 分离
-- `worker-engine` 最小版：收到消息 → 加载 SOUL → 构建 Prompt → 调用 AI → 返回响应
+- 消息接收：`POST /persons/:id/messages`，intent 区分 COMMAND / CHAT，转 TodoItem 或直接响应
+- `worker-engine` 最小版：轮询 TodoItem → 加载 SOUL → 构建 Prompt → 调用 AI → 返回响应
 - `gateway-service` 最小版：路由转发 + JWT 鉴权
-- 共享类型：PersonDTO、CognitionDTO、ChatMessageDTO
+- 共享类型：PersonDTO（含独立的 identity / soul 字段）、TodoItem、SendMessageDTO
 
 **验收**：
 ```
