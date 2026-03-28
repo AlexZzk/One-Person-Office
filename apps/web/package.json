@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@claw/shared": "workspace:*",
+    "@element-plus/icons-vue": "^2.3.2",
     "axios": "^1.6.7",
     "element-plus": "^2.5.6",
     "pinia": "^2.1.7",

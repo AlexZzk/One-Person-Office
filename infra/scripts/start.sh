@@ -69,21 +69,32 @@ command -v pm2 &> /dev/null || { npm install -g pm2; info "已安装 PM2"; }
 # 检查 .env
 [ -f ".env" ] || { cp .env.example .env; warn "已创建 .env，请编辑配置后重新运行"; exit 0; }
 
-# 检查 PostgreSQL
-pg_isready -h localhost -p 5432 &> /dev/null || error "PostgreSQL 未运行，请先启动 PostgreSQL（或运行 ./infra/scripts/start.sh --docker 仅启动基础设施）"
-info "PostgreSQL 连接正常"
+# 检查数据库（根据 DATABASE_URL 类型决定）
+DB_URL=$(grep DATABASE_URL .env | cut -d'=' -f2-)
+if [[ "$DB_URL" == file:* ]]; then
+  info "数据库：SQLite（本地文件模式，无需数据库服务）"
+else
+  pg_isready -h localhost -p 5432 &> /dev/null || error "PostgreSQL 未运行，请先启动 PostgreSQL"
+  info "PostgreSQL 连接正常"
+fi
 
-# 检查 Redis
-redis-cli ping &> /dev/null || error "Redis 未运行，请先启动 Redis"
-info "Redis 连接正常"
+# 检查 Redis（仅 E2+ 阶段需要）
+if grep -q "^REDIS_URL=" .env 2>/dev/null; then
+  redis-cli ping &> /dev/null || warn "Redis 未运行（E1 阶段不影响使用，E2+ 需要）"
+fi
 
 echo ""
 echo "⏳ 安装依赖..."
 pnpm install
 
 echo ""
-echo "⏳ 执行数据库迁移..."
-pnpm db:migrate
+echo "⏳ 初始化数据库..."
+DB_URL=$(grep DATABASE_URL .env | cut -d'=' -f2-)
+if [[ "$DB_URL" == file:* ]]; then
+  pnpm db:push   # SQLite：直接推送 schema，无需迁移历史
+else
+  pnpm db:migrate  # PostgreSQL：走迁移文件
+fi
 
 echo ""
 echo "⏳ 构建所有服务..."

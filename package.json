@@ -17,6 +17,7 @@
     "infra:logs": "docker compose -f infra/docker-compose.yml logs -f",
 
     "db:generate": "pnpm --filter @claw/data-access db:generate",
+    "db:push": "pnpm --filter @claw/data-access db:push",
     "db:migrate": "pnpm --filter @claw/data-access db:migrate",
     "db:migrate:dev": "pnpm --filter @claw/data-access db:migrate:dev",
     "db:studio": "pnpm --filter @claw/data-access db:studio",
@@ -27,7 +28,16 @@
     "status": "pm2 status",
     "logs": "pm2 logs",
 
-    "setup": "pnpm install && pnpm db:generate"
+    "setup": "pnpm install && pnpm db:generate && pnpm db:push"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@nestjs/core",
+      "@prisma/client",
+      "prisma",
+      "esbuild",
+      "vue-demi"
+    ]
   },
   "engines": {
     "node": ">=20.0.0",
