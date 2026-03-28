@@ -74,6 +74,7 @@ model Person {
   // 关联
   skills        Skill[]
   cognition     Cognition?           // 认知层，HUMAN 类型为 null
+  todoItems     TodoItem[]           // 行动层：待办列表
   conversations Conversation[]
   reflections   ReflectionRecord[]
   behaviorLogs  BehaviorLog[]
@@ -204,6 +205,38 @@ model BehaviorLog {
 
   @@index([personId])
   @@map("behavior_logs")
+}
+
+// =============================================================================
+// Action 层：TodoItem（行动待办列表）
+//
+// TodoSourceType: "COMMAND"|"DELEGATION"|"REFLECTION"|"SCHEDULE"|"SELF"
+// TodoStatus:     "pending"|"in_progress"|"done"|"cancelled"|"deferred"
+// =============================================================================
+
+model TodoItem {
+  id          String   @id @default(cuid())
+  personId    String
+  title       String
+  description String?
+  priority    Int      @default(50)        // 0-100，越高越优先
+  status      String   @default("pending") // TodoStatus
+
+  sourceType     String                    // TodoSourceType
+  sourceId       String?                   // 来源记录 ID
+  sourcePersonId String?                   // 发起人 Person ID（DELEGATION 时有值）
+
+  interruptable Boolean   @default(true)   // 执行中能否被更高优先级任务打断
+  dueAt         DateTime?
+
+  createdAt   DateTime  @default(now())
+  startedAt   DateTime?
+  completedAt DateTime?
+
+  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@index([personId, status])
+  @@map("todo_items")
 }
 
 // =============================================================================

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "build": "pnpm -r build",
+    "build": "pnpm --filter @claw/shared build && pnpm --filter @claw/data-access build && pnpm --filter !@claw/shared --filter !@claw/data-access -r build",
     "lint": "pnpm -r lint",
 
     "dev:gateway": "pnpm --filter @claw/gateway-service dev",
@@ -28,7 +28,7 @@
     "status": "pm2 status",
     "logs": "pm2 logs",
 
-    "setup": "pnpm install && pnpm db:generate && pnpm db:push"
+    "setup": "pnpm install && pnpm --filter @claw/shared build && pnpm --filter @claw/data-access build && pnpm db:generate && pnpm db:push"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
