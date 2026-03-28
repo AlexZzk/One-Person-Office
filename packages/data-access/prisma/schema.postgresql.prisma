@@ -1,0 +1,35 @@
+// ClawOffice Prisma Schema - PostgreSQL 完整版（Phase E2+ 使用）
+// ─────────────────────────────────────────────────────────────────────────────
+// 使用方式：
+//   1. 将 .env 中 DATABASE_URL 改为 PostgreSQL 连接串
+//   2. 将 schema.prisma 中的 provider 改为 "postgresql"
+//   3. 取消 pgvector 扩展注释
+//   4. 执行 pnpm db:migrate:dev
+// ─────────────────────────────────────────────────────────────────────────────
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [pgvector(map: "vector")]
+}
+
+// 其余表结构与 schema.prisma 相同（Employee、Skill、BrainConfig 等）
+// 额外新增：EpisodicMemory（向量记忆）
+
+model EpisodicMemory {
+  id         String                      @id @default(cuid())
+  employeeId String
+  content    String
+  embedding  Unsupported("vector(1536)")?  // 语义向量，pgvector 存储
+  sourceType String                      // "conversation" | "task" | "reflection"
+  sourceId   String?
+  createdAt  DateTime                    @default(now())
+
+  @@index([employeeId])
+  @@map("episodic_memories")
+}

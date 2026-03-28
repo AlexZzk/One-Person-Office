@@ -1,77 +1,70 @@
 // ClawOffice Prisma Schema
-// 当前版本：骨架 + Phase E1 员工模块核心实体
-// 向量支持：启用 pgvector 扩展（Phase E2 记忆系统使用）
+// ─────────────────────────────────────────────────────────────────────────────
+// 数据库支持：
+//   SQLite（默认，无需安装数据库）  DATABASE_URL=file:./clawoffice.db
+//   PostgreSQL（生产/E2+阶段）     DATABASE_URL=postgresql://...
+//
+// 阶段说明：
+//   E1（当前）：核心员工实体，SQLite / PostgreSQL 均可
+//   E2+：记忆向量检索，需要切换到 PostgreSQL + pgvector
+// ─────────────────────────────────────────────────────────────────────────────
 
 generator client {
-  provider        = "prisma-client-js"
-  previewFeatures = ["postgresqlExtensions"]
+  provider = "prisma-client-js"
 }
 
 datasource db {
-  provider   = "postgresql"
-  url        = env("DATABASE_URL")
-  extensions = [pgvector(map: "vector")]
+  provider = "sqlite"   // 开发阶段：sqlite | 生产/E2+阶段：postgresql
+  url      = env("DATABASE_URL")
 }
 
 // =============================================================================
-// 员工模块（Phase E1）
+// 员工模块 Phase E1
+// 注：SQLite 不支持原生枚举和数组，用 String 代替，应用层负责校验合法值
 // =============================================================================
 
-enum EmployeeType {
-  AI
-  HUMAN
-  HYBRID
-}
-
-enum EmployeeStatus {
-  ACTIVE
-  INACTIVE
-  PENDING_ACTIVATION // 员工转移后，等待新拥有者配置 credential
-}
-
-enum ActivityStatus {
-  idle
-  busy
-  reflecting
-  wandering // 办公室模块启用后激活
-  offline
-}
+// EmployeeType:  "AI" | "HUMAN" | "HYBRID"
+// EmployeeStatus: "ACTIVE" | "INACTIVE" | "PENDING_ACTIVATION"
+// ActivityStatus: "idle" | "busy" | "reflecting" | "wandering" | "offline"
 
 model Employee {
-  id        String         @id @default(cuid())
-  type      EmployeeType
-  status    EmployeeStatus @default(ACTIVE)
-  createdAt DateTime       @default(now())
-  updatedAt DateTime       @updatedAt
+  id        String   @id @default(cuid())
+  type      String   @default("AI")        // EmployeeType
+  status    String   @default("ACTIVE")    // EmployeeStatus
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   // 身份层（Identity）
   name               String
   role               String
   backstory          String?
-  personality        String[]
-  values             String[]
+  personality        String   @default("[]") // JSON 数组: ["严谨","好奇"]
+  values             String   @default("[]") // JSON 数组: ["效率优先"]
   communicationStyle String?
   avatarAssetId      String?
 
   // 状态层（State）
-  activityStatus  ActivityStatus @default(offline)
+  activityStatus  String   @default("offline") // ActivityStatus
   currentActivity String?
-  isOnline        Boolean        @default(false)
+  isOnline        Boolean  @default(false)
   lastSeenAt      DateTime?
-  locationX       Float?         // 办公室位置预留
+  locationX       Float?                        // 办公室位置预留
   locationY       Float?
   locationRoomId  String?
 
   // 市场模块预留
   isTransferable Boolean @default(true)
 
-  // 关联
-  skills      Skill[]
-  brainConfig BrainConfig?
+  // Phase E2 记忆命名空间预留
+  episodicMemoryNs String?
+  semanticMemoryNs String?
 
-  // Phase E2：记忆系统（命名空间，实际数据在 pgvector 表中）
-  episodicMemoryNs String? // 情节记忆向量命名空间
-  semanticMemoryNs String? // 知识记忆向量命名空间
+  // 关联
+  skills           Skill[]
+  brainConfig      BrainConfig?
+  conversations    Conversation[]
+  reflections      ReflectionRecord[]
+  behaviorLogs     BehaviorLog[]
 
   @@map("employees")
 }
@@ -79,8 +72,9 @@ model Employee {
 model Skill {
   id          String   @id @default(cuid())
   name        String
-  type        String   // 'technical' | 'domain' | 'communication' | 'management' | 'creative'
-  proficiency Int      @default(50) // 0-100
+  // SkillType: "technical"|"domain"|"communication"|"management"|"creative"
+  type        String   @default("technical")
+  proficiency Int      @default(50)           // 0-100
   description String?
   acquiredAt  DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -92,16 +86,16 @@ model Skill {
 }
 
 model BrainConfig {
-  id         String   @id @default(cuid())
-  updatedAt  DateTime @updatedAt
+  id        String   @id @default(cuid())
+  updatedAt DateTime @updatedAt
 
   // 模型偏好（属于员工，随员工转移）
-  provider String // 'anthropic' | 'openai' | 'zhipu' 等
-  model    String // 'claude-sonnet-4-6' | 'gpt-4o' 等
+  provider String   // "anthropic" | "openai" | "zhipu" 等
+  model    String   // "claude-sonnet-4-6" | "gpt-4o" 等
 
   // 访问凭证（属于当前拥有者，员工转移时强制清空）
-  token        String? // 加密存储
-  tokenOwnerId String? // 记录 token 归属的用户 ID
+  token        String? // 加密存储，明文不落库
+  tokenOwnerId String?
 
   employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   employeeId String   @unique
@@ -110,56 +104,84 @@ model BrainConfig {
 }
 
 // =============================================================================
-// Phase E2：记忆系统（向量存储）
+// 对话记录（Phase E1，支持 1 对 1 聊天上下文）
 // =============================================================================
 
-// 情节记忆（经历过的对话和事件）
-// 使用 pgvector 进行语义检索
-model EpisodicMemory {
-  id         String                     @id @default(cuid())
+model Conversation {
+  id         String    @id @default(cuid())
   employeeId String
-  content    String                     // 记忆内容摘要
-  embedding  Unsupported("vector(1536)")? // 向量嵌入（Phase E2 填充）
-  sourceType String                     // 'conversation' | 'task' | 'reflection'
-  sourceId   String?                    // 来源 ID（对话 ID 或任务 ID）
-  createdAt  DateTime                   @default(now())
+  sessionId  String                          // 会话 ID，同一会话复用
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  closedAt   DateTime?
 
-  @@index([employeeId])
-  @@map("episodic_memories")
+  employee Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  @@index([employeeId, sessionId])
+  @@map("conversations")
+}
+
+// MessageRole: "user" | "assistant" | "system"
+model Message {
+  id             String   @id @default(cuid())
+  conversationId String
+  role           String   // MessageRole
+  content        String
+  createdAt      DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId])
+  @@map("messages")
 }
 
 // =============================================================================
-// Phase E3：反思系统
+// Phase E3：反思记录
 // =============================================================================
 
 model ReflectionRecord {
-  id             String   @id @default(cuid())
-  employeeId     String
-  sourceType     String   // 'conversation' | 'task'
-  sourceId       String
-  qualityScore   Float    // 0-10，自评
-  whatWentWell   String?
-  improvements   String?
+  id                String   @id @default(cuid())
+  employeeId        String
+  sourceType        String   // "conversation" | "task"
+  sourceId          String
+  qualityScore      Float    // 0-10，自评
+  whatWentWell      String?
+  improvements      String?
   experienceSummary String
-  skillAdjustments  Json // [{ skillName, delta, reason }]
-  createdAt      DateTime @default(now())
+  skillAdjustments  String   @default("[]") // JSON: [{skillName,delta,reason}]
+  createdAt         DateTime @default(now())
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@index([employeeId])
   @@map("reflection_records")
 }
 
 // =============================================================================
-// Phase E4：行为系统（预留表结构）
+// Phase E4：行为日志
 // =============================================================================
 
 model BehaviorLog {
   id           String   @id @default(cuid())
   employeeId   String
-  behaviorType String   // 'idle_reflection' | 'status_update' | 'wandering' 等
-  triggeredBy  String   // 'idle_loop' | 'schedule' | 'event'
-  result       String?  // 执行结果描述
+  // BehaviorType: "idle_reflection"|"status_update"|"wandering"
+  behaviorType String
+  // TriggerSource: "idle_loop"|"schedule"|"event"
+  triggeredBy  String
+  result       String?
   executedAt   DateTime @default(now())
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@index([employeeId])
   @@map("behavior_logs")
 }
+
+// =============================================================================
+// Phase E2+：向量记忆（PostgreSQL + pgvector 专用）
+// 切换到 PostgreSQL 后，执行 pnpm db:migrate:dev 创建此表并启用向量索引
+// =============================================================================
+
+// EpisodicMemory 表定义见 migrations/postgresql/add_vector_memory.sql
+// 此处保留注释作为文档，避免混淆 SQLite 用户
