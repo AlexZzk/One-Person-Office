@@ -1,0 +1,165 @@
+// ClawOffice Prisma Schema
+// 当前版本：骨架 + Phase E1 员工模块核心实体
+// 向量支持：启用 pgvector 扩展（Phase E2 记忆系统使用）
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [pgvector(map: "vector")]
+}
+
+// =============================================================================
+// 员工模块（Phase E1）
+// =============================================================================
+
+enum EmployeeType {
+  AI
+  HUMAN
+  HYBRID
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  INACTIVE
+  PENDING_ACTIVATION // 员工转移后，等待新拥有者配置 credential
+}
+
+enum ActivityStatus {
+  idle
+  busy
+  reflecting
+  wandering // 办公室模块启用后激活
+  offline
+}
+
+model Employee {
+  id        String         @id @default(cuid())
+  type      EmployeeType
+  status    EmployeeStatus @default(ACTIVE)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  // 身份层（Identity）
+  name               String
+  role               String
+  backstory          String?
+  personality        String[]
+  values             String[]
+  communicationStyle String?
+  avatarAssetId      String?
+
+  // 状态层（State）
+  activityStatus  ActivityStatus @default(offline)
+  currentActivity String?
+  isOnline        Boolean        @default(false)
+  lastSeenAt      DateTime?
+  locationX       Float?         // 办公室位置预留
+  locationY       Float?
+  locationRoomId  String?
+
+  // 市场模块预留
+  isTransferable Boolean @default(true)
+
+  // 关联
+  skills      Skill[]
+  brainConfig BrainConfig?
+
+  // Phase E2：记忆系统（命名空间，实际数据在 pgvector 表中）
+  episodicMemoryNs String? // 情节记忆向量命名空间
+  semanticMemoryNs String? // 知识记忆向量命名空间
+
+  @@map("employees")
+}
+
+model Skill {
+  id          String   @id @default(cuid())
+  name        String
+  type        String   // 'technical' | 'domain' | 'communication' | 'management' | 'creative'
+  proficiency Int      @default(50) // 0-100
+  description String?
+  acquiredAt  DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employeeId String
+
+  @@map("skills")
+}
+
+model BrainConfig {
+  id         String   @id @default(cuid())
+  updatedAt  DateTime @updatedAt
+
+  // 模型偏好（属于员工，随员工转移）
+  provider String // 'anthropic' | 'openai' | 'zhipu' 等
+  model    String // 'claude-sonnet-4-6' | 'gpt-4o' 等
+
+  // 访问凭证（属于当前拥有者，员工转移时强制清空）
+  token        String? // 加密存储
+  tokenOwnerId String? // 记录 token 归属的用户 ID
+
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employeeId String   @unique
+
+  @@map("brain_configs")
+}
+
+// =============================================================================
+// Phase E2：记忆系统（向量存储）
+// =============================================================================
+
+// 情节记忆（经历过的对话和事件）
+// 使用 pgvector 进行语义检索
+model EpisodicMemory {
+  id         String                     @id @default(cuid())
+  employeeId String
+  content    String                     // 记忆内容摘要
+  embedding  Unsupported("vector(1536)")? // 向量嵌入（Phase E2 填充）
+  sourceType String                     // 'conversation' | 'task' | 'reflection'
+  sourceId   String?                    // 来源 ID（对话 ID 或任务 ID）
+  createdAt  DateTime                   @default(now())
+
+  @@index([employeeId])
+  @@map("episodic_memories")
+}
+
+// =============================================================================
+// Phase E3：反思系统
+// =============================================================================
+
+model ReflectionRecord {
+  id             String   @id @default(cuid())
+  employeeId     String
+  sourceType     String   // 'conversation' | 'task'
+  sourceId       String
+  qualityScore   Float    // 0-10，自评
+  whatWentWell   String?
+  improvements   String?
+  experienceSummary String
+  skillAdjustments  Json // [{ skillName, delta, reason }]
+  createdAt      DateTime @default(now())
+
+  @@index([employeeId])
+  @@map("reflection_records")
+}
+
+// =============================================================================
+// Phase E4：行为系统（预留表结构）
+// =============================================================================
+
+model BehaviorLog {
+  id           String   @id @default(cuid())
+  employeeId   String
+  behaviorType String   // 'idle_reflection' | 'status_update' | 'wandering' 等
+  triggeredBy  String   // 'idle_loop' | 'schedule' | 'event'
+  result       String?  // 执行结果描述
+  executedAt   DateTime @default(now())
+
+  @@index([employeeId])
+  @@map("behavior_logs")
+}

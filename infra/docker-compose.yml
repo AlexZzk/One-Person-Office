@@ -1,0 +1,116 @@
+name: clawoffice
+
+services:
+  # ===========================================================================
+  # 基础设施层
+  # ===========================================================================
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-clawoffice}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
+      POSTGRES_DB: ${POSTGRES_DB:-clawoffice}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-clawoffice}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ===========================================================================
+  # 业务服务层（依赖基础设施健康检查通过后启动）
+  # ===========================================================================
+
+  employee:
+    build:
+      context: ..
+      dockerfile: infra/docker/employee.Dockerfile
+    restart: unless-stopped
+    env_file: ../.env
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-clawoffice}:${POSTGRES_PASSWORD:-password}@postgres:5432/${POSTGRES_DB:-clawoffice}
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis:    { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  worker-engine:
+    build:
+      context: ..
+      dockerfile: infra/docker/worker-engine.Dockerfile
+    restart: unless-stopped
+    env_file: ../.env
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-clawoffice}:${POSTGRES_PASSWORD:-password}@postgres:5432/${POSTGRES_DB:-clawoffice}
+      - REDIS_URL=redis://redis:6379
+      - EMPLOYEE_SERVICE_URL=http://employee:8081
+    depends_on:
+      postgres:  { condition: service_healthy }
+      redis:     { condition: service_healthy }
+      employee:  { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8082/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ===========================================================================
+  # 接入层（所有业务服务就绪后启动）
+  # ===========================================================================
+
+  gateway:
+    build:
+      context: ..
+      dockerfile: infra/docker/gateway.Dockerfile
+    restart: unless-stopped
+    env_file: ../.env
+    environment:
+      - EMPLOYEE_SERVICE_URL=http://employee:8081
+      - WORKER_ENGINE_URL=http://worker-engine:8082
+    ports:
+      - "8080:8080"
+    depends_on:
+      employee:      { condition: service_healthy }
+      worker-engine: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  web:
+    build:
+      context: ..
+      dockerfile: infra/docker/web.Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    depends_on:
+      - gateway
+
+volumes:
+  postgres_data:
+  redis_data:
