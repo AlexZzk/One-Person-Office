@@ -39,10 +39,10 @@ services:
   # 业务服务层（依赖基础设施健康检查通过后启动）
   # ===========================================================================
 
-  employee:
+  person:
     build:
       context: ..
-      dockerfile: infra/docker/employee.Dockerfile
+      dockerfile: infra/docker/person.Dockerfile
     restart: unless-stopped
     env_file: ../.env
     environment:
@@ -66,7 +66,7 @@ services:
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-clawoffice}:${POSTGRES_PASSWORD:-password}@postgres:5432/${POSTGRES_DB:-clawoffice}
       - REDIS_URL=redis://redis:6379
-      - EMPLOYEE_SERVICE_URL=http://employee:8081
+      - PERSON_SERVICE_URL=http://person:8081
     depends_on:
       postgres:  { condition: service_healthy }
       redis:     { condition: service_healthy }
@@ -88,12 +88,12 @@ services:
     restart: unless-stopped
     env_file: ../.env
     environment:
-      - EMPLOYEE_SERVICE_URL=http://employee:8081
+      - PERSON_SERVICE_URL=http://person:8081
       - WORKER_ENGINE_URL=http://worker-engine:8082
     ports:
       - "8080:8080"
     depends_on:
-      employee:      { condition: service_healthy }
+      person:        { condition: service_healthy }
       worker-engine: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/health"]

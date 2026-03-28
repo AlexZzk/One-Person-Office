@@ -1,2 +1,2 @@
 export * from './types/common'
-export * from './types/employee'
+export * from './types/person'

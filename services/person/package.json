@@ -1,11 +1,11 @@
 {
-  "name": "@claw/employee-service",
+  "name": "@claw/person-service",
   "version": "0.1.0",
   "private": true,
   "scripts": {
     "build": "nest build",
     "dev": "nest start --watch",
-    "start": "node dist/main",
+    "start": "node --env-file=../../.env dist/main",
     "lint": "eslint src --ext .ts"
   },
   "dependencies": {

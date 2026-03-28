@@ -6,7 +6,7 @@ export class HealthController {
   check() {
     return {
       status: 'ok',
-      service: 'employee-service',
+      service: 'person-service',
       timestamp: new Date().toISOString(),
     }
   }

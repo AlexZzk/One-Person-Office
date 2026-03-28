@@ -4,8 +4,16 @@
 //   SQLite（默认，无需安装数据库）  DATABASE_URL=file:./clawoffice.db
 //   PostgreSQL（生产/E2+阶段）     DATABASE_URL=postgresql://...
 //
+// 核心设计：Person（人）是基础实体，认知层（Cognition）通过组合方式挂载
+//   - HUMAN：无 Cognition（真实人类自行思考，系统只做身份与状态管理）
+//   - AI：Cognition.mode = LLM（通过大语言模型驱动思考）
+//   - ROBOT：Cognition.mode = RULE（通过规则引擎驱动行为，Phase E4+）
+//
+// Employee（员工）是 Person 加入公司后的身份标签，定义在公司模块（company_member 表）
+// Worker 是 Person 处于任务执行状态时的运行时称谓，非独立实体
+//
 // 阶段说明：
-//   E1（当前）：核心员工实体，SQLite / PostgreSQL 均可
+//   E1（当前）：Person 基础实体，SQLite / PostgreSQL 均可
 //   E2+：记忆向量检索，需要切换到 PostgreSQL + pgvector
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -19,36 +27,40 @@ datasource db {
 }
 
 // =============================================================================
-// 员工模块 Phase E1
+// 人员模块 Phase E1
 // 注：SQLite 不支持原生枚举和数组，用 String 代替，应用层负责校验合法值
 // =============================================================================
 
-// EmployeeType:  "AI" | "HUMAN" | "HYBRID"
-// EmployeeStatus: "ACTIVE" | "INACTIVE" | "PENDING_ACTIVATION"
+// CognitiveType:  "AI" | "ROBOT" | "HUMAN"
+// PersonStatus:   "ACTIVE" | "INACTIVE" | "PENDING_ACTIVATION"
 // ActivityStatus: "idle" | "busy" | "reflecting" | "wandering" | "offline"
 
-model Employee {
-  id        String   @id @default(cuid())
-  type      String   @default("AI")        // EmployeeType
-  status    String   @default("ACTIVE")    // EmployeeStatus
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+model Person {
+  id            String   @id @default(cuid())
+  cognitiveType String   @default("AI")      // CognitiveType
+  status        String   @default("ACTIVE")  // PersonStatus
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
-  // 身份层（Identity）
-  name               String
-  role               String
+  // Identity（身份标识）：这个人「叫什么、是谁」的客观事实
+  name          String
+  role          String                               // 职能/头衔，如 "产品经理"
+  avatarAssetId String?
+
+  // SOUL（灵魂）：这个人「是什么样的人」的性格核心
+  // 构成 AI Prompt 中 Persona 部分的唯一来源
+  // 注意：SOUL 仅指性格特质，不是 Person 所有系统的统称
   backstory          String?
-  personality        String   @default("[]") // JSON 数组: ["严谨","好奇"]
-  values             String   @default("[]") // JSON 数组: ["效率优先"]
+  personality        String   @default("[]")          // JSON 数组: ["严谨","好奇"]
+  values             String   @default("[]")          // JSON 数组: ["效率优先"]
   communicationStyle String?
-  avatarAssetId      String?
 
   // 状态层（State）
-  activityStatus  String   @default("offline") // ActivityStatus
+  activityStatus  String   @default("offline")        // ActivityStatus
   currentActivity String?
   isOnline        Boolean  @default(false)
   lastSeenAt      DateTime?
-  locationX       Float?                        // 办公室位置预留
+  locationX       Float?                              // 办公室位置预留
   locationY       Float?
   locationRoomId  String?
 
@@ -60,13 +72,48 @@ model Employee {
   semanticMemoryNs String?
 
   // 关联
-  skills           Skill[]
-  brainConfig      BrainConfig?
-  conversations    Conversation[]
-  reflections      ReflectionRecord[]
-  behaviorLogs     BehaviorLog[]
+  skills        Skill[]
+  cognition     Cognition?           // 认知层，HUMAN 类型为 null
+  todoItems     TodoItem[]           // 行动层：待办列表
+  conversations Conversation[]
+  reflections   ReflectionRecord[]
+  behaviorLogs  BehaviorLog[]
 
-  @@map("employees")
+  @@map("persons")
+}
+
+// =============================================================================
+// 认知层（Cognition）- 组合挂载到 Person
+//
+// CognitionMode: "LLM" | "RULE"
+//
+// LLM 模式（AI cognitiveType）：
+//   - llmProvider / llmModel：模型偏好，属于 Person，随 Person 转移
+//   - llmToken：访问凭证，属于当前拥有者，Person 转移时强制清空
+//
+// RULE 模式（ROBOT cognitiveType，Phase E4+）：
+//   - ruleConfig：规则定义（JSON），描述固定行为逻辑
+// =============================================================================
+
+model Cognition {
+  id        String   @id @default(cuid())
+  updatedAt DateTime @updatedAt
+
+  mode String @default("LLM") // CognitionMode
+
+  // LLM 模式字段
+  llmProvider      String?  // "anthropic" | "openai" | "zhipu" 等
+  llmModel         String?  // "claude-sonnet-4-6" | "gpt-4o" 等
+  llmToken         String?  // 加密存储，明文不落库
+  llmTokenOwnerId  String?  // token 所属者 ID，转移时清空
+
+  // RULE 模式字段（Phase E4+）
+  ruleConfig       String?  // JSON：规则定义
+
+  person   Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+  personId String @unique
+
+  @@map("cognitions")
 }
 
 model Skill {
@@ -79,28 +126,10 @@ model Skill {
   acquiredAt  DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  employeeId String
+  person   Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+  personId String
 
   @@map("skills")
-}
-
-model BrainConfig {
-  id        String   @id @default(cuid())
-  updatedAt DateTime @updatedAt
-
-  // 模型偏好（属于员工，随员工转移）
-  provider String   // "anthropic" | "openai" | "zhipu" 等
-  model    String   // "claude-sonnet-4-6" | "gpt-4o" 等
-
-  // 访问凭证（属于当前拥有者，员工转移时强制清空）
-  token        String? // 加密存储，明文不落库
-  tokenOwnerId String?
-
-  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  employeeId String   @unique
-
-  @@map("brain_configs")
 }
 
 // =============================================================================
@@ -108,17 +137,17 @@ model BrainConfig {
 // =============================================================================
 
 model Conversation {
-  id         String    @id @default(cuid())
-  employeeId String
-  sessionId  String                          // 会话 ID，同一会话复用
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
-  closedAt   DateTime?
+  id        String    @id @default(cuid())
+  personId  String
+  sessionId String                          // 会话 ID，同一会话复用
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  closedAt  DateTime?
 
-  employee Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  person   Person    @relation(fields: [personId], references: [id], onDelete: Cascade)
   messages Message[]
 
-  @@index([employeeId, sessionId])
+  @@index([personId, sessionId])
   @@map("conversations")
 }
 
@@ -142,7 +171,7 @@ model Message {
 
 model ReflectionRecord {
   id                String   @id @default(cuid())
-  employeeId        String
+  personId          String
   sourceType        String   // "conversation" | "task"
   sourceId          String
   qualityScore      Float    // 0-10，自评
@@ -152,9 +181,9 @@ model ReflectionRecord {
   skillAdjustments  String   @default("[]") // JSON: [{skillName,delta,reason}]
   createdAt         DateTime @default(now())
 
-  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
 
-  @@index([employeeId])
+  @@index([personId])
   @@map("reflection_records")
 }
 
@@ -164,7 +193,7 @@ model ReflectionRecord {
 
 model BehaviorLog {
   id           String   @id @default(cuid())
-  employeeId   String
+  personId     String
   // BehaviorType: "idle_reflection"|"status_update"|"wandering"
   behaviorType String
   // TriggerSource: "idle_loop"|"schedule"|"event"
@@ -172,10 +201,42 @@ model BehaviorLog {
   result       String?
   executedAt   DateTime @default(now())
 
-  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
 
-  @@index([employeeId])
+  @@index([personId])
   @@map("behavior_logs")
+}
+
+// =============================================================================
+// Action 层：TodoItem（行动待办列表）
+//
+// TodoSourceType: "COMMAND"|"DELEGATION"|"REFLECTION"|"SCHEDULE"|"SELF"
+// TodoStatus:     "pending"|"in_progress"|"done"|"cancelled"|"deferred"
+// =============================================================================
+
+model TodoItem {
+  id          String   @id @default(cuid())
+  personId    String
+  title       String
+  description String?
+  priority    Int      @default(50)        // 0-100，越高越优先
+  status      String   @default("pending") // TodoStatus
+
+  sourceType     String                    // TodoSourceType
+  sourceId       String?                   // 来源记录 ID
+  sourcePersonId String?                   // 发起人 Person ID（DELEGATION 时有值）
+
+  interruptable Boolean   @default(true)   // 执行中能否被更高优先级任务打断
+  dueAt         DateTime?
+
+  createdAt   DateTime  @default(now())
+  startedAt   DateTime?
+  completedAt DateTime?
+
+  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@index([personId, status])
+  @@map("todo_items")
 }
 
 // =============================================================================
@@ -183,5 +244,5 @@ model BehaviorLog {
 // 切换到 PostgreSQL 后，执行 pnpm db:migrate:dev 创建此表并启用向量索引
 // =============================================================================
 
-// EpisodicMemory 表定义见 migrations/postgresql/add_vector_memory.sql
+// EpisodicMemory 表定义见 schema.postgresql.prisma
 // 此处保留注释作为文档，避免混淆 SQLite 用户

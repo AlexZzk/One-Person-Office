@@ -57,6 +57,9 @@ importers:
         specifier: ^5.10.0
         version: 5.22.0(prisma@5.22.0)
     devDependencies:
+      '@types/node':
+        specifier: ^20.19.37
+        version: 20.19.37
       prisma:
         specifier: ^5.10.0
         version: 5.22.0
@@ -66,49 +69,6 @@ importers:
 
   packages/shared:
     devDependencies:
-      typescript:
-        specifier: ^5.3.0
-        version: 5.9.3
-
-  services/employee:
-    dependencies:
-      '@claw/data-access':
-        specifier: workspace:*
-        version: link:../../packages/data-access
-      '@claw/shared':
-        specifier: workspace:*
-        version: link:../../packages/shared
-      '@nestjs/common':
-        specifier: ^10.3.0
-        version: 10.4.22(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
-      '@nestjs/core':
-        specifier: ^10.3.0
-        version: 10.4.22(@nestjs/common@10.4.22(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@10.4.22)(reflect-metadata@0.2.2)(rxjs@7.8.2)
-      '@nestjs/platform-express':
-        specifier: ^10.3.0
-        version: 10.4.22(@nestjs/common@10.4.22(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@10.4.22)
-      class-transformer:
-        specifier: ^0.5.1
-        version: 0.5.1
-      class-validator:
-        specifier: ^0.15.1
-        version: 0.15.1
-      reflect-metadata:
-        specifier: ^0.2.1
-        version: 0.2.2
-      rxjs:
-        specifier: ^7.8.1
-        version: 7.8.2
-    devDependencies:
-      '@nestjs/cli':
-        specifier: ^10.3.0
-        version: 10.4.9
-      '@nestjs/schematics':
-        specifier: ^10.1.0
-        version: 10.2.3(chokidar@3.6.0)(typescript@5.9.3)
-      '@types/node':
-        specifier: ^20.11.0
-        version: 20.19.37
       typescript:
         specifier: ^5.3.0
         version: 5.9.3
@@ -139,6 +99,49 @@ importers:
       http-proxy-middleware:
         specifier: ^3.0.0
         version: 3.0.5
+      reflect-metadata:
+        specifier: ^0.2.1
+        version: 0.2.2
+      rxjs:
+        specifier: ^7.8.1
+        version: 7.8.2
+    devDependencies:
+      '@nestjs/cli':
+        specifier: ^10.3.0
+        version: 10.4.9
+      '@nestjs/schematics':
+        specifier: ^10.1.0
+        version: 10.2.3(chokidar@3.6.0)(typescript@5.9.3)
+      '@types/node':
+        specifier: ^20.11.0
+        version: 20.19.37
+      typescript:
+        specifier: ^5.3.0
+        version: 5.9.3
+
+  services/person:
+    dependencies:
+      '@claw/data-access':
+        specifier: workspace:*
+        version: link:../../packages/data-access
+      '@claw/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      '@nestjs/common':
+        specifier: ^10.3.0
+        version: 10.4.22(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      '@nestjs/core':
+        specifier: ^10.3.0
+        version: 10.4.22(@nestjs/common@10.4.22(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@10.4.22)(reflect-metadata@0.2.2)(rxjs@7.8.2)
+      '@nestjs/platform-express':
+        specifier: ^10.3.0
+        version: 10.4.22(@nestjs/common@10.4.22(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@10.4.22)
+      class-transformer:
+        specifier: ^0.5.1
+        version: 0.5.1
+      class-validator:
+        specifier: ^0.15.1
+        version: 0.15.1
       reflect-metadata:
         specifier: ^0.2.1
         version: 0.2.2

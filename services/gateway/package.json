@@ -5,7 +5,7 @@
   "scripts": {
     "build": "nest build",
     "dev": "nest start --watch",
-    "start": "node dist/main",
+    "start": "node --env-file=../../.env dist/main",
     "lint": "eslint src --ext .ts"
   },
   "dependencies": {

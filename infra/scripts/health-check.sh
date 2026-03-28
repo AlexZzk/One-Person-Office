@@ -3,7 +3,7 @@
 
 SERVICES=(
   "gateway-service|http://localhost:8080/health"
-  "employee-service|http://localhost:8081/health"
+  "person-service|http://localhost:8081/health"
   "worker-engine|http://localhost:8082/health"
 )
 
