@@ -226,6 +226,19 @@ export class PersonService {
     await prisma.skill.delete({ where: { id: skillId } })
   }
 
+  // ─── TodoItems ────────────────────────────────────────────────────────────
+
+  async getTodos(personId: string, status?: string) {
+    await this.assertExists(personId)
+    return prisma.todoItem.findMany({
+      where: {
+        personId,
+        ...(status && { status }),
+      },
+      orderBy: [{ priority: 'desc' }, { createdAt: 'asc' }],
+    })
+  }
+
   // ─── Internal helpers ─────────────────────────────────────────────────────
 
   private async assertExists(id: string) {

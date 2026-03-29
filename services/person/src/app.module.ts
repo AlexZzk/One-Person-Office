@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common'
 import { HealthModule } from './health/health.module'
 import { PersonModule } from './person/person.module'
+import { MessageModule } from './message/message.module'
 
 /**
  * 人员服务根模块（person-service）
@@ -15,6 +16,6 @@ import { PersonModule } from './person/person.module'
  *   - MemoryModule：记忆系统
  */
 @Module({
-  imports: [HealthModule, PersonModule],
+  imports: [HealthModule, PersonModule, MessageModule],
 })
 export class AppModule {}

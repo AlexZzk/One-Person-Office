@@ -1,0 +1,139 @@
+/**
+ * CognitionService — Person 的「思考」层
+ *
+ * 职责：
+ *   1. 从 Person 的 SOUL 构建 system prompt（persona）
+ *   2. 从 Conversation 加载历史消息（上下文记忆）
+ *   3. 调用对应的 LLM Provider 生成回复
+ *   4. 把回复写入 Conversation（assistant 角色消息）
+ *
+ * 调用方（MessageService）只需提供：personId + conversationId + userMessage
+ * CognitionService 负责其余所有细节
+ */
+
+import { Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common'
+import { prisma } from '@claw/data-access'
+import { createLLMProvider, LLMMessage } from './llm.provider'
+
+@Injectable()
+export class CognitionService {
+  /**
+   * 主入口：让 Person 对一条用户消息生成回复
+   *
+   * @param personId       - 接收并思考的 Person
+   * @param conversationId - 所在会话（历史上下文来源）
+   * @param userMessage    - 本轮用户消息内容
+   * @returns              - LLM 生成的回复文本
+   */
+  async think(personId: string, conversationId: string, userMessage: string): Promise<string> {
+    // 1. 加载 Person（SOUL + Cognition）
+    const person = await prisma.person.findUnique({
+      where: { id: personId },
+      include: { cognition: true },
+    })
+    if (!person) throw new NotFoundException(`Person ${personId} not found`)
+
+    // 2. 校验 Cognition 配置
+    const cog = person.cognition
+    if (!cog) {
+      throw new UnprocessableEntityException(
+        `Person "${person.name}" has no Cognition configured. ` +
+          `Set it via PATCH /persons/${personId}/cognition`,
+      )
+    }
+    if (cog.mode !== 'LLM') {
+      throw new UnprocessableEntityException(
+        `Person "${person.name}" uses RULE cognition mode and cannot process CHAT messages`,
+      )
+    }
+    if (!cog.llmProvider || !cog.llmModel) {
+      throw new UnprocessableEntityException(
+        `Person "${person.name}" Cognition is missing provider or model`,
+      )
+    }
+    if (!cog.llmToken) {
+      throw new UnprocessableEntityException(
+        `Person "${person.name}" has no LLM token configured. ` +
+          `Provide a token via PATCH /persons/${personId}/cognition`,
+      )
+    }
+
+    // 3. 构建 system prompt（从 SOUL 提取 persona）
+    const systemPrompt = this.buildSystemPrompt(person)
+
+    // 4. 加载历史消息（按时间升序，作为上下文）
+    const history = await this.loadHistory(conversationId)
+
+    // 5. 调用 LLM
+    const llmProvider = createLLMProvider(cog.llmProvider)
+    const result = await llmProvider.call({
+      model: cog.llmModel,
+      apiKey: cog.llmToken,
+      systemPrompt,
+      messages: history,
+      userMessage,
+    })
+
+    return result.content
+  }
+
+  // ─── System Prompt 构建 ────────────────────────────────────────────────────
+
+  private buildSystemPrompt(person: {
+    name: string
+    role: string
+    backstory?: string | null
+    personality: string
+    values: string
+    communicationStyle?: string | null
+  }): string {
+    const personality: string[] = JSON.parse(person.personality)
+    const values: string[] = JSON.parse(person.values)
+
+    const lines: string[] = []
+
+    lines.push(`You are ${person.name}, a ${person.role}.`)
+
+    if (person.backstory) {
+      lines.push(`\nBackground: ${person.backstory}`)
+    }
+
+    if (personality.length > 0) {
+      lines.push(`\nPersonality traits: ${personality.join(', ')}.`)
+    }
+
+    if (values.length > 0) {
+      lines.push(`Core values: ${values.join(', ')}.`)
+    }
+
+    if (person.communicationStyle) {
+      lines.push(`\nCommunication style: ${person.communicationStyle}`)
+    }
+
+    lines.push(
+      '\nRespond as this person would, staying fully in character. ' +
+        'Be natural, concise, and consistent with the personality described above.',
+    )
+
+    return lines.join('\n')
+  }
+
+  // ─── 历史消息加载 ──────────────────────────────────────────────────────────
+
+  private async loadHistory(conversationId: string): Promise<LLMMessage[]> {
+    const messages = await prisma.message.findMany({
+      where: {
+        conversationId,
+        role: { in: ['user', 'assistant'] }, // 排除 system 消息
+      },
+      orderBy: { createdAt: 'asc' },
+      // 近期 40 条，避免超出 context window
+      take: 40,
+    })
+
+    return messages.map(m => ({
+      role: m.role as 'user' | 'assistant',
+      content: m.content,
+    }))
+  }
+}
