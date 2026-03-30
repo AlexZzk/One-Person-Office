@@ -3,133 +3,210 @@
     <div class="page-header">
       <div>
         <h1 class="page-title">系统设置</h1>
-        <p class="page-subtitle">配置 ClawOffice 全局参数</p>
+        <p class="page-subtitle">管理 ClawOffice 配置与偏好</p>
       </div>
     </div>
 
-    <div class="settings-body">
-      <div class="settings-nav">
+    <div class="settings-layout">
+      <!-- Left nav -->
+      <aside class="settings-nav">
         <button
           v-for="sec in sections"
           :key="sec.id"
-          class="nav-item"
+          class="settings-nav-item"
           :class="{ active: activeSection === sec.id }"
           @click="activeSection = sec.id"
         >
-          <el-icon><component :is="sec.icon" /></el-icon>
+          <span class="nav-icon">{{ sec.icon }}</span>
           <span>{{ sec.label }}</span>
         </button>
-      </div>
+      </aside>
 
-      <div class="settings-content">
-        <!-- 关于 -->
+      <!-- Right content -->
+      <div class="settings-panel">
+
+        <!-- ── 关于 ─────────────────────────────────────────────── -->
         <template v-if="activeSection === 'about'">
-          <div class="section-title">关于 ClawOffice</div>
-          <div class="about-card">
-            <div class="about-logo">
-              <div class="logo-fallback">🦀</div>
-            </div>
-            <div class="about-info">
-              <div class="about-name">ClawOffice</div>
-              <div class="about-version">v0.1.0 — E1 Person Module</div>
-              <div class="about-desc">
-                虚拟员工管理平台 · 基于 AI 的智能组织协作系统
+          <div class="panel-header">
+            <div class="panel-title">关于 ClawOffice</div>
+          </div>
+
+          <div class="brand-block">
+            <div class="brand-icon">🦀</div>
+            <div>
+              <div class="brand-name">ClawOffice</div>
+              <div class="brand-tagline">虚拟员工管理平台 · 基于 AI 的智能组织协作系统</div>
+              <div class="brand-version">
+                <span class="version-pill">v0.1.0</span>
+                <span class="version-phase">E1 · Person Module</span>
               </div>
             </div>
           </div>
 
-          <div class="info-grid">
-            <div class="info-item">
-              <span class="info-label">后端架构</span>
-              <span class="info-value">NestJS · Monorepo</span>
+          <div class="stat-row">
+            <div class="stat-card">
+              <div class="stat-label">后端框架</div>
+              <div class="stat-value">NestJS</div>
             </div>
-            <div class="info-item">
-              <span class="info-label">数据库</span>
-              <span class="info-value">SQLite · Prisma ORM</span>
+            <div class="stat-card">
+              <div class="stat-label">数据库</div>
+              <div class="stat-value">SQLite · Prisma</div>
             </div>
-            <div class="info-item">
-              <span class="info-label">前端</span>
-              <span class="info-value">Vue 3 · Vite · Element Plus</span>
+            <div class="stat-card">
+              <div class="stat-label">前端</div>
+              <div class="stat-value">Vue 3 · Vite</div>
             </div>
-            <div class="info-item">
-              <span class="info-label">AI 支持</span>
-              <span class="info-value">Anthropic Claude · OpenAI GPT</span>
-            </div>
-            <div class="info-item">
-              <span class="info-label">Person 服务</span>
-              <el-tag :type="serviceHealth.person ? 'success' : 'danger'" size="small">
-                {{ serviceHealth.person ? '在线' : '离线' }}
-              </el-tag>
+            <div class="stat-card">
+              <div class="stat-label">AI 引擎</div>
+              <div class="stat-value">Claude · GPT</div>
             </div>
           </div>
 
-          <el-button size="small" style="margin-top: var(--space-4)" @click="checkHealth" :loading="checking">
-            检测服务连接
-          </el-button>
+          <div class="divider" />
+
+          <div class="health-section">
+            <div class="health-header">
+              <span class="block-title">服务状态</span>
+              <el-button size="small" text @click="checkHealth" :loading="checking">
+                刷新
+              </el-button>
+            </div>
+            <div class="health-row">
+              <div class="health-dot" :class="serviceHealth.person ? 'online' : 'offline'" />
+              <span class="health-name">Person 服务</span>
+              <span class="health-url">:8081</span>
+              <span class="health-status" :class="serviceHealth.person ? 'text-success' : 'text-danger'">
+                {{ serviceHealth.person ? '运行中' : '未连接' }}
+              </span>
+            </div>
+            <div class="health-row disabled">
+              <div class="health-dot pending" />
+              <span class="health-name">Gateway</span>
+              <span class="health-url">:8080</span>
+              <span class="health-status text-tertiary">E2 启用</span>
+            </div>
+            <div class="health-row disabled">
+              <div class="health-dot pending" />
+              <span class="health-name">Worker Engine</span>
+              <span class="health-url">:8082</span>
+              <span class="health-status text-tertiary">E3 启用</span>
+            </div>
+          </div>
         </template>
 
-        <!-- API 设置 -->
+        <!-- ── API 连接 ──────────────────────────────────────────── -->
         <template v-if="activeSection === 'api'">
-          <div class="section-title">API 连接</div>
-          <div class="setting-row">
-            <div class="setting-meta">
-              <div class="setting-name">Person 服务地址</div>
-              <div class="setting-desc">前端 API 代理目标地址（当前固定，修改需重启 dev server）</div>
-            </div>
-            <el-input value="http://localhost:8081" disabled style="width: 260px" />
+          <div class="panel-header">
+            <div class="panel-title">API 连接</div>
           </div>
-          <div class="setting-row">
-            <div class="setting-meta">
-              <div class="setting-name">API 超时（秒）</div>
-              <div class="setting-desc">Axios 请求超时，默认 30s</div>
+
+          <div class="setting-group">
+            <div class="setting-item">
+              <div class="setting-info">
+                <div class="setting-name">Person 服务地址</div>
+                <div class="setting-desc">Vite dev server 的代理目标；修改需重启前端服务</div>
+              </div>
+              <div class="setting-control">
+                <code class="url-code">http://localhost:8081</code>
+              </div>
             </div>
-            <el-input-number v-model="apiTimeout" :min="5" :max="120" style="width: 120px" />
+
+            <div class="setting-item">
+              <div class="setting-info">
+                <div class="setting-name">请求超时</div>
+                <div class="setting-desc">Axios 超时时间（含 LLM 等长响应），单位：秒</div>
+              </div>
+              <div class="setting-control">
+                <el-input-number
+                  v-model="apiTimeout"
+                  :min="5" :max="300"
+                  size="small"
+                  style="width: 110px"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div class="info-banner">
+            <span>💡</span>
+            <span>当前所有 API 请求通过 Vite 代理转发。E2 Gateway 完成后将统一由 <code>:8080</code> 路由。</span>
           </div>
         </template>
 
-        <!-- 外观 -->
+        <!-- ── 外观 ──────────────────────────────────────────────── -->
         <template v-if="activeSection === 'appearance'">
-          <div class="section-title">外观</div>
-          <div class="setting-row">
-            <div class="setting-meta">
-              <div class="setting-name">主题色</div>
-              <div class="setting-desc">界面主色调</div>
+          <div class="panel-header">
+            <div class="panel-title">外观</div>
+          </div>
+
+          <div class="setting-group">
+            <div class="setting-item">
+              <div class="setting-info">
+                <div class="setting-name">主题色</div>
+                <div class="setting-desc">实时生效，刷新后还原（持久化将在 E3 实现）</div>
+              </div>
+              <div class="color-swatches">
+                <button
+                  v-for="c in themeColors"
+                  :key="c.value"
+                  class="swatch"
+                  :class="{ active: selectedColor === c.value }"
+                  :style="{ background: c.value }"
+                  :title="c.label"
+                  @click="applyColor(c.value)"
+                />
+              </div>
             </div>
-            <div class="color-swatches">
-              <button
-                v-for="color in themeColors"
-                :key="color.value"
-                class="swatch"
-                :class="{ active: selectedColor === color.value }"
-                :style="{ background: color.value }"
-                @click="applyColor(color.value)"
-                :title="color.label"
-              />
+
+            <div class="setting-item">
+              <div class="setting-info">
+                <div class="setting-name">侧边栏默认展开</div>
+                <div class="setting-desc">启动时侧边栏初始状态</div>
+              </div>
+              <div class="setting-control">
+                <el-switch v-model="sidebarExpanded" />
+              </div>
             </div>
           </div>
-          <div class="setting-row">
-            <div class="setting-meta">
-              <div class="setting-name">侧边栏默认状态</div>
+
+          <div class="theme-preview">
+            <div class="preview-label">主题色预览</div>
+            <div class="preview-chips">
+              <span class="chip primary">主色</span>
+              <span class="chip success">成功</span>
+              <span class="chip warning">警告</span>
+              <span class="chip danger">错误</span>
+              <el-button size="small" type="primary">按钮示例</el-button>
             </div>
-            <el-switch v-model="sidebarExpanded" active-text="展开" inactive-text="收起" />
           </div>
         </template>
 
-        <!-- 模块路线图 -->
+        <!-- ── 路线图 ─────────────────────────────────────────────── -->
         <template v-if="activeSection === 'roadmap'">
-          <div class="section-title">模块路线图</div>
-          <div class="roadmap-list">
-            <div v-for="mod in roadmap" :key="mod.id" class="roadmap-item">
-              <div class="roadmap-badge" :class="mod.status">
-                {{ mod.statusLabel }}
+          <div class="panel-header">
+            <div class="panel-title">开发路线图</div>
+          </div>
+
+          <div class="timeline">
+            <div v-for="(item, i) in roadmap" :key="item.id" class="timeline-item">
+              <div class="timeline-left">
+                <div class="timeline-dot" :class="item.status" />
+                <div v-if="i < roadmap.length - 1" class="timeline-line" />
               </div>
-              <div class="roadmap-info">
-                <div class="roadmap-name">{{ mod.name }}</div>
-                <div class="roadmap-desc">{{ mod.desc }}</div>
+              <div class="timeline-body">
+                <div class="timeline-head">
+                  <span class="timeline-name">{{ item.name }}</span>
+                  <span class="timeline-badge" :class="item.status">{{ item.statusLabel }}</span>
+                </div>
+                <div class="timeline-desc">{{ item.desc }}</div>
+                <div v-if="item.features" class="timeline-features">
+                  <span v-for="f in item.features" :key="f" class="feature-tag">{{ f }}</span>
+                </div>
               </div>
             </div>
           </div>
         </template>
+
       </div>
     </div>
   </div>
@@ -137,38 +214,61 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
-import { Setting, Connection, Monitor, List } from '@element-plus/icons-vue'
 import client from '@/api/client'
 
-const activeSection = ref('about')
-const checking      = ref(false)
-const apiTimeout    = ref(30)
+const activeSection   = ref('about')
+const checking        = ref(false)
+const apiTimeout      = ref(30)
 const sidebarExpanded = ref(true)
-const selectedColor = ref('#5E6AD2')
-
-const serviceHealth = ref({ person: false })
+const selectedColor   = ref('#5E6AD2')
+const serviceHealth   = ref({ person: false })
 
 const sections = [
-  { id: 'about',      label: '关于',     icon: Setting },
-  { id: 'api',        label: 'API 连接', icon: Connection },
-  { id: 'appearance', label: '外观',     icon: Monitor },
-  { id: 'roadmap',    label: '路线图',   icon: List },
+  { id: 'about',      label: '关于',   icon: 'ℹ️' },
+  { id: 'api',        label: 'API',    icon: '🔌' },
+  { id: 'appearance', label: '外观',   icon: '🎨' },
+  { id: 'roadmap',    label: '路线图', icon: '🗺️' },
 ]
 
 const themeColors = [
-  { label: 'Indigo',  value: '#5E6AD2' },
-  { label: 'Blue',    value: '#2563EB' },
-  { label: 'Emerald', value: '#059669' },
-  { label: 'Rose',    value: '#E11D48' },
-  { label: 'Amber',   value: '#D97706' },
+  { label: 'Indigo（默认）', value: '#5E6AD2' },
+  { label: 'Blue',           value: '#2563EB' },
+  { label: 'Emerald',        value: '#059669' },
+  { label: 'Rose',           value: '#E11D48' },
+  { label: 'Amber',          value: '#D97706' },
 ]
 
 const roadmap = [
-  { id: 'e1', name: 'E1 · Person 模块', desc: '虚拟员工基础管理、SOUL、Cognition、消息系统', status: 'done', statusLabel: '已完成' },
-  { id: 'ui', name: 'UI 可视化层',      desc: '整体前端界面、对话、任务看板', status: 'current', statusLabel: '当前' },
-  { id: 'e2', name: 'E2 · Company 模块',desc: '公司结构、部门、Person 入职/离职', status: 'next', statusLabel: '下一步' },
-  { id: 'e3', name: 'E3 · Worker Engine',desc: '异步任务队列、跨 Person 通信', status: 'planned', statusLabel: '规划中' },
-  { id: 'e4', name: 'E4 · Virtual Office',desc: '虚拟办公室空间、实时可视化', status: 'planned', statusLabel: '规划中' },
+  {
+    id: 'e1', status: 'done', statusLabel: '已完成',
+    name: 'E1 · Person 模块',
+    desc: 'Person 基础类、8 系统组合模型（Identity / SOUL / Capability 等）、消息系统（intent 路由）',
+    features: ['CRUD', 'SOUL', 'Cognition', 'Skills', 'TodoItem', 'Chat', 'LLM 抽象层'],
+  },
+  {
+    id: 'ui', status: 'done', statusLabel: '已完成',
+    name: 'UI · 可视化层',
+    desc: '完整前端界面，涵盖 Person 管理、对话、任务、大脑配置',
+    features: ['Dashboard', 'Person 列表', '对话窗口', '任务看板', '设置'],
+  },
+  {
+    id: 'e2', status: 'next', statusLabel: '下一步',
+    name: 'E2 · Company 模块',
+    desc: '公司 / 部门结构，Person 入职 · 离职，公司统一模型，API Gateway',
+    features: ['公司 CRUD', '部门管理', 'Employee 关系', 'Gateway 路由'],
+  },
+  {
+    id: 'e3', status: 'planned', statusLabel: '规划中',
+    name: 'E3 · Worker Engine',
+    desc: '异步任务队列，跨 Person 消息通信，Reflection 系统，记忆向量检索',
+    features: ['任务队列', 'Person 互发', 'Reflection', 'pgvector 记忆'],
+  },
+  {
+    id: 'e4', status: 'planned', statusLabel: '规划中',
+    name: 'E4 · Virtual Office',
+    desc: '虚拟办公室空间可视化，AI 自主性（审视心跳），规则引擎，实时协作',
+    features: ['2D 办公室', '自主心跳', 'RULE 模式', 'WebSocket'],
+  },
 ]
 
 async function checkHealth() {
@@ -190,118 +290,370 @@ function applyColor(color: string) {
 </script>
 
 <style scoped>
-.settings-page { max-width: 900px; }
-
-.settings-body {
-  display: flex;
-  gap: var(--space-6);
-  margin-top: var(--space-6);
+/* ── 页面容器 ─────────────────────────────────────────────────────── */
+.settings-page {
+  padding: var(--space-6) var(--space-8);
+  max-width: 860px;
 }
 
+.settings-layout {
+  display: flex;
+  gap: var(--space-5);
+  align-items: flex-start;
+}
+
+/* ── 左侧导航 ─────────────────────────────────────────────────────── */
 .settings-nav {
-  width: 160px;
+  width: 148px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  position: sticky;
+  top: var(--space-6);
 }
 
-.nav-item {
+.settings-nav-item {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   border: none;
-  background: none;
+  background: transparent;
   cursor: pointer;
   font-size: 13px;
   font-weight: 500;
   color: var(--color-text-secondary);
-  transition: all var(--transition-fast);
+  transition: background var(--transition-fast), color var(--transition-fast);
   text-align: left;
   width: 100%;
 }
-.nav-item:hover { background: var(--color-bg-hover); color: var(--color-text-primary); }
-.nav-item.active { background: rgba(94,106,210,.08); color: var(--color-primary); }
+.settings-nav-item:hover {
+  background: var(--color-border-light);
+  color: var(--color-text-primary);
+}
+.settings-nav-item.active {
+  background: var(--color-primary-bg);
+  color: var(--color-primary);
+}
 
-.settings-content {
+.nav-icon { font-size: 14px; line-height: 1; flex-shrink: 0; }
+
+/* ── 右侧内容面板 ─────────────────────────────────────────────────── */
+.settings-panel {
   flex: 1;
-  background: var(--color-bg-elevated);
+  min-width: 0;
+  background: var(--color-bg-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
-  padding: var(--space-5);
+  overflow: hidden;
 }
 
-.section-title {
-  font-size: 14px;
+.panel-header {
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-bg-base);
+}
+.panel-title {
+  font-size: 13px;
   font-weight: 600;
   color: var(--color-text-primary);
-  margin-bottom: var(--space-4);
-  padding-bottom: var(--space-3);
-  border-bottom: 1px solid var(--color-border);
+  letter-spacing: 0.1px;
 }
 
-/* About */
-.about-card {
+/* ── 关于：品牌块 ─────────────────────────────────────────────────── */
+.brand-block {
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  padding: var(--space-4);
+  padding: var(--space-5);
+  border-bottom: 1px solid var(--color-border);
+}
+.brand-icon {
+  font-size: 40px;
+  width: 52px;
+  height: 52px;
   background: var(--color-bg-base);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  margin-bottom: var(--space-4);
-}
-.logo-fallback { font-size: 36px; }
-.about-name    { font-size: 18px; font-weight: 700; color: var(--color-text-primary); }
-.about-version { font-size: 12px; color: var(--color-primary); margin: 2px 0 6px; }
-.about-desc    { font-size: 13px; color: var(--color-text-secondary); }
-
-.info-grid { display: flex; flex-direction: column; gap: 10px; }
-.info-item { display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
-.info-label { color: var(--color-text-secondary); }
-.info-value { color: var(--color-text-primary); font-weight: 500; }
-
-/* API settings */
-.setting-row {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  padding: var(--space-3) 0;
-  border-bottom: 1px solid var(--color-border);
-  gap: var(--space-4);
+  justify-content: center;
+  flex-shrink: 0;
 }
-.setting-meta { flex: 1; }
-.setting-name { font-size: 13px; font-weight: 500; color: var(--color-text-primary); }
-.setting-desc { font-size: 12px; color: var(--color-text-tertiary); margin-top: 2px; }
+.brand-name {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--color-text-primary);
+  line-height: 1.2;
+}
+.brand-tagline {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  margin: 3px 0 6px;
+}
+.brand-version {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.version-pill {
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--color-primary-bg);
+  color: var(--color-primary);
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  font-family: var(--font-mono);
+}
+.version-phase {
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+}
 
-/* Appearance */
+/* ── 关于：统计卡片 ───────────────────────────────────────────────── */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0;
+  border-bottom: 1px solid var(--color-border);
+}
+.stat-card {
+  padding: var(--space-4) var(--space-5);
+  border-right: 1px solid var(--color-border);
+  text-align: center;
+}
+.stat-card:last-child { border-right: none; }
+.stat-label {
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+  margin-bottom: 4px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+.stat-value {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.divider { height: 1px; background: var(--color-border); }
+
+/* ── 关于：服务状态 ───────────────────────────────────────────────── */
+.health-section { padding: var(--space-4) var(--space-5); }
+.health-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+}
+.block-title {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--color-text-tertiary);
+}
+.health-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 8px 0;
+  border-bottom: 1px solid var(--color-border-light);
+  font-size: 13px;
+}
+.health-row:last-child { border-bottom: none; }
+.health-row.disabled { opacity: 0.5; }
+.health-dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.health-dot.online  { background: var(--color-success); box-shadow: 0 0 0 2px rgba(34,197,94,.2); }
+.health-dot.offline { background: var(--color-danger); }
+.health-dot.pending { background: var(--color-border); }
+.health-name  { flex: 1; color: var(--color-text-primary); font-weight: 500; }
+.health-url   { font-family: var(--font-mono); font-size: 11px; color: var(--color-text-tertiary); }
+.health-status { font-size: 12px; font-weight: 500; min-width: 52px; text-align: right; }
+.text-success { color: var(--color-success); }
+.text-danger  { color: var(--color-danger); }
+.text-tertiary { color: var(--color-text-tertiary); }
+
+/* ── API / 外观：设置组 ───────────────────────────────────────────── */
+.setting-group {
+  padding: var(--space-2) 0;
+}
+.setting-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--color-border-light);
+}
+.setting-item:last-child { border-bottom: none; }
+.setting-info { flex: 1; min-width: 0; }
+.setting-name { font-size: 13px; font-weight: 500; color: var(--color-text-primary); }
+.setting-desc { font-size: 12px; color: var(--color-text-tertiary); margin-top: 2px; line-height: 1.4; }
+.setting-control { flex-shrink: 0; }
+
+.url-code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  background: var(--color-bg-base);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 4px 10px;
+  color: var(--color-text-secondary);
+}
+
+.info-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0 var(--space-5) var(--space-4);
+  padding: 10px 14px;
+  background: rgba(94,106,210,.05);
+  border: 1px solid rgba(94,106,210,.15);
+  border-radius: var(--radius-md);
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  line-height: 1.5;
+}
+.info-banner code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  background: rgba(94,106,210,.1);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+
+/* ── 外观：色板 ───────────────────────────────────────────────────── */
 .color-swatches { display: flex; gap: 8px; }
 .swatch {
-  width: 26px; height: 26px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   border: 2px solid transparent;
   cursor: pointer;
-  transition: transform var(--transition-fast);
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast);
+  outline: none;
 }
-.swatch:hover  { transform: scale(1.15); }
-.swatch.active { border-color: var(--color-text-primary); box-shadow: 0 0 0 2px white, 0 0 0 4px currentColor; }
+.swatch:hover  { transform: scale(1.2); }
+.swatch.active { box-shadow: 0 0 0 2px var(--color-bg-surface), 0 0 0 4px var(--color-text-primary); }
 
-/* Roadmap */
-.roadmap-list { display: flex; flex-direction: column; gap: 12px; }
-.roadmap-item { display: flex; gap: var(--space-3); align-items: flex-start; }
-.roadmap-badge {
-  flex-shrink: 0;
+.theme-preview {
+  margin: 0 var(--space-5) var(--space-5);
+  padding: var(--space-4);
+  background: var(--color-bg-base);
+  border-radius: var(--radius-md);
+}
+.preview-label {
   font-size: 11px;
   font-weight: 600;
-  padding: 3px 10px;
-  border-radius: 99px;
-  white-space: nowrap;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--color-text-tertiary);
+  margin-bottom: var(--space-3);
 }
-.roadmap-badge.done    { background: rgba(34,197,94,.12); color: #22C55E; }
-.roadmap-badge.current { background: rgba(94,106,210,.12); color: var(--color-primary); }
-.roadmap-badge.next    { background: rgba(245,158,11,.12); color: #F59E0B; }
-.roadmap-badge.planned { background: var(--color-bg-base); color: var(--color-text-tertiary); }
-.roadmap-name { font-size: 13px; font-weight: 600; color: var(--color-text-primary); }
-.roadmap-desc { font-size: 12px; color: var(--color-text-secondary); margin-top: 2px; }
+.preview-chips {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.chip {
+  font-size: 12px;
+  font-weight: 500;
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+}
+.chip.primary { background: var(--color-primary-bg); color: var(--color-primary); }
+.chip.success { background: rgba(34,197,94,.1);  color: var(--color-success); }
+.chip.warning { background: rgba(245,158,11,.1); color: var(--color-warning); }
+.chip.danger  { background: rgba(239,68,68,.1);  color: var(--color-danger); }
+
+/* ── 路线图：时间轴 ───────────────────────────────────────────────── */
+.timeline {
+  padding: var(--space-4) var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.timeline-item {
+  display: flex;
+  gap: var(--space-4);
+}
+.timeline-left {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex-shrink: 0;
+  width: 16px;
+}
+.timeline-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+.timeline-dot.done    { background: var(--color-success); border-color: var(--color-success); }
+.timeline-dot.next    { background: var(--color-primary); border-color: var(--color-primary); box-shadow: 0 0 0 3px var(--color-primary-bg); }
+.timeline-dot.planned { background: var(--color-bg-surface); border-color: var(--color-border); }
+.timeline-line {
+  width: 2px;
+  flex: 1;
+  min-height: 16px;
+  background: var(--color-border);
+  margin: 4px 0;
+}
+.timeline-body {
+  flex: 1;
+  padding-bottom: var(--space-5);
+  min-width: 0;
+}
+.timeline-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+  flex-wrap: wrap;
+}
+.timeline-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+.timeline-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+}
+.timeline-badge.done    { background: rgba(34,197,94,.1);  color: var(--color-success); }
+.timeline-badge.next    { background: var(--color-primary-bg); color: var(--color-primary); }
+.timeline-badge.planned { background: var(--color-border-light); color: var(--color-text-tertiary); }
+.timeline-desc {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  line-height: 1.5;
+  margin-bottom: 8px;
+}
+.timeline-features {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.feature-tag {
+  font-size: 11px;
+  padding: 2px 8px;
+  background: var(--color-bg-base);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  color: var(--color-text-secondary);
+  font-family: var(--font-mono);
+}
 </style>

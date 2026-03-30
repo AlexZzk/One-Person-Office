@@ -1,4 +1,3 @@
-import type { Cognition, Person, Skill } from '@claw/data-access'
 import type {
   ActivityStatus,
   Cognition as CognitionDto,
@@ -8,12 +7,75 @@ import type {
   SkillType,
 } from '@claw/shared'
 
-type PersonWithRelations = Person & {
-  skills: Skill[]
-  cognition: Cognition | null
+// ─── Inline DB types (mirror Prisma schema) ───────────────────────────────────
+// We define these inline rather than importing from @claw/data-access to avoid
+// Prisma's pnpm virtual-store path resolution issue with TypeScript.
+
+type DbCognition = {
+  id: string
+  updatedAt: Date
+  mode: string
+  modelSource: string
+  llmProvider: string | null
+  llmModel: string | null
+  llmToken: string | null
+  llmTokenOwnerId: string | null
+  customBaseUrl: string | null
+  customModelAlias: string | null
+  customSkipSsl: boolean
+  customBypassProxy: boolean
+  watchProvider: string | null
+  watchModel: string | null
+  watchToken: string | null
+  watchBaseUrl: string | null
+  ruleConfig: string | null
+  personId: string
 }
 
-export function toSkillDto(s: Skill) {
+type DbSkill = {
+  id: string
+  name: string
+  type: string
+  proficiency: number
+  description: string | null
+  acquiredAt: Date
+  updatedAt: Date
+  personId: string
+}
+
+type DbPerson = {
+  id: string
+  cognitiveType: string
+  status: string
+  isTransferable: boolean
+  name: string
+  role: string
+  avatarAssetId: string | null
+  backstory: string | null
+  personality: string
+  values: string
+  communicationStyle: string | null
+  activityStatus: string
+  currentActivity: string | null
+  isOnline: boolean
+  lastSeenAt: Date | null
+  locationX: number | null
+  locationY: number | null
+  locationRoomId: string | null
+  episodicMemoryNs: string | null
+  semanticMemoryNs: string | null
+  createdAt: Date
+  updatedAt: Date
+}
+
+type DbPersonWithRelations = DbPerson & {
+  skills: DbSkill[]
+  cognition: DbCognition | null
+}
+
+// ─── Mappers ──────────────────────────────────────────────────────────────────
+
+export function toSkillDto(s: DbSkill) {
   return {
     id: s.id,
     name: s.name,
@@ -25,8 +87,8 @@ export function toSkillDto(s: Skill) {
   }
 }
 
-export function toCognitionDto(c: Cognition): CognitionDto {
-  const modelSource = ((c as any).modelSource ?? 'personal') as 'company' | 'personal'
+export function toCognitionDto(c: DbCognition): CognitionDto {
+  const modelSource = (c.modelSource ?? 'personal') as 'company' | 'personal'
 
   if (c.mode === 'LLM') {
     const result: CognitionDto = {
@@ -36,17 +98,16 @@ export function toCognitionDto(c: Cognition): CognitionDto {
         provider: c.llmProvider ?? '',
         model: c.llmModel ?? '',
         hasCredential: !!c.llmToken,
-        ...((c as any).customModelAlias && { modelAlias: (c as any).customModelAlias }),
-        ...((c as any).customBaseUrl && { hasCustomUrl: true }),
+        ...(c.customModelAlias && { modelAlias: c.customModelAlias }),
+        ...(c.customBaseUrl && { hasCustomUrl: true }),
       },
     }
-    // 审视模型：有独立 watchProvider 时单独返回
-    if ((c as any).watchProvider) {
+    if (c.watchProvider) {
       result.watchLLM = {
-        provider: (c as any).watchProvider,
-        model: (c as any).watchModel ?? '',
-        hasCredential: !!(c as any).watchToken,
-        ...((c as any).watchBaseUrl && { hasCustomUrl: true }),
+        provider: c.watchProvider,
+        model: c.watchModel ?? '',
+        hasCredential: !!c.watchToken,
+        ...(c.watchBaseUrl && { hasCustomUrl: true }),
       }
     }
     return result
@@ -59,7 +120,7 @@ export function toCognitionDto(c: Cognition): CognitionDto {
   }
 }
 
-export function toPersonDto(person: PersonWithRelations): PersonDTO {
+export function toPersonDto(person: DbPersonWithRelations): PersonDTO {
   return {
     id: person.id,
     cognitiveType: person.cognitiveType as CognitiveType,
