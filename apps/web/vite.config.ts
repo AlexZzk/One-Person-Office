@@ -13,9 +13,11 @@ export default defineConfig({
   server: {
     port: 3000,
     proxy: {
+      // 开发阶段直连 person-service（待 gateway 完善后统一走 /api → 8080）
       '/api': {
-        target: 'http://localhost:8080',
+        target: 'http://localhost:8081',
         changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api/, ''),
       },
     },
   },

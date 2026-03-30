@@ -1,0 +1,254 @@
+<template>
+  <div class="todo-list">
+    <div class="todo-header">
+      <el-radio-group v-model="filter" size="small" @change="load">
+        <el-radio-button value="">全部</el-radio-button>
+        <el-radio-button value="PENDING">待处理</el-radio-button>
+        <el-radio-button value="IN_PROGRESS">进行中</el-radio-button>
+        <el-radio-button value="DONE">已完成</el-radio-button>
+      </el-radio-group>
+      <span class="todo-count">{{ todos.length }} 项</span>
+    </div>
+
+    <div v-if="loading" class="todo-loading">
+      <el-skeleton :rows="3" animated />
+    </div>
+
+    <el-empty v-else-if="!todos.length" description="暂无任务" :image-size="64" class="todo-empty" />
+
+    <transition-group v-else name="todo-item" tag="div" class="todo-items">
+      <div v-for="todo in todos" :key="todo.id" class="todo-item" :class="`status-${todo.status}`">
+        <div class="todo-item-left">
+          <button class="status-btn" @click="cycleStatus(todo)" :title="nextStatusLabel(todo.status)">
+            <span class="status-icon">{{ statusIcon(todo.status) }}</span>
+          </button>
+          <div class="todo-info">
+            <div class="todo-title" :class="{ done: todo.status === 'DONE' }">
+              {{ todo.title }}
+            </div>
+            <div v-if="todo.description" class="todo-desc">{{ todo.description }}</div>
+            <div class="todo-meta">
+              <span class="priority-badge" :class="`priority-${priorityLevel(todo.priority)}`">
+                {{ priorityLabel(todo.priority) }}
+              </span>
+              <span v-if="todo.dueAt" class="due-date" :class="{ overdue: isOverdue(todo.dueAt) }">
+                <el-icon><Clock /></el-icon>
+                {{ formatDue(todo.dueAt) }}
+              </span>
+              <span class="created-at">{{ formatTime(todo.createdAt) }}</span>
+            </div>
+          </div>
+        </div>
+        <div class="todo-item-actions">
+          <el-dropdown trigger="click" @command="(cmd: string) => handleCommand(cmd, todo)">
+            <el-button text size="small" class="more-btn">
+              <el-icon><MoreFilled /></el-icon>
+            </el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="pending">标记为待处理</el-dropdown-item>
+                <el-dropdown-item command="progress">标记为进行中</el-dropdown-item>
+                <el-dropdown-item command="done">标记为已完成</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </div>
+      </div>
+    </transition-group>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, onMounted } from 'vue'
+import { Clock, MoreFilled } from '@element-plus/icons-vue'
+import { ElMessage } from 'element-plus'
+import * as personsApi from '@/api/persons'
+import { formatTime } from '@/utils/misc'
+import client from '@/api/client'
+
+const props = defineProps<{ personId: string }>()
+
+const todos   = ref<any[]>([])
+const loading = ref(false)
+const filter  = ref('')
+
+onMounted(load)
+
+async function load() {
+  loading.value = true
+  try {
+    todos.value = await personsApi.getTodos(props.personId, filter.value || undefined)
+  } finally {
+    loading.value = false
+  }
+}
+
+function statusIcon(status: string) {
+  return status === 'DONE' ? '✓' : status === 'IN_PROGRESS' ? '◐' : '○'
+}
+
+function nextStatusLabel(status: string) {
+  return status === 'PENDING' ? '开始处理' : status === 'IN_PROGRESS' ? '标记完成' : '重新打开'
+}
+
+function priorityLevel(p: number) {
+  if (p >= 80) return 'high'
+  if (p >= 40) return 'mid'
+  return 'low'
+}
+
+function priorityLabel(p: number) {
+  if (p >= 80) return '紧急'
+  if (p >= 40) return '普通'
+  return '低'
+}
+
+function isOverdue(dueAt: string) {
+  return new Date(dueAt) < new Date()
+}
+
+function formatDue(dueAt: string) {
+  const d = new Date(dueAt)
+  const now = new Date()
+  const diff = d.getTime() - now.getTime()
+  const days = Math.round(diff / 86400000)
+  if (days === 0) return '今天'
+  if (days === 1) return '明天'
+  if (days === -1) return '昨天'
+  if (days > 0) return `${days}天后`
+  return `${-days}天前`
+}
+
+const statusMap: Record<string, string> = {
+  PENDING: 'IN_PROGRESS', IN_PROGRESS: 'DONE', DONE: 'PENDING',
+}
+
+async function cycleStatus(todo: any) {
+  const next = statusMap[todo.status] ?? 'PENDING'
+  await setStatus(todo, next)
+}
+
+async function handleCommand(cmd: string, todo: any) {
+  const map: Record<string, string> = { pending: 'PENDING', progress: 'IN_PROGRESS', done: 'DONE' }
+  await setStatus(todo, map[cmd])
+}
+
+async function setStatus(todo: any, status: string) {
+  try {
+    await client.patch(`/persons/${props.personId}/todos/${todo.id}`, { status })
+    todo.status = status
+    ElMessage.success('已更新')
+  } catch {
+    ElMessage.error('更新失败')
+  }
+}
+</script>
+
+<style scoped>
+.todo-list { display: flex; flex-direction: column; gap: var(--space-3); }
+
+.todo-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.todo-count {
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+}
+
+.todo-loading { padding: var(--space-4) 0; }
+.todo-empty   { padding: var(--space-6) 0; }
+
+.todo-items { display: flex; flex-direction: column; gap: 8px; }
+
+.todo-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 12px;
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  transition: border-color var(--transition-fast);
+}
+.todo-item:hover { border-color: var(--color-border-hover); }
+.todo-item.status-DONE { opacity: 0.6; }
+
+.todo-item-left { display: flex; gap: var(--space-3); align-items: flex-start; flex: 1; min-width: 0; }
+
+.status-btn {
+  flex-shrink: 0;
+  width: 28px; height: 28px;
+  border-radius: 50%;
+  border: 2px solid var(--color-border);
+  background: none;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  transition: all var(--transition-fast);
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+.status-btn:hover { border-color: var(--color-primary); color: var(--color-primary); }
+.status-DONE .status-btn { border-color: var(--color-success); color: var(--color-success); background: rgba(34,197,94,.08); }
+.status-IN_PROGRESS .status-btn { border-color: var(--color-primary); color: var(--color-primary); }
+
+.todo-info { flex: 1; min-width: 0; }
+
+.todo-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--color-text-primary);
+  line-height: 1.4;
+  margin-bottom: 2px;
+}
+.todo-title.done { text-decoration: line-through; color: var(--color-text-tertiary); }
+
+.todo-desc {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  margin-bottom: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.todo-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.priority-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 99px;
+}
+.priority-high  { background: rgba(239,68,68,.1);  color: #EF4444; }
+.priority-mid   { background: rgba(245,158,11,.1); color: #F59E0B; }
+.priority-low   { background: rgba(148,163,184,.1);color: var(--color-text-tertiary); }
+
+.due-date {
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+  display: flex; align-items: center; gap: 3px;
+}
+.due-date.overdue { color: #EF4444; }
+
+.created-at {
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+  margin-left: auto;
+}
+
+.todo-item-actions { flex-shrink: 0; }
+.more-btn { color: var(--color-text-tertiary); }
+
+/* transitions */
+.todo-item-enter-active, .todo-item-leave-active { transition: all 0.2s ease; }
+.todo-item-enter-from, .todo-item-leave-to { opacity: 0; transform: translateY(-4px); }
+</style>
