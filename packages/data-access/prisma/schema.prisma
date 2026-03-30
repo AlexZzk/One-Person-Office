@@ -78,6 +78,7 @@ model Person {
   conversations Conversation[]
   reflections   ReflectionRecord[]
   behaviorLogs  BehaviorLog[]
+  companyMemberships CompanyMember[] // 公司成员关系
 
   @@map("persons")
 }
@@ -266,6 +267,44 @@ model TodoItem {
 
   @@index([personId, status])
   @@map("todo_items")
+}
+
+// =============================================================================
+// 公司模块 Phase C1
+// =============================================================================
+
+// CompanyStatus: "ACTIVE" | "INACTIVE"
+model Company {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  industry    String?
+  logoUrl     String?
+  status      String   @default("ACTIVE")  // CompanyStatus
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  members CompanyMember[]
+
+  @@map("companies")
+}
+
+// MemberRole: "owner" | "admin" | "member"
+model CompanyMember {
+  id        String   @id @default(cuid())
+  companyId String
+  personId  String
+  role      String   @default("member")  // MemberRole
+  title     String?                      // 职位名称，如 "CTO"、"工程师"
+  joinedAt  DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  person  Person  @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, personId])
+  @@index([companyId])
+  @@index([personId])
+  @@map("company_members")
 }
 
 // =============================================================================

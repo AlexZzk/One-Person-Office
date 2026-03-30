@@ -1,0 +1,441 @@
+<template>
+  <div class="company-detail" v-if="company">
+    <!-- Header bar -->
+    <div class="detail-header">
+      <div class="header-left">
+        <el-button :icon="ArrowLeft" text @click="router.back()">返回</el-button>
+        <div class="breadcrumb">
+          <span class="breadcrumb-link" @click="router.push('/companies')">公司</span>
+          <span class="breadcrumb-sep">/</span>
+          <span>{{ company.name }}</span>
+        </div>
+      </div>
+      <div class="header-actions">
+        <el-button :icon="Delete" text type="danger" @click="handleDelete">删除公司</el-button>
+      </div>
+    </div>
+
+    <div class="detail-layout">
+      <!-- Left: Company info panel -->
+      <aside class="profile-panel">
+        <div class="profile-hero">
+          <div class="company-logo-xl">
+            <img v-if="company.logoUrl" :src="company.logoUrl" :alt="company.name" class="logo-img" />
+            <el-icon v-else class="logo-placeholder"><OfficeBuilding /></el-icon>
+          </div>
+          <div class="hero-info">
+            <h2 class="hero-name">{{ company.name }}</h2>
+            <div v-if="company.industry" class="hero-industry">{{ company.industry }}</div>
+            <div class="hero-tags">
+              <el-tag :type="company.status === 'ACTIVE' ? 'success' : 'info'" size="small">
+                {{ company.status === 'ACTIVE' ? '运营中' : '停用' }}
+              </el-tag>
+              <el-tag size="small" type="info">
+                <el-icon style="margin-right: 3px;"><User /></el-icon>
+                {{ company.memberCount }} 人
+              </el-tag>
+            </div>
+          </div>
+        </div>
+
+        <!-- Description -->
+        <div v-if="company.description" class="info-section">
+          <div class="info-section-title">简介</div>
+          <p class="company-desc">{{ company.description }}</p>
+        </div>
+
+        <!-- Metadata -->
+        <div class="info-section">
+          <div class="info-section-title">信息</div>
+          <div class="meta-item">
+            <span class="meta-label">创建时间</span>
+            <span class="meta-value">{{ formatDate(company.createdAt) }}</span>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">更新时间</span>
+            <span class="meta-value">{{ formatDate(company.updatedAt) }}</span>
+          </div>
+        </div>
+
+        <!-- Edit -->
+        <div class="info-section">
+          <el-button style="width: 100%" @click="showEdit = true" :icon="Edit">编辑公司信息</el-button>
+        </div>
+      </aside>
+
+      <!-- Right: Members -->
+      <main class="main-content">
+        <div class="section-header">
+          <h3 class="section-title">成员列表</h3>
+          <el-button type="primary" size="small" :icon="Plus" @click="showAddMember = true">
+            添加成员
+          </el-button>
+        </div>
+
+        <div v-if="!company.members?.length" class="empty-members">
+          <el-empty description="暂无成员，点击「添加成员」将 Person 加入公司" :image-size="60" />
+        </div>
+
+        <div v-else class="members-list">
+          <div v-for="member in company.members" :key="member.id" class="member-row">
+            <!-- Avatar / Identity -->
+            <div class="member-identity">
+              <div class="member-avatar" :style="{ background: typeColor(member.person.cognitiveType) + '20' }">
+                <span class="member-avatar-text" :style="{ color: typeColor(member.person.cognitiveType) }">
+                  {{ member.person.name.charAt(0).toUpperCase() }}
+                </span>
+              </div>
+              <div class="member-info">
+                <div class="member-name">
+                  {{ member.person.name }}
+                  <el-tag
+                    v-if="member.title"
+                    size="small"
+                    class="member-title-tag"
+                  >{{ member.title }}</el-tag>
+                </div>
+                <div class="member-sub">{{ member.person.role }}</div>
+              </div>
+            </div>
+
+            <!-- Type & Role -->
+            <div class="member-tags">
+              <el-tag :color="typeColor(member.person.cognitiveType)" size="small" class="type-tag">
+                {{ member.person.cognitiveType }}
+              </el-tag>
+              <el-tag
+                :type="roleTagType(member.role)"
+                size="small"
+              >{{ roleLabel(member.role) }}</el-tag>
+            </div>
+
+            <!-- Status -->
+            <div class="member-status">
+              <div class="status-dot" :class="member.person.isOnline ? 'online' : 'offline'" />
+              <span>{{ member.person.activityStatus }}</span>
+            </div>
+
+            <!-- Actions -->
+            <div class="member-actions">
+              <el-button
+                text
+                size="small"
+                :icon="Position"
+                @click="router.push(`/persons/${member.personId}`)"
+                title="查看 Person 详情"
+              />
+              <el-button
+                text
+                size="small"
+                type="danger"
+                :icon="Close"
+                @click="handleRemoveMember(member.id, member.person.name)"
+                title="移除成员"
+              />
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <!-- Edit Dialog -->
+    <el-dialog v-model="showEdit" title="编辑公司信息" width="460px" :close-on-click-modal="false">
+      <el-form ref="editFormRef" :model="editForm" label-position="top">
+        <el-form-item label="公司名称" :rules="[{ required: true, message: '请输入公司名称' }]">
+          <el-input v-model="editForm.name" />
+        </el-form-item>
+        <el-form-item label="行业">
+          <el-input v-model="editForm.industry" />
+        </el-form-item>
+        <el-form-item label="简介">
+          <el-input v-model="editForm.description" type="textarea" :rows="3" />
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-radio-group v-model="editForm.status">
+            <el-radio value="ACTIVE">运营中</el-radio>
+            <el-radio value="INACTIVE">停用</el-radio>
+          </el-radio-group>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="showEdit = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="handleSave">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <AddMemberDialog
+      v-model="showAddMember"
+      :company-id="company.id"
+      @added="onMemberAdded"
+    />
+  </div>
+
+  <div v-else-if="loading" class="loading-center">
+    <el-skeleton :rows="8" animated />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, computed, onMounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  ArrowLeft, Delete, Edit, Plus, User, OfficeBuilding, Position, Close,
+} from '@element-plus/icons-vue'
+import { ElMessageBox, ElMessage } from 'element-plus'
+import AddMemberDialog from '@/components/company/AddMemberDialog.vue'
+import { useCompaniesStore } from '@/stores/companies'
+import type { CompanyMemberDTO } from '@claw/shared'
+
+const route  = useRoute()
+const router = useRouter()
+const store  = useCompaniesStore()
+
+const loading       = ref(false)
+const showEdit      = ref(false)
+const showAddMember = ref(false)
+const saving        = ref(false)
+const editFormRef   = ref()
+
+const company = computed(() => store.current)
+
+const editForm = ref({ name: '', industry: '', description: '', status: 'ACTIVE' })
+
+watch(company, (c) => {
+  if (c) {
+    editForm.value = {
+      name: c.name,
+      industry: c.industry ?? '',
+      description: c.description ?? '',
+      status: c.status,
+    }
+  }
+}, { immediate: true })
+
+function formatDate(d: Date | string) {
+  return new Date(d).toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' })
+}
+
+function typeColor(type: string) {
+  return { AI: '#5E6AD2', HUMAN: '#0EA5E9', ROBOT: '#8B5CF6' }[type] ?? '#6B7280'
+}
+
+function roleLabel(role: string) {
+  return { owner: '所有者', admin: '管理员', member: '成员' }[role] ?? role
+}
+
+function roleTagType(role: string): 'danger' | 'warning' | 'info' {
+  return { owner: 'danger', admin: 'warning', member: 'info' }[role] as any ?? 'info'
+}
+
+async function handleSave() {
+  saving.value = true
+  try {
+    await store.update(company.value!.id, {
+      name: editForm.value.name,
+      industry: editForm.value.industry || undefined,
+      description: editForm.value.description || undefined,
+      status: editForm.value.status as 'ACTIVE' | 'INACTIVE',
+    })
+    showEdit.value = false
+    ElMessage.success('公司信息已更新')
+  } finally {
+    saving.value = false
+  }
+}
+
+async function handleDelete() {
+  await ElMessageBox.confirm(`确认删除公司「${company.value!.name}」？此操作将移除所有成员关系，不可撤销。`, '删除公司', {
+    confirmButtonText: '删除',
+    cancelButtonText: '取消',
+    type: 'warning',
+    confirmButtonClass: 'el-button--danger',
+  })
+  await store.remove(company.value!.id)
+  ElMessage.success('公司已删除')
+  router.push('/companies')
+}
+
+async function handleRemoveMember(memberId: string, name: string) {
+  await ElMessageBox.confirm(`确认将「${name}」从公司中移除？`, '移除成员', {
+    confirmButtonText: '移除',
+    cancelButtonText: '取消',
+    type: 'warning',
+  })
+  await store.removeMember(company.value!.id, memberId)
+  ElMessage.success(`已移除成员「${name}」`)
+}
+
+function onMemberAdded(_member: CompanyMemberDTO) {
+  showAddMember.value = false
+  ElMessage.success('成员已添加')
+}
+
+onMounted(async () => {
+  loading.value = true
+  try {
+    await store.fetchOne(route.params.id as string)
+  } finally {
+    loading.value = false
+  }
+})
+</script>
+
+<style scoped>
+.company-detail {
+  padding: var(--space-6) var(--space-8);
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+/* Header */
+.detail-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-6);
+}
+.header-left { display: flex; align-items: center; gap: var(--space-3); }
+.breadcrumb { display: flex; align-items: center; gap: var(--space-2); font-size: 14px; }
+.breadcrumb-link { color: var(--color-primary); cursor: pointer; }
+.breadcrumb-link:hover { text-decoration: underline; }
+.breadcrumb-sep { color: var(--color-text-tertiary); }
+.header-actions { display: flex; gap: var(--space-2); }
+
+/* Layout */
+.detail-layout {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  gap: var(--space-6);
+  align-items: start;
+}
+
+/* Profile panel */
+.profile-panel {
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-6);
+  position: sticky;
+  top: var(--space-6);
+}
+.profile-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  margin-bottom: var(--space-5);
+  padding-bottom: var(--space-5);
+  border-bottom: 1px solid var(--color-border);
+}
+.company-logo-xl {
+  width: 72px;
+  height: 72px;
+  border-radius: var(--radius-lg);
+  background: var(--color-primary-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: var(--space-3);
+  overflow: hidden;
+}
+.logo-img { width: 100%; height: 100%; object-fit: cover; }
+.logo-placeholder { font-size: 36px; color: var(--color-primary); }
+.hero-name { font-size: 18px; font-weight: 700; color: var(--color-text-primary); margin: 0 0 4px; }
+.hero-industry { font-size: 13px; color: var(--color-text-secondary); margin-bottom: var(--space-3); }
+.hero-tags { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: center; }
+
+.info-section { margin-bottom: var(--space-4); }
+.info-section-title {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--color-text-tertiary);
+  margin-bottom: var(--space-2);
+}
+.company-desc { font-size: 13px; color: var(--color-text-secondary); line-height: 1.6; margin: 0; }
+.meta-item { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px; }
+.meta-label { color: var(--color-text-tertiary); }
+.meta-value { color: var(--color-text-secondary); }
+
+/* Main content */
+.main-content {
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-6);
+}
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-5);
+}
+.section-title { font-size: 15px; font-weight: 600; color: var(--color-text-primary); margin: 0; }
+
+.empty-members { padding: var(--space-8) 0; }
+
+/* Members list */
+.members-list { display: flex; flex-direction: column; gap: 2px; }
+.member-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  transition: background var(--transition-fast);
+}
+.member-row:hover { background: var(--color-border-light); }
+
+.member-identity { display: flex; align-items: center; gap: var(--space-3); flex: 1; min-width: 0; }
+.member-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.member-avatar-text { font-size: 14px; font-weight: 600; }
+.member-info { min-width: 0; }
+.member-name {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--color-text-primary);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.member-title-tag { font-size: 11px; }
+.member-sub { font-size: 12px; color: var(--color-text-secondary); }
+
+.member-tags { display: flex; gap: var(--space-2); flex-shrink: 0; }
+.type-tag { color: white !important; border: none !important; font-size: 11px; font-weight: 600; }
+
+.member-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+  min-width: 80px;
+  flex-shrink: 0;
+}
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.status-dot.online  { background: var(--color-success); }
+.status-dot.offline { background: var(--color-border); }
+
+.member-actions { display: flex; gap: 2px; flex-shrink: 0; }
+
+.loading-center {
+  padding: var(--space-8);
+  max-width: 800px;
+  margin: 0 auto;
+}
+</style>

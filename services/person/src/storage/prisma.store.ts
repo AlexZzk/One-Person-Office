@@ -1,16 +1,22 @@
 import { Injectable } from '@nestjs/common'
 import { IStore } from './store.interface'
 import type {
+  AddMemberInput,
   CognitionCreateInput,
   CognitionUpdateInput,
+  CreateCompanyInput,
   CreatePersonInput,
   DbCognition,
+  DbCompany,
+  DbCompanyMember,
+  DbCompanyWithMembers,
   DbConversation,
   DbConversationWithMessages,
   DbMessage,
   DbPersonWithRelations,
   DbSkill,
   DbTodo,
+  UpdateCompanyInput,
   UpdatePersonInput,
 } from './types'
 
@@ -227,6 +233,92 @@ export class PrismaStore extends IStore {
       ...(opts?.limit && { take: opts.limit }),
     })
     return msgs as unknown as DbMessage[]
+  }
+
+  // ── Company ────────────────────────────────────────────────────────────────
+
+  async createCompany(input: CreateCompanyInput): Promise<DbCompany> {
+    return this.db.company.create({
+      data: {
+        name: input.name,
+        description: input.description,
+        industry: input.industry,
+        logoUrl: input.logoUrl,
+      },
+    }) as unknown as DbCompany
+  }
+
+  async findCompanies(): Promise<DbCompany[]> {
+    return this.db.company.findMany({
+      orderBy: { createdAt: 'desc' },
+    }) as unknown as DbCompany[]
+  }
+
+  async findCompany(id: string): Promise<DbCompanyWithMembers | null> {
+    const c = await this.db.company.findUnique({
+      where: { id },
+      include: {
+        members: {
+          include: { person: true },
+          orderBy: { joinedAt: 'asc' },
+        },
+      },
+    })
+    return c as unknown as DbCompanyWithMembers | null
+  }
+
+  async updateCompany(id: string, data: UpdateCompanyInput): Promise<DbCompany> {
+    return this.db.company.update({
+      where: { id },
+      data: {
+        ...(data.name !== undefined && { name: data.name }),
+        ...(data.description !== undefined && { description: data.description }),
+        ...(data.industry !== undefined && { industry: data.industry }),
+        ...(data.logoUrl !== undefined && { logoUrl: data.logoUrl }),
+        ...(data.status !== undefined && { status: data.status }),
+      },
+    }) as unknown as DbCompany
+  }
+
+  async deleteCompany(id: string): Promise<void> {
+    await this.db.company.delete({ where: { id } })
+  }
+
+  // ── CompanyMember ──────────────────────────────────────────────────────────
+
+  async addMember(input: AddMemberInput): Promise<DbCompanyMember> {
+    return this.db.companyMember.create({
+      data: {
+        companyId: input.companyId,
+        personId: input.personId,
+        role: input.role,
+        title: input.title,
+      },
+    }) as unknown as DbCompanyMember
+  }
+
+  async updateMember(id: string, data: { role?: string; title?: string }): Promise<DbCompanyMember> {
+    return this.db.companyMember.update({
+      where: { id },
+      data: {
+        ...(data.role !== undefined && { role: data.role }),
+        ...(data.title !== undefined && { title: data.title }),
+      },
+    }) as unknown as DbCompanyMember
+  }
+
+  async removeMember(id: string): Promise<void> {
+    await this.db.companyMember.delete({ where: { id } })
+  }
+
+  async findMember(companyId: string, personId: string): Promise<DbCompanyMember | null> {
+    return this.db.companyMember.findUnique({
+      where: { companyId_personId: { companyId, personId } },
+    }) as unknown as DbCompanyMember | null
+  }
+
+  async findMemberById(id: string): Promise<DbCompanyMember | null> {
+    return this.db.companyMember.findUnique({ where: { id } }) as unknown as DbCompanyMember | null
   }
 
   // ── Helpers ────────────────────────────────────────────────────────────────
