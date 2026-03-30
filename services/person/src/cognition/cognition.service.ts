@@ -140,7 +140,7 @@ export class CognitionService {
       take: 40,
     })
 
-    return messages.map(m => ({
+    return messages.map((m: { role: string; content: string }) => ({
       role: m.role as 'user' | 'assistant',
       content: m.content,
     }))

@@ -124,38 +124,19 @@ export class CustomProvider implements LLMProvider {
   async call(params: LLMCallParams): Promise<LLMCallResult> {
     const OpenAI = (await import('openai')).default
 
-    // 构建 fetch options（SSL / 代理控制）
-    // 仅在需要时创建自定义 Agent，避免影响全局网络设置
-    let fetchOptions: Record<string, unknown> | undefined
-
-    if (this.options.skipSsl || this.options.bypassProxy) {
-      try {
-        // undici 是 Node 18+ 的内置 HTTP 客户端（openai SDK 底层依赖）
-        const { Agent } = await import('undici')
-        fetchOptions = {
-          dispatcher: new Agent({
-            connect: {
-              ...(this.options.skipSsl && { rejectUnauthorized: false }),
-            },
-            ...(this.options.bypassProxy && {
-              // 空 proxy 配置 = 绕过系统代理直连
-              proxyUri: undefined,
-            }),
-          }),
-        }
-      } catch {
-        // undici 不可用时降级：设置进程级环境变量（不推荐，但保证功能可用）
-        if (this.options.skipSsl) {
-          process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'
-        }
-      }
+    // Use Node.js built-in https.Agent for SSL control (no extra dependencies)
+    let httpsAgent: import('https').Agent | undefined
+    if (this.options.skipSsl) {
+      const https = await import('https')
+      httpsAgent = new https.Agent({ rejectUnauthorized: false })
     }
 
     const client = new OpenAI({
-      apiKey: params.apiKey || 'dummy-key', // 部分本地服务不校验 key
+      apiKey: params.apiKey || 'dummy-key', // local servers often skip auth
       baseURL: this.options.baseUrl,
-      ...(fetchOptions && { fetchOptions }),
-    })
+      // httpAgent controls SSL for HTTP/1.1 connections
+      ...(httpsAgent && { httpAgent: httpsAgent }),
+    } as ConstructorParameters<typeof OpenAI>[0])
 
     const messages = [
       { role: 'system' as const, content: params.systemPrompt },
