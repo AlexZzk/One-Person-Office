@@ -44,19 +44,23 @@ pnpm install
 pnpm --filter @claw/shared build
 pnpm --filter @claw/data-access build
 
-# 4. 初始化数据库（首次执行，将 Prisma schema 同步到 SQLite 文件）
+# 4a. 【推荐】无数据库模式（无需任何数据库，直接启动）
+#     数据保存在 services/person/data/store.json 文件中
+#     跳过此步骤，直接用 pnpm dev:person:file 启动
+
+# 4b. 【可选】SQLite 模式（性能更好，需要 prisma 初始化）
 pnpm db:push
 
 # 5. 完成！可以启动服务了
 ```
 
-### 快捷方式（一键安装）
+### 快捷方式（一键安装，SQLite 模式）
 
 ```bash
 pnpm setup
 ```
 
-等同于执行上述步骤 2–4。
+等同于执行上述步骤 2–4b。
 
 ---
 
@@ -68,8 +72,16 @@ pnpm setup
 
 #### A. 启动 Person 服务（后端 API）
 
+两种模式二选一：
+
+**无数据库模式（推荐新手/网络受限环境）**
 ```bash
-# 开发模式（热重载，代码修改后自动重启）
+pnpm dev:person:file
+```
+数据保存到 `services/person/data/store.json`，无需任何数据库安装。
+
+**SQLite 模式（需先执行过 `pnpm db:push`）**
+```bash
 pnpm dev:person
 ```
 
@@ -100,8 +112,8 @@ VITE v5.x.x  ready in xxx ms
 如果需要同时启动，在两个独立终端窗口分别运行：
 
 ```
-终端 1：pnpm dev:person    # 后端 API（端口 8081）
-终端 2：pnpm dev:web       # 前端 UI（端口 3000）
+终端 1：pnpm dev:person:file   # 后端 API，文件存储（端口 8081）
+终端 2：pnpm dev:web           # 前端 UI（端口 3000）
 ```
 
 ---
@@ -205,13 +217,18 @@ pnpm dev:person
 
 ### Person 服务启动报错：`Error code 14: unable to open database file`
 
-**原因**：SQLite 文件路径解析问题，通常是数据库文件尚不存在。
+**原因**：SQLite 文件不存在，或 `prisma generate` 未执行，或网络问题导致 Prisma 引擎下载失败。
 
-**解决**：
+**解决方案 A（推荐）— 改用文件存储，完全跳过数据库**：
+```bash
+pnpm dev:person:file
+```
+
+**解决方案 B — 修复 SQLite**：
 ```bash
 pnpm db:push
 ```
-此命令会在正确位置创建数据库文件。
+此命令会在正确位置创建数据库文件（需要网络以下载 Prisma 引擎）。
 
 ---
 
