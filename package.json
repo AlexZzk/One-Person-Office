@@ -5,29 +5,25 @@
   "scripts": {
     "build": "pnpm --filter @claw/shared build && pnpm --filter @claw/data-access build && pnpm --filter !@claw/shared --filter !@claw/data-access -r build",
     "lint": "pnpm -r lint",
-
     "dev:gateway": "pnpm --filter @claw/gateway-service dev",
     "dev:person": "pnpm --filter @claw/person-service dev",
+    "dev:person:file": "cross-env STORAGE_ADAPTER=file pnpm --filter @claw/person-service dev",
     "dev:worker": "pnpm --filter @claw/worker-engine dev",
     "dev:web": "pnpm --filter @claw/web dev",
-
     "infra:up": "docker compose -f infra/docker-compose.yml up -d",
     "infra:down": "docker compose -f infra/docker-compose.yml down",
     "infra:dev": "docker compose -f infra/docker-compose.dev.yml up -d",
     "infra:logs": "docker compose -f infra/docker-compose.yml logs -f",
-
     "db:generate": "pnpm --filter @claw/data-access db:generate",
     "db:push": "pnpm --filter @claw/data-access db:push",
     "db:migrate": "pnpm --filter @claw/data-access db:migrate",
     "db:migrate:dev": "pnpm --filter @claw/data-access db:migrate:dev",
     "db:studio": "pnpm --filter @claw/data-access db:studio",
-
     "start": "pm2 start ecosystem.config.js",
     "stop": "pm2 stop all",
     "restart": "pm2 restart all",
     "status": "pm2 status",
     "logs": "pm2 logs",
-
     "setup": "pnpm install && pnpm --filter @claw/shared build && pnpm --filter @claw/data-access build && pnpm db:generate && pnpm db:push"
   },
   "pnpm": {
@@ -42,5 +38,8 @@
   "engines": {
     "node": ">=20.0.0",
     "pnpm": ">=8.0.0"
+  },
+  "devDependencies": {
+    "cross-env": "^10.1.0"
   }
 }
