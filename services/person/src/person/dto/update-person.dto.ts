@@ -84,6 +84,10 @@ export class UpdateCognitionDto {
   @IsBoolean()
   customBypassProxy?: boolean
 
+  @IsOptional()
+  @IsString()
+  customNoProxy?: string      // 不走代理的域名/IP 列表（逗号分隔）
+
   // 审视模型（心跳/自主性检测）
   @IsOptional()
   @IsString()

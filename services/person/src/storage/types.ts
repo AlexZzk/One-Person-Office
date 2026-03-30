@@ -40,6 +40,7 @@ export type DbCognition = {
   customModelAlias: string | null
   customSkipSsl: boolean
   customBypassProxy: boolean
+  customNoProxy: string | null
   watchProvider: string | null
   watchModel: string | null
   watchToken: string | null
@@ -193,6 +194,7 @@ export interface CognitionCreateInput {
   customModelAlias?: string
   customSkipSsl?: boolean
   customBypassProxy?: boolean
+  customNoProxy?: string
   watchProvider?: string
   watchModel?: string
   watchToken?: string
@@ -210,6 +212,7 @@ export interface CognitionUpdateInput {
   customModelAlias?: string
   customSkipSsl?: boolean
   customBypassProxy?: boolean
+  customNoProxy?: string
   watchProvider?: string
   watchModel?: string
   watchToken?: string
