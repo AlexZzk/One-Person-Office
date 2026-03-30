@@ -156,6 +156,20 @@ export class PersonService {
 
   async setCognition(personId: string, dto: UpdateCognitionDto) {
     await this.assertExists(personId)
+
+    // 将 DTO 映射到数据库字段（新字段通过 any 兼容旧版 Prisma 类型）
+    const newFields: Record<string, unknown> = {
+      ...(dto.modelSource !== undefined && { modelSource: dto.modelSource }),
+      ...(dto.customBaseUrl !== undefined && { customBaseUrl: dto.customBaseUrl }),
+      ...(dto.customModelAlias !== undefined && { customModelAlias: dto.customModelAlias }),
+      ...(dto.customSkipSsl !== undefined && { customSkipSsl: dto.customSkipSsl }),
+      ...(dto.customBypassProxy !== undefined && { customBypassProxy: dto.customBypassProxy }),
+      ...(dto.watchProvider !== undefined && { watchProvider: dto.watchProvider }),
+      ...(dto.watchModel !== undefined && { watchModel: dto.watchModel }),
+      ...(dto.watchToken !== undefined && { watchToken: dto.watchToken }),
+      ...(dto.watchBaseUrl !== undefined && { watchBaseUrl: dto.watchBaseUrl }),
+    }
+
     const cognition = await prisma.cognition.upsert({
       where: { personId },
       create: {
@@ -165,14 +179,16 @@ export class PersonService {
         llmModel: dto.model,
         llmToken: dto.token,
         ruleConfig: dto.ruleEngine,
-      },
+        ...newFields,
+      } as any,
       update: {
         ...(dto.mode && { mode: dto.mode }),
         ...(dto.provider !== undefined && { llmProvider: dto.provider }),
         ...(dto.model !== undefined && { llmModel: dto.model }),
         ...(dto.token !== undefined && { llmToken: dto.token }),
         ...(dto.ruleEngine !== undefined && { ruleConfig: dto.ruleEngine }),
-      },
+        ...newFields,
+      } as any,
     })
     return toCognitionDto(cognition)
   }

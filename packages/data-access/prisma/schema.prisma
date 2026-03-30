@@ -99,16 +99,35 @@ model Cognition {
   id        String   @id @default(cuid())
   updatedAt DateTime @updatedAt
 
-  mode String @default("LLM") // CognitionMode
+  mode String @default("LLM") // CognitionMode: "LLM" | "RULE"
 
-  // LLM 模式字段
-  llmProvider      String?  // "anthropic" | "openai" | "zhipu" 等
-  llmModel         String?  // "claude-sonnet-4-6" | "gpt-4o" 等
+  // 模型来源："personal"（独立配置） | "company"（使用公司统一模型，E2+ 实现）
+  modelSource String @default("personal")
+
+  // 主对话模型（LLM 模式）
+  // provider: "anthropic" | "openai" | "custom"
+  llmProvider      String?
+  llmModel         String?
   llmToken         String?  // 加密存储，明文不落库
   llmTokenOwnerId  String?  // token 所属者 ID，转移时清空
 
+  // 自定义 OpenAI 兼容协议字段（provider = "custom" 时有效）
+  // 用于接入自部署模型（Ollama、vLLM、One-API 等）
+  customBaseUrl     String?  // API 地址，如 http://localhost:11434/v1
+  customModelAlias  String?  // 模型别名（展示用），如 "本地 Qwen2.5"
+  customSkipSsl     Boolean  @default(false) // 跳过 SSL 证书验证
+  customBypassProxy Boolean  @default(false) // 绕过系统代理直连
+
+  // 审视模型（心跳/自主性检测，可选独立配置）
+  // 当 watchProvider 为 null 时，继承主模型配置
+  // 用途：AI 的自我状态检测循环（频率高，建议使用低成本模型降低 Token 消耗）
+  watchProvider  String?  // 留空 = 继承主模型；"anthropic"|"openai"|"custom"
+  watchModel     String?
+  watchToken     String?
+  watchBaseUrl   String?  // custom 审视模型的 API 地址
+
   // RULE 模式字段（Phase E4+）
-  ruleConfig       String?  // JSON：规则定义
+  ruleConfig String? // JSON：规则定义
 
   person   Person @relation(fields: [personId], references: [id], onDelete: Cascade)
   personId String @unique

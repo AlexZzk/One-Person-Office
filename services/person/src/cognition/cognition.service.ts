@@ -64,8 +64,17 @@ export class CognitionService {
     // 4. 加载历史消息（按时间升序，作为上下文）
     const history = await this.loadHistory(conversationId)
 
-    // 5. 调用 LLM
-    const llmProvider = createLLMProvider(cog.llmProvider)
+    // 5. 调用 LLM（custom provider 需传入 baseUrl / SSL 配置）
+    const customOptions =
+      cog.llmProvider === 'custom' && cog.customBaseUrl
+        ? {
+            baseUrl: cog.customBaseUrl,
+            skipSsl: cog.customSkipSsl ?? false,
+            bypassProxy: cog.customBypassProxy ?? false,
+          }
+        : undefined
+
+    const llmProvider = createLLMProvider(cog.llmProvider, customOptions)
     const result = await llmProvider.call({
       model: cog.llmModel,
       apiKey: cog.llmToken,

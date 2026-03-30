@@ -96,11 +96,24 @@ export interface TodoItem {
 // HUMAN 类型不需要 Cognition（真实人类自行思考）
 
 export type CognitionMode = 'LLM' | 'RULE'
+export type ModelSource = 'company' | 'personal'
 
 export interface LLMCognitionConfig {
-  provider: string          // 'anthropic' | 'openai' | 'zhipu' 等
+  provider: string          // 'anthropic' | 'openai' | 'custom'
   model: string             // 'claude-sonnet-4-6' | 'gpt-4o' 等
-  hasCredential: boolean    // 是否已配置 token（前端只知道有没有）
+  modelAlias?: string       // custom provider 的展示别名
+  hasCredential: boolean    // 是否已配置 token（前端只知道有没有，不返回原文）
+  hasCustomUrl?: boolean    // custom provider 是否已配置 Base URL
+}
+
+// 审视模型（心跳/自主性检测用）
+// 当 AI 处于 idle 状态时，以固定频率调用此模型进行自我状态检查
+// 建议使用低成本模型（如 claude-haiku、gpt-4o-mini）以控制 Token 消耗
+export interface WatchLLMConfig {
+  provider: string          // 继承主模型时此字段与主模型相同
+  model: string
+  hasCredential: boolean
+  hasCustomUrl?: boolean
 }
 
 export interface RuleCognitionConfig {
@@ -110,8 +123,10 @@ export interface RuleCognitionConfig {
 
 export interface Cognition {
   mode: CognitionMode
+  modelSource: ModelSource   // 'personal'（独立） | 'company'（公司统一，E2+）
   llm?: LLMCognitionConfig   // mode === 'LLM' 时存在
-  rule?: RuleCognitionConfig // mode === 'RULE' 时存在
+  watchLLM?: WatchLLMConfig  // 独立审视模型配置（未设置则继承主模型）
+  rule?: RuleCognitionConfig // mode === 'RULE' 时存在（E4+）
 }
 
 // ─── 状态层（State） ──────────────────────────────────────────────────────────
@@ -149,29 +164,44 @@ export interface PersonDTO {
 
 // ─── 创建/更新 DTO ────────────────────────────────────────────────────────────
 
+export interface CognitionInput {
+  mode?: CognitionMode
+  modelSource?: ModelSource  // 'personal'（默认）| 'company'（E2+）
+
+  // 主对话模型
+  provider?: string          // 'anthropic' | 'openai' | 'custom'
+  model?: string
+  token?: string             // 加密存储，留空则保持不变
+
+  // 自定义 OpenAI 兼容协议（provider = 'custom' 时有效）
+  customBaseUrl?: string     // API 地址，如 http://localhost:11434/v1
+  customModelAlias?: string  // 展示别名，如 "本地 Qwen2.5-72B"
+  customSkipSsl?: boolean    // 跳过 SSL 证书验证（自签名证书场景）
+  customBypassProxy?: boolean // 绕过系统代理直连
+
+  // 审视模型（心跳/自主性检测）
+  watchProvider?: string     // 留空 = 继承主模型；'anthropic'|'openai'|'custom'
+  watchModel?: string
+  watchToken?: string
+  watchBaseUrl?: string      // custom 审视模型的 API 地址
+
+  // RULE 模式（E4+）
+  ruleEngine?: string
+}
+
 export interface CreatePersonDTO {
   cognitiveType: CognitiveType
   identity: PersonIdentity
   soul: PersonSOUL
   skills?: Array<Omit<Skill, 'id' | 'acquiredAt' | 'updatedAt'>>
-  cognition?: {
-    mode: CognitionMode
-    provider?: string         // LLM 模式
-    model?: string            // LLM 模式
-    token?: string            // LLM 模式，创建时可选提供，加密存储
-    ruleEngine?: string       // RULE 模式（Phase E4+）
-  }
+  cognition?: CognitionInput
 }
 
 export interface UpdatePersonDTO {
   identity?: Partial<PersonIdentity>
   soul?: Partial<PersonSOUL>
   skills?: Array<Omit<Skill, 'id' | 'acquiredAt' | 'updatedAt'>>
-  cognition?: {
-    provider?: string
-    model?: string
-    token?: string
-  }
+  cognition?: CognitionInput
 }
 
 // ─── 通信 DTO ─────────────────────────────────────────────────────────────────

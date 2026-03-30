@@ -29,13 +29,7 @@ export function getCognition(personId: string) {
   return client.get(`/persons/${personId}/cognition`).then((r) => r.data)
 }
 
-export function setCognition(personId: string, dto: {
-  mode: 'LLM' | 'RULE'
-  provider?: string
-  model?: string
-  token?: string
-  ruleEngine?: string
-}) {
+export function setCognition(personId: string, dto: Record<string, unknown>) {
   return client.patch(`/persons/${personId}/cognition`, dto).then((r) => r.data)
 }
 

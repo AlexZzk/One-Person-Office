@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer'
 import {
   IsArray,
+  IsBoolean,
   IsEnum,
   IsNumber,
   IsOptional,
@@ -50,8 +51,13 @@ export class UpdateCognitionDto {
   mode?: string
 
   @IsOptional()
+  @IsEnum(['personal', 'company'])
+  modelSource?: string
+
+  // 主对话模型
+  @IsOptional()
   @IsString()
-  provider?: string
+  provider?: string   // 'anthropic' | 'openai' | 'custom'
 
   @IsOptional()
   @IsString()
@@ -59,8 +65,43 @@ export class UpdateCognitionDto {
 
   @IsOptional()
   @IsString()
-  token?: string
+  token?: string      // 留空则保持已有 token 不变
 
+  // 自定义 OpenAI 兼容协议（provider = 'custom' 时有效）
+  @IsOptional()
+  @IsString()
+  customBaseUrl?: string
+
+  @IsOptional()
+  @IsString()
+  customModelAlias?: string
+
+  @IsOptional()
+  @IsBoolean()
+  customSkipSsl?: boolean
+
+  @IsOptional()
+  @IsBoolean()
+  customBypassProxy?: boolean
+
+  // 审视模型（心跳/自主性检测）
+  @IsOptional()
+  @IsString()
+  watchProvider?: string
+
+  @IsOptional()
+  @IsString()
+  watchModel?: string
+
+  @IsOptional()
+  @IsString()
+  watchToken?: string
+
+  @IsOptional()
+  @IsString()
+  watchBaseUrl?: string
+
+  // RULE 模式（E4+）
   @IsOptional()
   @IsString()
   ruleEngine?: string
