@@ -1,0 +1,87 @@
+import type {
+  CognitionCreateInput,
+  CognitionUpdateInput,
+  CreatePersonInput,
+  DbCognition,
+  DbConversation,
+  DbConversationWithMessages,
+  DbMessage,
+  DbPersonWithRelations,
+  DbSkill,
+  DbTodo,
+  UpdatePersonInput,
+} from './types'
+
+/**
+ * IStore — 存储抽象接口
+ *
+ * 两个实现：
+ *   PrismaStore  — 使用 SQLite/PostgreSQL（需要 prisma generate + db push）
+ *   FileStore    — 使用本地 JSON 文件（零依赖，开箱即用）
+ *
+ * 通过 STORAGE_ADAPTER 环境变量切换：
+ *   STORAGE_ADAPTER=file    → FileStore（无数据库环境）
+ *   STORAGE_ADAPTER=prisma  → PrismaStore（默认）
+ */
+export abstract class IStore {
+  // ── Person ─────────────────────────────────────────────────────────────────
+  abstract createPerson(input: CreatePersonInput): Promise<DbPersonWithRelations>
+  abstract findPersons(filter?: { cognitiveType?: string; status?: string }): Promise<DbPersonWithRelations[]>
+  abstract findPerson(id: string): Promise<DbPersonWithRelations | null>
+  abstract findPersonBasic(id: string): Promise<{ id: string; name: string } | null>
+  abstract updatePerson(
+    id: string,
+    data: UpdatePersonInput,
+    cognition?: { create: CognitionCreateInput; update: CognitionUpdateInput },
+  ): Promise<DbPersonWithRelations>
+  abstract deletePerson(id: string): Promise<void>
+
+  // ── Cognition ──────────────────────────────────────────────────────────────
+  abstract findCognition(personId: string): Promise<DbCognition | null>
+  abstract upsertCognition(
+    personId: string,
+    create: CognitionCreateInput,
+    update: CognitionUpdateInput,
+  ): Promise<DbCognition>
+  abstract deleteCognition(personId: string): Promise<void>
+
+  // ── Skills ─────────────────────────────────────────────────────────────────
+  abstract findSkills(personId: string): Promise<DbSkill[]>
+  abstract createSkill(data: { personId: string; name: string; type: string; proficiency: number; description?: string }): Promise<DbSkill>
+  abstract updateSkill(id: string, data: { proficiency?: number; description?: string }): Promise<DbSkill>
+  abstract deleteSkill(id: string): Promise<void>
+  abstract findSkill(id: string, personId: string): Promise<DbSkill | null>
+
+  // ── Todos ──────────────────────────────────────────────────────────────────
+  abstract findTodos(personId: string, status?: string): Promise<DbTodo[]>
+  abstract createTodo(data: {
+    personId: string
+    title: string
+    description?: string
+    priority: number
+    status: string
+    sourceType: string
+    sourceId?: string
+    sourcePersonId?: string | null
+    interruptable: boolean
+    dueAt?: Date | null
+  }): Promise<DbTodo>
+
+  // ── Conversations ──────────────────────────────────────────────────────────
+  abstract findConversation(personId: string, sessionId: string): Promise<DbConversation | null>
+  abstract findConversationWithMessages(personId: string, sessionId: string): Promise<DbConversationWithMessages | null>
+  abstract listConversations(personId: string): Promise<DbConversationWithMessages[]>
+  abstract createConversation(data: { personId: string; sessionId: string; type: string; status: string }): Promise<DbConversation>
+  abstract touchConversation(id: string): Promise<void>
+
+  // ── Messages ───────────────────────────────────────────────────────────────
+  abstract createMessage(data: {
+    conversationId: string
+    role: string
+    content: string
+    intent?: string | null
+    senderPersonId?: string | null
+    deliveryMode: string
+  }): Promise<DbMessage>
+  abstract findMessages(conversationId: string, opts?: { roles?: string[]; limit?: number }): Promise<DbMessage[]>
+}

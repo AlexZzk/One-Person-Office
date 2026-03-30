@@ -11,12 +11,13 @@
  * CognitionService 负责其余所有细节
  */
 
-import { Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common'
-import { prisma } from '@claw/data-access'
+import { Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common'
+import { IStore } from '../storage/store.interface'
 import { createLLMProvider, LLMMessage } from './llm.provider'
 
 @Injectable()
 export class CognitionService {
+  constructor(@Inject(IStore) private readonly store: IStore) {}
   /**
    * 主入口：让 Person 对一条用户消息生成回复
    *
@@ -27,10 +28,7 @@ export class CognitionService {
    */
   async think(personId: string, conversationId: string, userMessage: string): Promise<string> {
     // 1. 加载 Person（SOUL + Cognition）
-    const person = await prisma.person.findUnique({
-      where: { id: personId },
-      include: { cognition: true },
-    })
+    const person = await this.store.findPerson(personId)
     if (!person) throw new NotFoundException(`Person ${personId} not found`)
 
     // 2. 校验 Cognition 配置
@@ -130,14 +128,9 @@ export class CognitionService {
   // ─── 历史消息加载 ──────────────────────────────────────────────────────────
 
   private async loadHistory(conversationId: string): Promise<LLMMessage[]> {
-    const messages = await prisma.message.findMany({
-      where: {
-        conversationId,
-        role: { in: ['user', 'assistant'] }, // 排除 system 消息
-      },
-      orderBy: { createdAt: 'asc' },
-      // 近期 40 条，避免超出 context window
-      take: 40,
+    const messages = await this.store.findMessages(conversationId, {
+      roles: ['user', 'assistant'], // 排除 system 消息
+      limit: 40, // 近期 40 条，避免超出 context window
     })
 
     return messages.map((m: { role: string; content: string }) => ({

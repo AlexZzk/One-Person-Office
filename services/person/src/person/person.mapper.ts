@@ -6,72 +6,7 @@ import type {
   PersonStatus,
   SkillType,
 } from '@claw/shared'
-
-// ─── Inline DB types (mirror Prisma schema) ───────────────────────────────────
-// We define these inline rather than importing from @claw/data-access to avoid
-// Prisma's pnpm virtual-store path resolution issue with TypeScript.
-
-type DbCognition = {
-  id: string
-  updatedAt: Date
-  mode: string
-  modelSource: string
-  llmProvider: string | null
-  llmModel: string | null
-  llmToken: string | null
-  llmTokenOwnerId: string | null
-  customBaseUrl: string | null
-  customModelAlias: string | null
-  customSkipSsl: boolean
-  customBypassProxy: boolean
-  watchProvider: string | null
-  watchModel: string | null
-  watchToken: string | null
-  watchBaseUrl: string | null
-  ruleConfig: string | null
-  personId: string
-}
-
-type DbSkill = {
-  id: string
-  name: string
-  type: string
-  proficiency: number
-  description: string | null
-  acquiredAt: Date
-  updatedAt: Date
-  personId: string
-}
-
-type DbPerson = {
-  id: string
-  cognitiveType: string
-  status: string
-  isTransferable: boolean
-  name: string
-  role: string
-  avatarAssetId: string | null
-  backstory: string | null
-  personality: string
-  values: string
-  communicationStyle: string | null
-  activityStatus: string
-  currentActivity: string | null
-  isOnline: boolean
-  lastSeenAt: Date | null
-  locationX: number | null
-  locationY: number | null
-  locationRoomId: string | null
-  episodicMemoryNs: string | null
-  semanticMemoryNs: string | null
-  createdAt: Date
-  updatedAt: Date
-}
-
-type DbPersonWithRelations = DbPerson & {
-  skills: DbSkill[]
-  cognition: DbCognition | null
-}
+import type { DbCognition, DbPersonWithRelations, DbSkill } from '../storage/types'
 
 // ─── Mappers ──────────────────────────────────────────────────────────────────
 
