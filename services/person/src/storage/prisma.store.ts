@@ -1,14 +1,4 @@
 import { Injectable } from '@nestjs/common'
-
-// 使用运行时加载而非静态 import，避免 Prisma 类型链问题：
-// @claw/data-access → @prisma/client → .prisma/client/default.d.ts
-// 而 .prisma/client/ 只在执行过 prisma generate 后才存在。
-// 将 require 赋值给 any 类型后，TypeScript 不会对其参数做模块路径静态解析。
-// PrismaStore 仅在 STORAGE_ADAPTER=prisma 时实例化，届时 prisma generate 必然已执行。
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const _req: any = typeof require !== 'undefined' ? require : null
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const prisma: any = _req?.('@claw/data-access')?.prisma ?? null
 import { IStore } from './store.interface'
 import type {
   CognitionCreateInput,
@@ -28,10 +18,29 @@ const PERSON_INCLUDE = { skills: true, cognition: true } as const
 
 @Injectable()
 export class PrismaStore extends IStore {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private readonly db: any
+
+  constructor() {
+    super()
+    // 在构造函数（而非模块顶层）加载 @claw/data-access，确保仅在 PrismaStore
+    // 真正被实例化时才触发 require，不影响 STORAGE_ADAPTER=file 模式的启动。
+    // 使用 any 类型的中间变量让 TypeScript 跳过 @prisma/client 的类型链解析。
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const _req: any = typeof require !== 'undefined' ? require : null
+    this.db = _req?.('@claw/data-access')?.prisma
+    if (!this.db) {
+      throw new Error(
+        '[PrismaStore] 初始化失败：prisma generate 尚未执行。\n' +
+        '请运行 pnpm db:push，或在 .env 中设置 STORAGE_ADAPTER=file 改用文件存储。',
+      )
+    }
+  }
+
   // ── Person ─────────────────────────────────────────────────────────────────
 
   async createPerson(input: CreatePersonInput): Promise<DbPersonWithRelations> {
-    return prisma.person.create({
+    return this.db.person.create({
       data: {
         cognitiveType: input.cognitiveType,
         name: input.name,
@@ -53,7 +62,7 @@ export class PrismaStore extends IStore {
   }
 
   async findPersons(filter?: { cognitiveType?: string; status?: string }): Promise<DbPersonWithRelations[]> {
-    const persons = await prisma.person.findMany({
+    const persons = await this.db.person.findMany({
       where: {
         ...(filter?.cognitiveType && { cognitiveType: filter.cognitiveType }),
         ...(filter?.status && { status: filter.status }),
@@ -65,12 +74,12 @@ export class PrismaStore extends IStore {
   }
 
   async findPerson(id: string): Promise<DbPersonWithRelations | null> {
-    const p = await prisma.person.findUnique({ where: { id }, include: PERSON_INCLUDE })
+    const p = await this.db.person.findUnique({ where: { id }, include: PERSON_INCLUDE })
     return p as unknown as DbPersonWithRelations | null
   }
 
   async findPersonBasic(id: string): Promise<{ id: string; name: string } | null> {
-    return prisma.person.findUnique({ where: { id }, select: { id: true, name: true } })
+    return this.db.person.findUnique({ where: { id }, select: { id: true, name: true } })
   }
 
   async updatePerson(
@@ -78,7 +87,7 @@ export class PrismaStore extends IStore {
     data: UpdatePersonInput,
     cognition?: { create: CognitionCreateInput; update: CognitionUpdateInput },
   ): Promise<DbPersonWithRelations> {
-    const p = await prisma.person.update({
+    const p = await this.db.person.update({
       where: { id },
       data: {
         ...(data.name !== undefined && { name: data.name }),
@@ -109,13 +118,13 @@ export class PrismaStore extends IStore {
   }
 
   async deletePerson(id: string): Promise<void> {
-    await prisma.person.delete({ where: { id } })
+    await this.db.person.delete({ where: { id } })
   }
 
   // ── Cognition ──────────────────────────────────────────────────────────────
 
   async findCognition(personId: string): Promise<DbCognition | null> {
-    return prisma.cognition.findUnique({ where: { personId } }) as unknown as DbCognition | null
+    return this.db.cognition.findUnique({ where: { personId } }) as unknown as DbCognition | null
   }
 
   async upsertCognition(
@@ -123,7 +132,7 @@ export class PrismaStore extends IStore {
     create: CognitionCreateInput,
     update: CognitionUpdateInput,
   ): Promise<DbCognition> {
-    const result = await prisma.cognition.upsert({
+    const result = await this.db.cognition.upsert({
       where: { personId },
       create: { personId, mode: create.mode, llmProvider: create.llmProvider, llmModel: create.llmModel, llmToken: create.llmToken, ruleConfig: create.ruleConfig, ...this.extraCognitionFields(create) } as any,
       update: { ...(update.mode && { mode: update.mode }), ...(update.llmProvider !== undefined && { llmProvider: update.llmProvider }), ...(update.llmModel !== undefined && { llmModel: update.llmModel }), ...(update.llmToken !== undefined && { llmToken: update.llmToken }), ...(update.ruleConfig !== undefined && { ruleConfig: update.ruleConfig }), ...this.extraCognitionFields(update) } as any,
@@ -132,35 +141,35 @@ export class PrismaStore extends IStore {
   }
 
   async deleteCognition(personId: string): Promise<void> {
-    await prisma.cognition.delete({ where: { personId } })
+    await this.db.cognition.delete({ where: { personId } })
   }
 
   // ── Skills ─────────────────────────────────────────────────────────────────
 
   async findSkills(personId: string): Promise<DbSkill[]> {
-    return prisma.skill.findMany({ where: { personId }, orderBy: { acquiredAt: 'asc' } }) as unknown as DbSkill[]
+    return this.db.skill.findMany({ where: { personId }, orderBy: { acquiredAt: 'asc' } }) as unknown as DbSkill[]
   }
 
   async createSkill(data: { personId: string; name: string; type: string; proficiency: number; description?: string }): Promise<DbSkill> {
-    return prisma.skill.create({ data }) as unknown as DbSkill
+    return this.db.skill.create({ data }) as unknown as DbSkill
   }
 
   async updateSkill(id: string, data: { proficiency?: number; description?: string }): Promise<DbSkill> {
-    return prisma.skill.update({ where: { id }, data }) as unknown as DbSkill
+    return this.db.skill.update({ where: { id }, data }) as unknown as DbSkill
   }
 
   async deleteSkill(id: string): Promise<void> {
-    await prisma.skill.delete({ where: { id } })
+    await this.db.skill.delete({ where: { id } })
   }
 
   async findSkill(id: string, personId: string): Promise<DbSkill | null> {
-    return prisma.skill.findFirst({ where: { id, personId } }) as unknown as DbSkill | null
+    return this.db.skill.findFirst({ where: { id, personId } }) as unknown as DbSkill | null
   }
 
   // ── Todos ──────────────────────────────────────────────────────────────────
 
   async findTodos(personId: string, status?: string): Promise<DbTodo[]> {
-    return prisma.todoItem.findMany({
+    return this.db.todoItem.findMany({
       where: { personId, ...(status && { status }) },
       orderBy: [{ priority: 'desc' }, { createdAt: 'asc' }],
     }) as unknown as DbTodo[]
@@ -171,17 +180,17 @@ export class PrismaStore extends IStore {
     status: string; sourceType: string; sourceId?: string; sourcePersonId?: string | null;
     interruptable: boolean; dueAt?: Date | null
   }): Promise<DbTodo> {
-    return prisma.todoItem.create({ data: data as any }) as unknown as DbTodo
+    return this.db.todoItem.create({ data: data as any }) as unknown as DbTodo
   }
 
   // ── Conversations ──────────────────────────────────────────────────────────
 
   async findConversation(personId: string, sessionId: string): Promise<DbConversation | null> {
-    return prisma.conversation.findFirst({ where: { personId, sessionId, status: 'active' } }) as unknown as DbConversation | null
+    return this.db.conversation.findFirst({ where: { personId, sessionId, status: 'active' } }) as unknown as DbConversation | null
   }
 
   async findConversationWithMessages(personId: string, sessionId: string): Promise<DbConversationWithMessages | null> {
-    const c = await prisma.conversation.findFirst({
+    const c = await this.db.conversation.findFirst({
       where: { personId, sessionId },
       include: { messages: { orderBy: { createdAt: 'asc' } } },
     })
@@ -189,7 +198,7 @@ export class PrismaStore extends IStore {
   }
 
   async listConversations(personId: string): Promise<DbConversationWithMessages[]> {
-    const convs = await prisma.conversation.findMany({
+    const convs = await this.db.conversation.findMany({
       where: { personId },
       orderBy: { updatedAt: 'desc' },
       include: { messages: { orderBy: { createdAt: 'desc' }, take: 1 } },
@@ -198,21 +207,21 @@ export class PrismaStore extends IStore {
   }
 
   async createConversation(data: { personId: string; sessionId: string; type: string; status: string }): Promise<DbConversation> {
-    return prisma.conversation.create({ data }) as unknown as DbConversation
+    return this.db.conversation.create({ data }) as unknown as DbConversation
   }
 
   async touchConversation(id: string): Promise<void> {
-    await prisma.conversation.update({ where: { id }, data: { updatedAt: new Date() } })
+    await this.db.conversation.update({ where: { id }, data: { updatedAt: new Date() } })
   }
 
   // ── Messages ───────────────────────────────────────────────────────────────
 
   async createMessage(data: { conversationId: string; role: string; content: string; intent?: string | null; senderPersonId?: string | null; deliveryMode: string }): Promise<DbMessage> {
-    return prisma.message.create({ data: data as any }) as unknown as DbMessage
+    return this.db.message.create({ data: data as any }) as unknown as DbMessage
   }
 
   async findMessages(conversationId: string, opts?: { roles?: string[]; limit?: number }): Promise<DbMessage[]> {
-    const msgs = await prisma.message.findMany({
+    const msgs = await this.db.message.findMany({
       where: { conversationId, ...(opts?.roles && { role: { in: opts.roles } }) },
       orderBy: { createdAt: 'asc' },
       ...(opts?.limit && { take: opts.limit }),
