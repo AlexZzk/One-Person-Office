@@ -26,21 +26,36 @@ export function toSkillDto(s: Skill) {
 }
 
 export function toCognitionDto(c: Cognition): CognitionDto {
+  const modelSource = ((c as any).modelSource ?? 'personal') as 'company' | 'personal'
+
   if (c.mode === 'LLM') {
-    return {
+    const result: CognitionDto = {
       mode: 'LLM',
+      modelSource,
       llm: {
         provider: c.llmProvider ?? '',
         model: c.llmModel ?? '',
         hasCredential: !!c.llmToken,
+        ...((c as any).customModelAlias && { modelAlias: (c as any).customModelAlias }),
+        ...((c as any).customBaseUrl && { hasCustomUrl: true }),
       },
     }
+    // 审视模型：有独立 watchProvider 时单独返回
+    if ((c as any).watchProvider) {
+      result.watchLLM = {
+        provider: (c as any).watchProvider,
+        model: (c as any).watchModel ?? '',
+        hasCredential: !!(c as any).watchToken,
+        ...((c as any).watchBaseUrl && { hasCustomUrl: true }),
+      }
+    }
+    return result
   }
+
   return {
     mode: 'RULE',
-    rule: {
-      ruleEngine: c.ruleConfig ?? '',
-    },
+    modelSource,
+    rule: { ruleEngine: c.ruleConfig ?? '' },
   }
 }
 
