@@ -136,10 +136,14 @@ model Skill {
 // 对话记录（Phase E1，支持 1 对 1 聊天上下文）
 // =============================================================================
 
+// ConversationType: "direct"（1对1）| "group"（多人，Phase E2+）
+// ConversationStatus: "active" | "closed"
 model Conversation {
   id        String    @id @default(cuid())
-  personId  String
-  sessionId String                          // 会话 ID，同一会话复用
+  personId  String                                    // 这个 Conversation 的归属 Person
+  sessionId String                                    // 会话 ID，同一会话复用
+  type      String    @default("direct")              // ConversationType
+  status    String    @default("active")              // ConversationStatus
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   closedAt  DateTime?
@@ -151,12 +155,18 @@ model Conversation {
   @@map("conversations")
 }
 
-// MessageRole: "user" | "assistant" | "system"
+// MessageRole:   "user" | "assistant" | "system"
+// MessageIntent: "COMMAND"|"DELEGATION"|"CHAT"|"NOTIFY"|"RESULT_REPORT"|"OPINION_REQUEST"|"FEEDBACK"|"SYSTEM_NOTICE"
+// DeliveryMode:  "sync" | "async"
 model Message {
   id             String   @id @default(cuid())
   conversationId String
-  role           String   // MessageRole
+  role           String                       // MessageRole
   content        String
+  intent         String?                      // MessageIntent，role=user 时有值
+  senderPersonId String?                      // 发送方 Person ID（Person 互发时有值，用户发为 null）
+  deliveryMode   String   @default("sync")    // DeliveryMode
+  metadata       String?                      // JSON：扩展字段（todoItemId、jobId 等）
   createdAt      DateTime @default(now())
 
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)

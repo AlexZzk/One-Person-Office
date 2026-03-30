@@ -1,0 +1,185 @@
+/* ============================================================================
+ * ClawOffice Design System
+ *
+ * 设计理念：Professional SaaS — 克制、清晰、有层次感
+ * 参考：Linear / Notion 的视觉语言
+ * ============================================================================ */
+
+/* --- Google Fonts: Inter -------------------------------------------------- */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+
+/* --- CSS 自定义属性（Design Tokens）--------------------------------------- */
+:root {
+  /* 主色：深蓝紫，科技感强又不刺眼 */
+  --color-primary:        #5E6AD2;
+  --color-primary-light:  #7B85DB;
+  --color-primary-dark:   #4A54C0;
+  --color-primary-bg:     #EEF0FB;
+
+  /* 侧边栏 */
+  --color-sidebar-bg:     #111318;
+  --color-sidebar-hover:  #1C1E25;
+  --color-sidebar-active: #232530;
+  --color-sidebar-text:   #9DA3AE;
+  --color-sidebar-text-active: #F0F2F5;
+  --color-sidebar-border: #1E2028;
+
+  /* 页面背景 */
+  --color-bg-base:        #F4F5F7;
+  --color-bg-surface:     #FFFFFF;
+  --color-bg-elevated:    #FFFFFF;
+
+  /* 文字 */
+  --color-text-primary:   #111318;
+  --color-text-secondary: #6B7280;
+  --color-text-tertiary:  #9CA3AF;
+  --color-text-inverse:   #FFFFFF;
+
+  /* 边框 */
+  --color-border:         #E5E7EB;
+  --color-border-light:   #F3F4F6;
+
+  /* 状态色 */
+  --color-success:        #22C55E;
+  --color-warning:        #F59E0B;
+  --color-danger:         #EF4444;
+  --color-info:           #3B82F6;
+
+  /* 认知类型徽标色 */
+  --color-type-ai:        #5E6AD2;
+  --color-type-ai-bg:     #EEF0FB;
+  --color-type-human:     #0EA5E9;
+  --color-type-human-bg:  #E0F2FE;
+  --color-type-robot:     #8B5CF6;
+  --color-type-robot-bg:  #EDE9FE;
+
+  /* 间距系统 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* 圆角 */
+  --radius-sm:   6px;
+  --radius-md:   10px;
+  --radius-lg:   14px;
+  --radius-xl:   20px;
+  --radius-full: 9999px;
+
+  /* 阴影 */
+  --shadow-sm:  0 1px 2px rgba(0,0,0,.06);
+  --shadow-md:  0 4px 12px rgba(0,0,0,.08);
+  --shadow-lg:  0 8px 24px rgba(0,0,0,.10);
+  --shadow-xl:  0 16px 40px rgba(0,0,0,.12);
+
+  /* 动画 */
+  --transition-fast:   150ms ease;
+  --transition-normal: 220ms ease;
+  --transition-slow:   350ms ease;
+
+  /* 侧边栏宽度 */
+  --sidebar-width:          220px;
+  --sidebar-collapsed-width: 56px;
+
+  /* 字体 */
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
+}
+
+/* --- Element Plus 主题覆盖 ------------------------------------------------ */
+:root {
+  --el-color-primary:         var(--color-primary);
+  --el-color-primary-light-3: var(--color-primary-light);
+  --el-color-primary-dark-2:  var(--color-primary-dark);
+  --el-border-radius-base:    var(--radius-sm);
+  --el-border-radius-small:   4px;
+  --el-font-family:           var(--font-sans);
+  --el-text-color-primary:    var(--color-text-primary);
+  --el-text-color-regular:    var(--color-text-secondary);
+  --el-border-color:          var(--color-border);
+  --el-fill-color-light:      var(--color-border-light);
+  --el-bg-color:              var(--color-bg-surface);
+  --el-overlay-color-lighter: rgba(0,0,0,.4);
+}
+
+/* --- 全局重置 -------------------------------------------------------------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html, body, #app {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  color: var(--color-text-primary);
+  background: var(--color-bg-base);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* --- 滚动条美化 ------------------------------------------------------------ */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-border);
+  border-radius: var(--radius-full);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-text-tertiary);
+}
+
+/* --- 通用工具类 ------------------------------------------------------------ */
+.text-primary   { color: var(--color-text-primary); }
+.text-secondary { color: var(--color-text-secondary); }
+.text-tertiary  { color: var(--color-text-tertiary); }
+.text-sm        { font-size: 12px; }
+.text-base      { font-size: 14px; }
+.text-lg        { font-size: 16px; }
+.font-medium    { font-weight: 500; }
+.font-semibold  { font-weight: 600; }
+.truncate       { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Card 通用样式 */
+.card {
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-6);
+  box-shadow: var(--shadow-sm);
+}
+
+/* 页面标题区 */
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-6);
+}
+.page-title {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  margin: 0;
+}
+.page-subtitle {
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  margin-top: 2px;
+}

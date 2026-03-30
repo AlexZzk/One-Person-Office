@@ -147,4 +147,15 @@ export class PersonController {
   removeSkill(@Param('id') id: string, @Param('skillId') skillId: string) {
     return this.personService.removeSkill(id, skillId)
   }
+
+  // ─── TodoItems ────────────────────────────────────────────────────────────
+
+  /**
+   * 查询 Person 的 TodoItem 列表（Action 层）
+   * GET /persons/:id/todos?status=pending
+   */
+  @Get(':id/todos')
+  getTodos(@Param('id') id: string, @Query('status') status?: string) {
+    return this.personService.getTodos(id, status)
+  }
 }

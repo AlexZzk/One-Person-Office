@@ -175,28 +175,77 @@ export interface UpdatePersonDTO {
 }
 
 // ─── 通信 DTO ─────────────────────────────────────────────────────────────────
+//
+// 消息管道全景：
+//   发送方 POST /persons/:id/messages
+//     → MessageService 按 intent 路由
+//       COMMAND / DELEGATION → 创建 TodoItem（不需要 LLM）→ 立即返回 202
+//       CHAT                 → CognitionService 调 LLM     → sync:200/async:202
+//       NOTIFY               → 存储通知                    → 立即返回 200
+//       RESULT_REPORT        → 更新对应 TodoItem 状态      → 立即返回 200
+//
+// deliveryMode:
+//   sync  → 调用方等待结果，适合 CHAT（简单问答）/ NOTIFY
+//   async → 立即返回 jobId，调用方轮询，适合 COMMAND / DELEGATION / 慢 LLM
 
 export type MessageIntent =
-  | 'COMMAND'
-  | 'DELEGATION'
-  | 'CHAT'
-  | 'NOTIFY'
-  | 'RESULT_REPORT'
-  | 'OPINION_REQUEST'
-  | 'FEEDBACK'
-  | 'SYSTEM_NOTICE'
+  | 'COMMAND'           // 指令，接收方直接创建 TodoItem 执行
+  | 'DELEGATION'        // 委托，接收方可接受/拒绝/协商后创建 TodoItem
+  | 'CHAT'             // 对话，接收方通过 Cognition 生成回复
+  | 'NOTIFY'           // 通知，接收方存储，无需回复
+  | 'RESULT_REPORT'    // 任务结果汇报，更新发起方的 TodoItem 状态
+  | 'OPINION_REQUEST'  // 征求意见，接收方给出 CHAT 类型回复
+  | 'FEEDBACK'         // 反馈，接收方存储，可触发 Reflection
+  | 'SYSTEM_NOTICE'    // 系统通知（非 Person 发出）
+
+export type DeliveryMode = 'sync' | 'async'
 
 export interface SendMessageDTO {
   intent: MessageIntent
-  content: string
-  sessionId?: string          // CHAT 模式用于关联上下文
-  priority?: 'low' | 'normal' | 'high' | 'urgent'
+  content: string                     // 消息正文（自然语言 或 结构化描述）
+  sessionId?: string                  // CHAT 会话 ID，不传则创建新会话
+  senderPersonId?: string             // Person 互发时填写发送方 ID，用户发则不填
+  deliveryMode?: DeliveryMode         // 默认 sync
+  priority?: number                   // 0-100，用于 COMMAND/DELEGATION 的 TodoItem 优先级
+  // COMMAND / DELEGATION 专属：结构化任务信息（不填则由 content 直接作为 title）
+  taskTitle?: string
+  taskDescription?: string
+  taskDueAt?: string                  // ISO 8601
 }
 
-export interface MessageResponseDTO {
-  content: string
-  personId: string
+// 统一返回结构
+export interface MessageResult {
   messageId: string
-  sessionId?: string
+  conversationId: string
+  sessionId: string
+  status: 'replied' | 'queued' | 'delivered' | 'accepted' | 'rejected'
+  // sync CHAT 时有值
+  reply?: string
+  // COMMAND/DELEGATION 时有值（创建了 TodoItem）
+  todoItemId?: string
+  // async 时有值，可 GET /persons/:id/messages/:jobId/result 轮询
+  jobId?: string
   timestamp: Date
+}
+
+export interface MessageDTO {
+  id: string
+  conversationId: string
+  role: 'user' | 'assistant' | 'system'
+  content: string
+  intent?: MessageIntent
+  senderPersonId?: string
+  deliveryMode: DeliveryMode
+  createdAt: Date
+}
+
+export interface ConversationDTO {
+  id: string
+  personId: string
+  sessionId: string
+  type: 'direct' | 'group'
+  status: 'active' | 'closed'
+  messages: MessageDTO[]
+  createdAt: Date
+  updatedAt: Date
 }
