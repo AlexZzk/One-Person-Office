@@ -1,5 +1,14 @@
 import { Injectable } from '@nestjs/common'
-import { prisma } from '@claw/data-access'
+
+// 使用运行时加载而非静态 import，避免 Prisma 类型链问题：
+// @claw/data-access → @prisma/client → .prisma/client/default.d.ts
+// 而 .prisma/client/ 只在执行过 prisma generate 后才存在。
+// 将 require 赋值给 any 类型后，TypeScript 不会对其参数做模块路径静态解析。
+// PrismaStore 仅在 STORAGE_ADAPTER=prisma 时实例化，届时 prisma generate 必然已执行。
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const _req: any = typeof require !== 'undefined' ? require : null
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const prisma: any = _req?.('@claw/data-access')?.prisma ?? null
 import { IStore } from './store.interface'
 import type {
   CognitionCreateInput,
