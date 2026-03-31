@@ -147,13 +147,24 @@ export class CustomProvider implements LLMProvider {
       { role: 'user' as const, content: params.userMessage },
     ]
 
-    const response = await this.withProxyEnv(() =>
+    const send = () =>
       client.chat.completions.create({
         model: params.model,
         max_tokens: params.maxTokens ?? 1024,
         messages,
-      }),
-    )
+      })
+
+    let response: Awaited<ReturnType<typeof client.chat.completions.create>>
+    try {
+      response = await this.withProxyEnv(send)
+    } catch (error) {
+      if (!this.options.bypassProxy && this.isLocalhostBaseUrl(this.options.baseUrl)) {
+        // local models are commonly blocked by system proxy; fallback to direct
+        response = await this.withProxyEnv(send, true)
+      } else {
+        throw error
+      }
+    }
 
     const choice = response.choices[0]
     if (!choice.message.content) throw new Error('Empty LLM response from custom provider')
@@ -165,12 +176,12 @@ export class CustomProvider implements LLMProvider {
     }
   }
 
-  private async withProxyEnv<T>(fn: () => Promise<T>): Promise<T> {
+  private async withProxyEnv<T>(fn: () => Promise<T>, forceBypassProxy = false): Promise<T> {
     const keys = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy'] as const
     const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]])) as Record<string, string | undefined>
 
     try {
-      if (this.options.bypassProxy) {
+      if (this.options.bypassProxy || forceBypassProxy) {
         process.env.NO_PROXY = '*'
         process.env.no_proxy = '*'
         process.env.HTTP_PROXY = ''
@@ -193,6 +204,15 @@ export class CustomProvider implements LLMProvider {
           process.env[key] = prev[key]
         }
       }
+    }
+  }
+
+  private isLocalhostBaseUrl(baseUrl: string): boolean {
+    try {
+      const host = new URL(baseUrl).hostname.toLowerCase()
+      return host === 'localhost' || host === '127.0.0.1' || host === '::1'
+    } catch {
+      return false
     }
   }
 }
