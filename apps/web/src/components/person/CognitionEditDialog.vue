@@ -99,9 +99,16 @@
           <span class="checkbox-hint">自签名证书 / 内网 HTTPS 时开启</span>
         </div>
         <div class="checkbox-row">
-          <el-checkbox v-model="form.customBypassProxy">绕过系统代理直连</el-checkbox>
+          <el-checkbox v-model="form.customBypassProxy">绕过系统代理直连（全部流量）</el-checkbox>
           <span class="checkbox-hint">访问本机部署的模型时建议开启</span>
         </div>
+        <el-form-item v-if="!form.customBypassProxy" label="不走代理的地址列表" class="no-proxy-item">
+          <el-input
+            v-model="form.customNoProxy"
+            placeholder="如：192.168.1.*,localhost,*.local（逗号分隔）"
+          />
+          <div class="field-hint">仅对填写的域名 / IP 绕过代理，其余流量仍走代理</div>
+        </el-form-item>
       </template>
 
       <!-- ③ 审视模型（折叠） -->
@@ -226,6 +233,7 @@ const form = ref({
   customModelAlias: '',
   customSkipSsl: false,
   customBypassProxy: false,
+  customNoProxy: '',
   watchProvider: 'anthropic',
   watchModel: '',
   watchToken: '',
@@ -252,13 +260,14 @@ function loadCurrent() {
     form.value.token             = ''
     form.value.customModelAlias  = cog.llm.modelAlias || ''
     form.value.customBaseUrl     = ''  // base url is not returned from API
-    form.value.customSkipSsl     = false
-    form.value.customBypassProxy = false
+    form.value.customSkipSsl     = cog.llm.skipSsl ?? false
+    form.value.customBypassProxy = cog.llm.bypassProxy ?? false
+    form.value.customNoProxy     = cog.llm.noProxy ?? ''
   } else {
     form.value = {
       provider: 'anthropic', model: '', token: '',
       customBaseUrl: '', customModelAlias: '',
-      customSkipSsl: false, customBypassProxy: false,
+      customSkipSsl: false, customBypassProxy: false, customNoProxy: '',
       watchProvider: 'anthropic', watchModel: '', watchToken: '', watchBaseUrl: '',
     }
   }
@@ -292,6 +301,7 @@ async function handleSave() {
       payload.customModelAlias  = form.value.customModelAlias
       payload.customSkipSsl     = form.value.customSkipSsl
       payload.customBypassProxy = form.value.customBypassProxy
+      payload.customNoProxy     = form.value.customBypassProxy ? '' : form.value.customNoProxy
     }
 
     // 审视模型
@@ -430,6 +440,10 @@ async function handleRemove() {
 .checkbox-hint {
   font-size: 12px;
   color: var(--color-text-tertiary);
+}
+.no-proxy-item {
+  margin-top: var(--space-2);
+  margin-bottom: var(--space-2);
 }
 
 /* 审视模型折叠区 */

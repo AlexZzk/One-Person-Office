@@ -35,6 +35,9 @@ export function toCognitionDto(c: DbCognition): CognitionDto {
         hasCredential: !!c.llmToken,
         ...(c.customModelAlias && { modelAlias: c.customModelAlias }),
         ...(c.customBaseUrl && { hasCustomUrl: true }),
+        skipSsl: c.customSkipSsl,
+        bypassProxy: c.customBypassProxy,
+        ...(c.customNoProxy && { noProxy: c.customNoProxy }),
       },
     }
     if (c.watchProvider) {

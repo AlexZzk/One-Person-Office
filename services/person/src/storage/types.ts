@@ -40,6 +40,7 @@ export type DbCognition = {
   customModelAlias: string | null
   customSkipSsl: boolean
   customBypassProxy: boolean
+  customNoProxy: string | null
   watchProvider: string | null
   watchModel: string | null
   watchToken: string | null
@@ -97,6 +98,54 @@ export type DbMessage = {
   createdAt: Date
 }
 
+// ─── Company types ────────────────────────────────────────────────────────────
+
+export type DbCompany = {
+  id: string
+  name: string
+  description: string | null
+  industry: string | null
+  logoUrl: string | null
+  status: string
+  createdAt: Date
+  updatedAt: Date
+}
+
+export type DbCompanyMember = {
+  id: string
+  companyId: string
+  personId: string
+  role: string
+  title: string | null
+  joinedAt: Date
+}
+
+export type DbCompanyWithMembers = DbCompany & {
+  members: Array<DbCompanyMember & { person: DbPerson }>
+}
+
+export interface CreateCompanyInput {
+  name: string
+  description?: string
+  industry?: string
+  logoUrl?: string
+}
+
+export interface UpdateCompanyInput {
+  name?: string
+  description?: string
+  industry?: string
+  logoUrl?: string
+  status?: string
+}
+
+export interface AddMemberInput {
+  companyId: string
+  personId: string
+  role: string
+  title?: string
+}
+
 // ─── Composite types ──────────────────────────────────────────────────────────
 
 export type DbPersonWithRelations = DbPerson & {
@@ -145,6 +194,7 @@ export interface CognitionCreateInput {
   customModelAlias?: string
   customSkipSsl?: boolean
   customBypassProxy?: boolean
+  customNoProxy?: string
   watchProvider?: string
   watchModel?: string
   watchToken?: string
@@ -162,6 +212,7 @@ export interface CognitionUpdateInput {
   customModelAlias?: string
   customSkipSsl?: boolean
   customBypassProxy?: boolean
+  customNoProxy?: string
   watchProvider?: string
   watchModel?: string
   watchToken?: string

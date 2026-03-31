@@ -28,6 +28,16 @@ const router = createRouter({
           component: () => import('@/views/PersonDetailView.vue'),
         },
         {
+          path: 'companies',
+          name: 'Companies',
+          component: () => import('@/views/CompaniesView.vue'),
+        },
+        {
+          path: 'companies/:id',
+          name: 'CompanyDetail',
+          component: () => import('@/views/CompanyDetailView.vue'),
+        },
+        {
           path: 'settings',
           name: 'Settings',
           component: () => import('@/views/SettingsView.vue'),

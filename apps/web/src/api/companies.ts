@@ -1,0 +1,49 @@
+import client from './client'
+import type {
+  CompanyDTO,
+  CompanyMemberDTO,
+  CreateCompanyDTO,
+  UpdateCompanyDTO,
+  AddMemberDTO,
+  UpdateMemberDTO,
+} from '@claw/shared'
+
+// ─── Company CRUD ─────────────────────────────────────────────────────────────
+
+export function listCompanies() {
+  return client.get<CompanyDTO[]>('/companies').then((r) => r.data)
+}
+
+export function getCompany(id: string) {
+  return client.get<CompanyDTO & { members: CompanyMemberDTO[] }>(`/companies/${id}`).then((r) => r.data)
+}
+
+export function createCompany(dto: CreateCompanyDTO) {
+  return client.post<CompanyDTO>('/companies', dto).then((r) => r.data)
+}
+
+export function updateCompany(id: string, dto: UpdateCompanyDTO) {
+  return client.patch<CompanyDTO>(`/companies/${id}`, dto).then((r) => r.data)
+}
+
+export function deleteCompany(id: string) {
+  return client.delete(`/companies/${id}`)
+}
+
+// ─── Members ──────────────────────────────────────────────────────────────────
+
+export function getMembers(companyId: string) {
+  return client.get<CompanyMemberDTO[]>(`/companies/${companyId}/members`).then((r) => r.data)
+}
+
+export function addMember(companyId: string, dto: AddMemberDTO) {
+  return client.post<CompanyMemberDTO>(`/companies/${companyId}/members`, dto).then((r) => r.data)
+}
+
+export function updateMember(companyId: string, memberId: string, dto: UpdateMemberDTO) {
+  return client.patch<CompanyMemberDTO>(`/companies/${companyId}/members/${memberId}`, dto).then((r) => r.data)
+}
+
+export function removeMember(companyId: string, memberId: string) {
+  return client.delete(`/companies/${companyId}/members/${memberId}`)
+}

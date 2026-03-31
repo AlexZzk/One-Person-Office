@@ -17,26 +17,34 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { dirname, resolve } from 'path'
 import { IStore } from './store.interface'
 import type {
+  AddMemberInput,
   CognitionCreateInput,
   CognitionUpdateInput,
+  CreateCompanyInput,
   CreatePersonInput,
   DbCognition,
+  DbCompany,
+  DbCompanyMember,
+  DbCompanyWithMembers,
   DbConversation,
   DbConversationWithMessages,
   DbMessage,
   DbPersonWithRelations,
   DbSkill,
   DbTodo,
+  UpdateCompanyInput,
   UpdatePersonInput,
 } from './types'
 
 interface StoreData {
-  persons:       Record<string, any>
-  cognitions:    Record<string, any>  // keyed by personId
-  skills:        Record<string, any>  // keyed by skill.id
-  todos:         Record<string, any>  // keyed by todo.id
-  conversations: Record<string, any>  // keyed by conversation.id
-  messages:      Record<string, any>  // keyed by message.id
+  persons:        Record<string, any>
+  cognitions:     Record<string, any>  // keyed by personId
+  skills:         Record<string, any>  // keyed by skill.id
+  todos:          Record<string, any>  // keyed by todo.id
+  conversations:  Record<string, any>  // keyed by conversation.id
+  messages:       Record<string, any>  // keyed by message.id
+  companies:      Record<string, any>  // keyed by company.id
+  companyMembers: Record<string, any>  // keyed by member.id
 }
 
 // Revive ISO date strings back to Date objects when parsing JSON
@@ -66,7 +74,7 @@ export class FileStore extends IStore {
         console.warn(`[FileStore] Failed to parse ${this.path}, starting fresh`)
       }
     }
-    return { persons: {}, cognitions: {}, skills: {}, todos: {}, conversations: {}, messages: {} }
+    return { persons: {}, cognitions: {}, skills: {}, todos: {}, conversations: {}, messages: {}, companies: {}, companyMembers: {} }
   }
 
   private save() {
@@ -311,6 +319,84 @@ export class FileStore extends IStore {
     return msgs
   }
 
+  // ── Company ────────────────────────────────────────────────────────────────
+
+  async createCompany(input: CreateCompanyInput): Promise<DbCompany> {
+    const now = this.now()
+    const company = {
+      id: this.id(), name: input.name,
+      description: input.description ?? null, industry: input.industry ?? null,
+      logoUrl: input.logoUrl ?? null, status: 'ACTIVE',
+      createdAt: now, updatedAt: now,
+    }
+    this.data.companies[company.id] = company
+    this.save()
+    return company
+  }
+
+  async findCompanies(): Promise<DbCompany[]> {
+    return Object.values(this.data.companies)
+      .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()) as DbCompany[]
+  }
+
+  async findCompany(id: string): Promise<DbCompanyWithMembers | null> {
+    const c = this.data.companies[id]
+    if (!c) return null
+    const members = Object.values(this.data.companyMembers)
+      .filter((m: any) => m.companyId === id)
+      .sort((a: any, b: any) => new Date(a.joinedAt).getTime() - new Date(b.joinedAt).getTime())
+      .map((m: any) => ({ ...m, person: this.data.persons[m.personId] ?? null }))
+    return { ...c, members }
+  }
+
+  async updateCompany(id: string, data: UpdateCompanyInput): Promise<DbCompany> {
+    const c = this.data.companies[id]
+    Object.assign(c, { ...data, updatedAt: this.now() })
+    this.save()
+    return c
+  }
+
+  async deleteCompany(id: string): Promise<void> {
+    delete this.data.companies[id]
+    for (const [mid, m] of Object.entries(this.data.companyMembers) as any[]) {
+      if (m.companyId === id) delete this.data.companyMembers[mid]
+    }
+    this.save()
+  }
+
+  // ── CompanyMember ──────────────────────────────────────────────────────────
+
+  async addMember(input: AddMemberInput): Promise<DbCompanyMember> {
+    const member = {
+      id: this.id(), companyId: input.companyId, personId: input.personId,
+      role: input.role, title: input.title ?? null, joinedAt: this.now(),
+    }
+    this.data.companyMembers[member.id] = member
+    this.save()
+    return member
+  }
+
+  async updateMember(id: string, data: { role?: string; title?: string }): Promise<DbCompanyMember> {
+    const m = this.data.companyMembers[id]
+    Object.assign(m, data)
+    this.save()
+    return m
+  }
+
+  async removeMember(id: string): Promise<void> {
+    delete this.data.companyMembers[id]
+    this.save()
+  }
+
+  async findMember(companyId: string, personId: string): Promise<DbCompanyMember | null> {
+    return Object.values(this.data.companyMembers)
+      .find((m: any) => m.companyId === companyId && m.personId === personId) as DbCompanyMember | null ?? null
+  }
+
+  async findMemberById(id: string): Promise<DbCompanyMember | null> {
+    return this.data.companyMembers[id] ?? null
+  }
+
   // ── Private helpers ────────────────────────────────────────────────────────
 
   private attachRelations(p: any): DbPersonWithRelations {
@@ -335,6 +421,7 @@ export class FileStore extends IStore {
       llmToken: src.llmToken ?? null, llmTokenOwnerId: null,
       customBaseUrl: src.customBaseUrl ?? null, customModelAlias: src.customModelAlias ?? null,
       customSkipSsl: src.customSkipSsl ?? false, customBypassProxy: src.customBypassProxy ?? false,
+      customNoProxy: src.customNoProxy ?? null,
       watchProvider: src.watchProvider ?? null, watchModel: src.watchModel ?? null,
       watchToken: src.watchToken ?? null, watchBaseUrl: src.watchBaseUrl ?? null,
       ruleConfig: src.ruleConfig ?? null,
@@ -345,7 +432,7 @@ export class FileStore extends IStore {
     const fields: Record<string, unknown> = {}
     const keys: (keyof CognitionUpdateInput)[] = [
       'mode', 'modelSource', 'llmProvider', 'llmModel', 'llmToken', 'ruleConfig',
-      'customBaseUrl', 'customModelAlias', 'customSkipSsl', 'customBypassProxy',
+      'customBaseUrl', 'customModelAlias', 'customSkipSsl', 'customBypassProxy', 'customNoProxy',
       'watchProvider', 'watchModel', 'watchToken', 'watchBaseUrl',
     ]
     for (const k of keys) {

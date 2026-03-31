@@ -104,6 +104,9 @@ export interface LLMCognitionConfig {
   modelAlias?: string       // custom provider 的展示别名
   hasCredential: boolean    // 是否已配置 token（前端只知道有没有，不返回原文）
   hasCustomUrl?: boolean    // custom provider 是否已配置 Base URL
+  skipSsl?: boolean         // 是否跳过 SSL 证书验证
+  bypassProxy?: boolean     // 是否完全绕过系统代理
+  noProxy?: string          // 不走代理的域名/IP 列表（逗号分隔），bypassProxy=false 时有效
 }
 
 // 审视模型（心跳/自主性检测用）
@@ -177,7 +180,8 @@ export interface CognitionInput {
   customBaseUrl?: string     // API 地址，如 http://localhost:11434/v1
   customModelAlias?: string  // 展示别名，如 "本地 Qwen2.5-72B"
   customSkipSsl?: boolean    // 跳过 SSL 证书验证（自签名证书场景）
-  customBypassProxy?: boolean // 绕过系统代理直连
+  customBypassProxy?: boolean // 绕过系统代理直连（完全不走代理）
+  customNoProxy?: string      // 不走代理的域名/IP 列表（逗号分隔，如 "192.168.1.*,localhost"）
 
   // 审视模型（心跳/自主性检测）
   watchProvider?: string     // 留空 = 继承主模型；'anthropic'|'openai'|'custom'

@@ -67,21 +67,26 @@ defineEmits<{ toggle: [] }>()
 const router = useRouter()
 const route  = useRoute()
 
-const navGroups = computed(() => [
+interface NavItem {
+  path: string
+  label: string
+  icon: unknown
+  disabled?: boolean
+  badge?: { text: string; type: 'info' | 'warning' | 'success' | 'danger' }
+}
+
+const navGroups = computed<Array<{ label: string; items: NavItem[] }>>(() => [
   {
     label: '工作台',
     items: [
       { path: '/dashboard', label: '总览',    icon: Grid },
       { path: '/persons',   label: 'Persons', icon: User },
+      { path: '/companies', label: '公司',    icon: OfficeBuilding },
     ],
   },
   {
     label: '即将推出',
     items: [
-      {
-        path: '/company', label: '公司', icon: OfficeBuilding,
-        disabled: true, badge: { text: 'E2', type: 'info' as const },
-      },
       {
         path: '/office', label: '虚拟办公室', icon: ChatDotRound,
         disabled: true, badge: { text: '计划中', type: 'warning' as const },

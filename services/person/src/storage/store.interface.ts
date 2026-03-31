@@ -1,14 +1,20 @@
 import type {
+  AddMemberInput,
   CognitionCreateInput,
   CognitionUpdateInput,
+  CreateCompanyInput,
   CreatePersonInput,
   DbCognition,
+  DbCompany,
+  DbCompanyMember,
+  DbCompanyWithMembers,
   DbConversation,
   DbConversationWithMessages,
   DbMessage,
   DbPersonWithRelations,
   DbSkill,
   DbTodo,
+  UpdateCompanyInput,
   UpdatePersonInput,
 } from './types'
 
@@ -84,4 +90,18 @@ export abstract class IStore {
     deliveryMode: string
   }): Promise<DbMessage>
   abstract findMessages(conversationId: string, opts?: { roles?: string[]; limit?: number }): Promise<DbMessage[]>
+
+  // ── Company ────────────────────────────────────────────────────────────────
+  abstract createCompany(input: CreateCompanyInput): Promise<DbCompany>
+  abstract findCompanies(): Promise<DbCompany[]>
+  abstract findCompany(id: string): Promise<DbCompanyWithMembers | null>
+  abstract updateCompany(id: string, data: UpdateCompanyInput): Promise<DbCompany>
+  abstract deleteCompany(id: string): Promise<void>
+
+  // ── CompanyMember ──────────────────────────────────────────────────────────
+  abstract addMember(input: AddMemberInput): Promise<DbCompanyMember>
+  abstract updateMember(id: string, data: { role?: string; title?: string }): Promise<DbCompanyMember>
+  abstract removeMember(id: string): Promise<void>
+  abstract findMember(companyId: string, personId: string): Promise<DbCompanyMember | null>
+  abstract findMemberById(id: string): Promise<DbCompanyMember | null>
 }
