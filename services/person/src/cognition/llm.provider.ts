@@ -123,35 +123,28 @@ export class CustomProvider implements LLMProvider {
   constructor(private readonly options: CustomProviderOptions) {}
 
   async call(params: LLMCallParams): Promise<LLMCallResult> {
-    const OpenAI = (await import('openai')).default
-
-    // Use Node.js built-in https.Agent for SSL control / proxy bypass (no extra dependencies)
-    let httpsAgent: import('https').Agent | undefined
-    if (this.options.skipSsl || this.options.bypassProxy || this.options.noProxy) {
-      const https = await import('https')
-      httpsAgent = new https.Agent({
-        rejectUnauthorized: !this.options.skipSsl,
-      })
-    }
-
-    const client = new OpenAI({
-      apiKey: params.apiKey || 'dummy-key', // local servers often skip auth
-      baseURL: this.options.baseUrl,
-      // httpAgent controls SSL for HTTP/1.1 connections
-      ...(httpsAgent && { httpAgent: httpsAgent }),
-    } as ConstructorParameters<typeof OpenAI>[0])
-
     const messages = [
       { role: 'system' as const, content: params.systemPrompt },
       ...params.messages,
       { role: 'user' as const, content: params.userMessage },
     ]
 
-    const response = await client.chat.completions.create({
-      model: params.model,
-      max_tokens: params.maxTokens ?? 1024,
-      messages,
-    })
+    const send = () => this.callOpenAICompatible(params, messages)
+
+    let response: {
+      choices: Array<{ message: { content: string | null } }>
+      usage?: { prompt_tokens?: number; completion_tokens?: number }
+    }
+    try {
+      response = await this.withProxyEnv(send)
+    } catch (error) {
+      if (!this.options.bypassProxy && this.isLocalhostBaseUrl(this.options.baseUrl)) {
+        // local models are commonly blocked by system proxy; fallback to direct
+        response = await this.withProxyEnv(send, true)
+      } else {
+        throw error
+      }
+    }
 
     const choice = response.choices[0]
     if (!choice.message.content) throw new Error('Empty LLM response from custom provider')
@@ -160,6 +153,78 @@ export class CustomProvider implements LLMProvider {
       content: choice.message.content,
       inputTokens: response.usage?.prompt_tokens,
       outputTokens: response.usage?.completion_tokens,
+    }
+  }
+
+  private async callOpenAICompatible(
+    params: LLMCallParams,
+    messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
+  ) {
+    const baseUrl = this.options.baseUrl.replace(/\/+$/, '')
+    const url = `${baseUrl}/chat/completions`
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${params.apiKey || 'dummy-key'}`,
+    }
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model: params.model,
+        max_tokens: params.maxTokens ?? 1024,
+        messages,
+      }),
+    })
+
+    if (!response.ok) {
+      const body = await response.text().catch(() => '')
+      throw new Error(`Custom provider HTTP ${response.status}: ${body}`)
+    }
+
+    return response.json() as Promise<{
+      choices: Array<{ message: { content: string | null } }>
+      usage?: { prompt_tokens?: number; completion_tokens?: number }
+    }>
+  }
+
+  private async withProxyEnv<T>(fn: () => Promise<T>, forceBypassProxy = false): Promise<T> {
+    const keys = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy'] as const
+    const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]])) as Record<string, string | undefined>
+
+    try {
+      if (this.options.bypassProxy || forceBypassProxy) {
+        process.env.NO_PROXY = '*'
+        process.env.no_proxy = '*'
+        process.env.HTTP_PROXY = ''
+        process.env.HTTPS_PROXY = ''
+        process.env.ALL_PROXY = ''
+        process.env.http_proxy = ''
+        process.env.https_proxy = ''
+        process.env.all_proxy = ''
+      } else if (this.options.noProxy?.trim()) {
+        const noProxy = this.options.noProxy.trim()
+        process.env.NO_PROXY = prev.NO_PROXY ? `${prev.NO_PROXY},${noProxy}` : noProxy
+        process.env.no_proxy = prev.no_proxy ? `${prev.no_proxy},${noProxy}` : noProxy
+      }
+      return await fn()
+    } finally {
+      for (const key of keys) {
+        if (prev[key] === undefined) {
+          delete process.env[key]
+        } else {
+          process.env[key] = prev[key]
+        }
+      }
+    }
+  }
+
+  private isLocalhostBaseUrl(baseUrl: string): boolean {
+    try {
+      const host = new URL(baseUrl).hostname.toLowerCase()
+      return host === 'localhost' || host === '127.0.0.1' || host === '::1'
+    } catch {
+      return false
     }
   }
 }

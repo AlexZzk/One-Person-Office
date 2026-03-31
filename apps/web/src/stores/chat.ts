@@ -2,7 +2,6 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { randomUUID } from '@/utils/misc'
 import * as messagesApi from '@/api/messages'
-import type { MessageIntent } from '@claw/shared'
 
 const PAGE_SIZE = 50
 
@@ -10,7 +9,6 @@ export interface ChatMessage {
   id: string
   role: 'user' | 'assistant' | 'system'
   content: string
-  intent?: MessageIntent
   timestamp: Date
   todoItemId?: string
   status: 'sending' | 'sent' | 'error'
@@ -70,13 +68,11 @@ export const useChatStore = defineStore('chat', () => {
 
   async function send(
     content: string,
-    intent: MessageIntent,
-    extra?: { taskTitle?: string; taskDescription?: string; taskDueAt?: string; priority?: number },
   ) {
     if (!personId.value) return
 
     const userMsg: ChatMessage = {
-      id: randomUUID(), role: 'user', content, intent,
+      id: randomUUID(), role: 'user', content,
       timestamp: new Date(), status: 'sending',
     }
     messages.value.push(userMsg)
@@ -85,7 +81,7 @@ export const useChatStore = defineStore('chat', () => {
 
     try {
       const result = await messagesApi.sendMessage(personId.value, {
-        intent, content, sessionId: sessionId.value, deliveryMode: 'sync', ...extra,
+        content, sessionId: sessionId.value, deliveryMode: 'sync',
       })
 
       userMsg.status = 'sent'
@@ -127,7 +123,6 @@ function mapMsg(m: { id: string; role: string; content: string; intent?: string;
     id: m.id,
     role: m.role as 'user' | 'assistant' | 'system',
     content: m.content,
-    intent: m.intent as MessageIntent | undefined,
     timestamp: new Date(m.createdAt),
     status: 'sent',
   }

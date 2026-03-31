@@ -237,7 +237,7 @@ export type MessageIntent =
 export type DeliveryMode = 'sync' | 'async'
 
 export interface SendMessageDTO {
-  intent: MessageIntent
+  intent?: MessageIntent
   content: string                     // 消息正文（自然语言 或 结构化描述）
   sessionId?: string                  // CHAT 会话 ID，不传则创建新会话
   senderPersonId?: string             // Person 互发时填写发送方 ID，用户发则不填

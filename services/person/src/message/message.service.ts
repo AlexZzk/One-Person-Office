@@ -44,6 +44,8 @@ export class MessageService {
     const person = await this.store.findPersonBasic(personId)
     if (!person) throw new NotFoundException(`Person ${personId} not found`)
 
+    const intent = dto.intent ?? 'CHAT'
+
     // 2. 查找或创建 Conversation
     const sessionId = dto.sessionId ?? randomUUID()
     const conversation = await this.getOrCreateConversation(personId, sessionId)
@@ -53,72 +55,53 @@ export class MessageService {
       conversationId: conversation.id,
       role: 'user',
       content: dto.content,
-      intent: dto.intent,
+      intent,
       senderPersonId: dto.senderPersonId ?? null,
       deliveryMode: dto.deliveryMode ?? 'sync',
     })
 
-    // 4. Intent 路由
-    switch (dto.intent) {
-      // ── COMMAND / DELEGATION → TodoItem（不需要 LLM）────────────────────
-      case 'COMMAND':
-      case 'DELEGATION': {
-        const todoItem = await this.store.createTodo({
-          personId,
-          title: dto.taskTitle ?? dto.content.slice(0, 100),
-          description: dto.taskDescription ?? (dto.taskTitle ? dto.content : undefined),
-          priority: dto.priority ?? 50,
-          status: 'pending',
-          sourceType: dto.intent,
-          sourceId: userMsg.id,
-          sourcePersonId: dto.senderPersonId ?? null,
-          interruptable: dto.intent === 'DELEGATION',
-          dueAt: dto.taskDueAt ? new Date(dto.taskDueAt) : null,
-        })
+    // 4. 统一走 CHAT：由 Person 自主判断是回复 / 创建 Todo / 传话
+    const rawReply = await this.cognitionService.think(personId, conversation.id, dto.content)
+    const { reply, action } = this.extractAction(rawReply)
 
-        return {
-          messageId: userMsg.id,
-          conversationId: conversation.id,
-          sessionId,
-          status: 'accepted',
-          todoItemId: todoItem.id,
-          timestamp: userMsg.createdAt,
-        }
-      }
+    const assistantMsg = await this.store.createMessage({
+      conversationId: conversation.id,
+      role: 'assistant',
+      content: reply,
+      deliveryMode: 'sync',
+    })
 
-      // ── CHAT / OPINION_REQUEST → Cognition（调 LLM）─────────────────────
-      case 'CHAT':
-      case 'OPINION_REQUEST': {
-        const reply = await this.cognitionService.think(personId, conversation.id, dto.content)
+    let todoItemId: string | undefined
+    if (action?.type === 'todo' && action.title) {
+      const todoItem = await this.store.createTodo({
+        personId,
+        title: action.title,
+        description: action.description,
+        priority: action.priority ?? 50,
+        status: 'pending',
+        sourceType: 'SELF',
+        sourceId: userMsg.id,
+        sourcePersonId: dto.senderPersonId ?? null,
+        interruptable: true,
+        dueAt: null,
+      })
+      todoItemId = todoItem.id
+    }
 
-        const assistantMsg = await this.store.createMessage({
-          conversationId: conversation.id,
-          role: 'assistant',
-          content: reply,
-          deliveryMode: 'sync',
-        })
+    if (action?.type === 'relay' && action.targetPersonName && action.message) {
+      await this.relayToPerson(personId, action.targetPersonName, action.message)
+    }
 
-        await this.store.touchConversation(conversation.id)
+    await this.store.touchConversation(conversation.id)
 
-        return {
-          messageId: assistantMsg.id,
-          conversationId: conversation.id,
-          sessionId,
-          status: 'replied',
-          reply,
-          timestamp: assistantMsg.createdAt,
-        }
-      }
-
-      // ── NOTIFY / FEEDBACK / RESULT_REPORT / SYSTEM_NOTICE → 存储即可 ──
-      default:
-        return {
-          messageId: userMsg.id,
-          conversationId: conversation.id,
-          sessionId,
-          status: 'delivered',
-          timestamp: userMsg.createdAt,
-        }
+    return {
+      messageId: assistantMsg.id,
+      conversationId: conversation.id,
+      sessionId,
+      status: 'replied',
+      reply,
+      ...(todoItemId && { todoItemId }),
+      timestamp: assistantMsg.createdAt,
     }
   }
 
@@ -190,5 +173,68 @@ export class MessageService {
   private async assertPersonExists(personId: string) {
     const p = await this.store.findPersonBasic(personId)
     if (!p) throw new NotFoundException(`Person ${personId} not found`)
+  }
+
+  private extractAction(rawReply: string): {
+    reply: string
+    action?: {
+      type: 'reply' | 'todo' | 'relay'
+      title?: string
+      description?: string
+      priority?: number
+      targetPersonName?: string
+      message?: string
+    }
+  } {
+    const match = rawReply.match(/<action>([\s\S]*?)<\/action>/i)
+    if (!match) return { reply: rawReply.trim() }
+
+    const cleanedReply = rawReply.replace(match[0], '').trim()
+    try {
+      const parsed = JSON.parse(match[1]) as {
+        type?: 'reply' | 'todo' | 'relay'
+        title?: string
+        description?: string
+        priority?: number
+        targetPersonName?: string
+        message?: string
+      }
+      if (!parsed.type) return { reply: cleanedReply || rawReply.trim() }
+      if (parsed.type === 'reply' || parsed.type === 'todo' || parsed.type === 'relay') {
+        return {
+          reply: cleanedReply || rawReply.trim(),
+          action: {
+            type: parsed.type,
+            title: parsed.title,
+            description: parsed.description,
+            priority: parsed.priority,
+            targetPersonName: parsed.targetPersonName,
+            message: parsed.message,
+          },
+        }
+      }
+      return { reply: cleanedReply || rawReply.trim() }
+    } catch {
+      return { reply: cleanedReply || rawReply.trim() }
+    }
+  }
+
+  private async relayToPerson(fromPersonId: string, targetPersonName: string, content: string) {
+    const persons = await this.store.findPersons()
+    const target = persons.find((p) => p.name === targetPersonName)
+      ?? persons.find((p) => p.name.includes(targetPersonName) || targetPersonName.includes(p.name))
+    if (!target || target.id === fromPersonId) return
+
+    const relaySessionId = randomUUID()
+    const conv = await this.getOrCreateConversation(target.id, relaySessionId)
+    await this.store.createMessage({
+      conversationId: conv.id,
+      role: 'user',
+      content,
+      intent: 'NOTIFY',
+      senderPersonId: fromPersonId,
+      deliveryMode: 'sync',
+    })
+    await this.store.touchConversation(conv.id)
   }
 }
