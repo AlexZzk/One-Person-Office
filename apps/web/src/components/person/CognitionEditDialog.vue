@@ -95,6 +95,9 @@
             show-password
             placeholder="留空则传 dummy-key"
           />
+          <div v-if="hasExistingToken && !form.token" class="field-hint success">
+            <el-icon><SuccessFilled /></el-icon>已配置，留空则保持不变
+          </div>
         </el-form-item>
 
         <div class="checkbox-row">

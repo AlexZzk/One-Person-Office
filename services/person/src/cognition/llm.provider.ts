@@ -147,11 +147,24 @@ export class CustomProvider implements LLMProvider {
       { role: 'user' as const, content: params.userMessage },
     ]
 
-    const response = await client.chat.completions.create({
-      model: params.model,
-      max_tokens: params.maxTokens ?? 1024,
-      messages,
-    })
+    const send = () =>
+      client.chat.completions.create({
+        model: params.model,
+        max_tokens: params.maxTokens ?? 1024,
+        messages,
+      })
+
+    let response: Awaited<ReturnType<typeof client.chat.completions.create>>
+    try {
+      response = await this.withProxyEnv(send)
+    } catch (error) {
+      if (!this.options.bypassProxy && this.isLocalhostBaseUrl(this.options.baseUrl)) {
+        // local models are commonly blocked by system proxy; fallback to direct
+        response = await this.withProxyEnv(send, true)
+      } else {
+        throw error
+      }
+    }
 
     const choice = response.choices[0]
     if (!choice.message.content) throw new Error('Empty LLM response from custom provider')
@@ -160,6 +173,46 @@ export class CustomProvider implements LLMProvider {
       content: choice.message.content,
       inputTokens: response.usage?.prompt_tokens,
       outputTokens: response.usage?.completion_tokens,
+    }
+  }
+
+  private async withProxyEnv<T>(fn: () => Promise<T>, forceBypassProxy = false): Promise<T> {
+    const keys = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy'] as const
+    const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]])) as Record<string, string | undefined>
+
+    try {
+      if (this.options.bypassProxy || forceBypassProxy) {
+        process.env.NO_PROXY = '*'
+        process.env.no_proxy = '*'
+        process.env.HTTP_PROXY = ''
+        process.env.HTTPS_PROXY = ''
+        process.env.ALL_PROXY = ''
+        process.env.http_proxy = ''
+        process.env.https_proxy = ''
+        process.env.all_proxy = ''
+      } else if (this.options.noProxy?.trim()) {
+        const noProxy = this.options.noProxy.trim()
+        process.env.NO_PROXY = prev.NO_PROXY ? `${prev.NO_PROXY},${noProxy}` : noProxy
+        process.env.no_proxy = prev.no_proxy ? `${prev.no_proxy},${noProxy}` : noProxy
+      }
+      return await fn()
+    } finally {
+      for (const key of keys) {
+        if (prev[key] === undefined) {
+          delete process.env[key]
+        } else {
+          process.env[key] = prev[key]
+        }
+      }
+    }
+  }
+
+  private isLocalhostBaseUrl(baseUrl: string): boolean {
+    try {
+      const host = new URL(baseUrl).hostname.toLowerCase()
+      return host === 'localhost' || host === '127.0.0.1' || host === '::1'
+    } catch {
+      return false
     }
   }
 }
