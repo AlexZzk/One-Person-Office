@@ -122,6 +122,19 @@ export class CognitionService {
       '\nRespond as this person would, staying fully in character. ' +
         'Be natural, concise, and consistent with the personality described above.',
     )
+    lines.push(
+      '\nAfter your normal reply, append exactly one action block in this format:',
+    )
+    lines.push('<action>{"type":"reply"}</action>')
+    lines.push(
+      'If the user asks you to take/track work, use: ' +
+      '<action>{"type":"todo","title":"...","description":"...","priority":50}</action>',
+    )
+    lines.push(
+      'If the user asks you to relay a message to another person, use: ' +
+      '<action>{"type":"relay","targetPersonName":"...","message":"..."}</action>',
+    )
+    lines.push('Never output more than one <action> block.')
 
     return lines.join('\n')
   }

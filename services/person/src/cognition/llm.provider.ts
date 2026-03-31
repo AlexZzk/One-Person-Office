@@ -123,38 +123,18 @@ export class CustomProvider implements LLMProvider {
   constructor(private readonly options: CustomProviderOptions) {}
 
   async call(params: LLMCallParams): Promise<LLMCallResult> {
-    const OpenAI = (await import('openai')).default
-
-    // Use Node.js built-in https.Agent for SSL control / proxy bypass (no extra dependencies)
-    let httpsAgent: import('https').Agent | undefined
-    if (this.options.skipSsl || this.options.bypassProxy || this.options.noProxy) {
-      const https = await import('https')
-      httpsAgent = new https.Agent({
-        rejectUnauthorized: !this.options.skipSsl,
-      })
-    }
-
-    const client = new OpenAI({
-      apiKey: params.apiKey || 'dummy-key', // local servers often skip auth
-      baseURL: this.options.baseUrl,
-      // httpAgent controls SSL for HTTP/1.1 connections
-      ...(httpsAgent && { httpAgent: httpsAgent }),
-    } as ConstructorParameters<typeof OpenAI>[0])
-
     const messages = [
       { role: 'system' as const, content: params.systemPrompt },
       ...params.messages,
       { role: 'user' as const, content: params.userMessage },
     ]
 
-    const send = () =>
-      client.chat.completions.create({
-        model: params.model,
-        max_tokens: params.maxTokens ?? 1024,
-        messages,
-      })
+    const send = () => this.callOpenAICompatible(params, messages)
 
-    let response: Awaited<ReturnType<typeof client.chat.completions.create>>
+    let response: {
+      choices: Array<{ message: { content: string | null } }>
+      usage?: { prompt_tokens?: number; completion_tokens?: number }
+    }
     try {
       response = await this.withProxyEnv(send)
     } catch (error) {
@@ -174,6 +154,38 @@ export class CustomProvider implements LLMProvider {
       inputTokens: response.usage?.prompt_tokens,
       outputTokens: response.usage?.completion_tokens,
     }
+  }
+
+  private async callOpenAICompatible(
+    params: LLMCallParams,
+    messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
+  ) {
+    const baseUrl = this.options.baseUrl.replace(/\/+$/, '')
+    const url = `${baseUrl}/chat/completions`
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${params.apiKey || 'dummy-key'}`,
+    }
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model: params.model,
+        max_tokens: params.maxTokens ?? 1024,
+        messages,
+      }),
+    })
+
+    if (!response.ok) {
+      const body = await response.text().catch(() => '')
+      throw new Error(`Custom provider HTTP ${response.status}: ${body}`)
+    }
+
+    return response.json() as Promise<{
+      choices: Array<{ message: { content: string | null } }>
+      usage?: { prompt_tokens?: number; completion_tokens?: number }
+    }>
   }
 
   private async withProxyEnv<T>(fn: () => Promise<T>, forceBypassProxy = false): Promise<T> {

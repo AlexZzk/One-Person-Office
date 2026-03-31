@@ -53,10 +53,6 @@
             />
 
             <div class="bubble-wrap">
-              <div v-if="msg.role === 'user' && msg.intent && msg.intent !== 'CHAT'" class="intent-badge">
-                <el-tag size="small" :type="intentTagType(msg.intent)">{{ intentLabel(msg.intent) }}</el-tag>
-              </div>
-
               <div class="bubble" :class="{ error: msg.status === 'error', sending: msg.status === 'sending' }">
                 <span v-if="msg.status === 'sending'" class="typing-dots">
                   <span /><span /><span />
@@ -92,37 +88,6 @@
 
     <!-- Input area -->
     <div class="input-area">
-      <!-- Intent selector -->
-      <div class="intent-selector">
-        <button
-          v-for="item in intentOptions"
-          :key="item.value"
-          class="intent-btn"
-          :class="{ active: selectedIntent === item.value }"
-          @click="selectedIntent = item.value"
-          type="button"
-        >{{ item.label }}</button>
-      </div>
-
-      <!-- COMMAND extra fields -->
-      <transition name="slide-down">
-        <div v-if="isCommandIntent" class="command-fields">
-          <el-input
-            v-model="taskTitle"
-            placeholder="任务标题（选填，默认用消息内容）"
-            size="small"
-            class="cmd-input"
-          />
-          <el-input-number
-            v-model="taskPriority"
-            :min="0" :max="100"
-            size="small"
-            placeholder="优先级 0-100"
-            class="cmd-priority"
-          />
-        </div>
-      </transition>
-
       <!-- Main input -->
       <div class="input-row">
         <el-input
@@ -158,7 +123,6 @@ import PersonAvatar from '@/components/person/PersonAvatar.vue'
 import { useChatStore } from '@/stores/chat'
 import { useConversationsStore } from '@/stores/conversations'
 import { formatTime } from '@/utils/misc'
-import type { MessageIntent } from '@claw/shared'
 
 const props = defineProps<{
   personId: string
@@ -176,39 +140,8 @@ const convsStore = useConversationsStore()
 const scrollEl   = ref<HTMLElement>()
 
 const inputText    = ref('')
-const taskTitle    = ref('')
-const taskPriority = ref(50)
-const selectedIntent = ref<MessageIntent>('CHAT')
 const isFirstMessage = ref(false)
-
-const intentOptions: { value: MessageIntent; label: string }[] = [
-  { value: 'CHAT',       label: '💬 对话' },
-  { value: 'COMMAND',    label: '⚡ 指令' },
-  { value: 'DELEGATION', label: '📋 委派' },
-  { value: 'NOTIFY',     label: '🔔 通知' },
-]
-
-const isCommandIntent = computed(() =>
-  selectedIntent.value === 'COMMAND' || selectedIntent.value === 'DELEGATION',
-)
-
-const inputPlaceholder = computed(() => ({
-  CHAT:            `和 ${props.personName} 对话… (Enter 发送)`,
-  COMMAND:         '输入指令内容…',
-  DELEGATION:      '输入委派任务内容…',
-  NOTIFY:          '输入通知内容…',
-  RESULT_REPORT:   '输入结果汇报…',
-  OPINION_REQUEST: '征求意见…',
-  FEEDBACK:        '输入反馈…',
-  SYSTEM_NOTICE:   '系统通知…',
-})[selectedIntent.value] ?? '输入消息…')
-
-function intentLabel(intent: string) {
-  return ({ COMMAND: '指令', DELEGATION: '委派', NOTIFY: '通知', RESULT_REPORT: '汇报' } as Record<string, string>)[intent] ?? intent
-}
-function intentTagType(intent: string) {
-  return ({ COMMAND: 'danger', DELEGATION: 'warning', NOTIFY: 'info' } as Record<string, string>)[intent] ?? 'info'
-}
+const inputPlaceholder = computed(() => `和 ${props.personName} 聊天… (Enter 发送)`)
 
 async function handleSend() {
   const text = inputText.value.trim()
@@ -216,12 +149,7 @@ async function handleSend() {
   inputText.value = ''
 
   const wasFirst = isFirstMessage.value
-  const result = await chatStore.send(text, selectedIntent.value, isCommandIntent.value ? {
-    taskTitle: taskTitle.value || undefined,
-    priority: taskPriority.value,
-  } : undefined)
-
-  if (isCommandIntent.value) taskTitle.value = ''
+  const result = await chatStore.send(text)
 
   if (result && wasFirst) {
     emit('sessionStarted', props.personId, props.sessionId)
