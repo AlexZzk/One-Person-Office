@@ -82,6 +82,7 @@ const navGroups = computed<Array<{ label: string; items: NavItem[] }>>(() => [
       { path: '/dashboard', label: '总览',    icon: Grid },
       { path: '/persons',   label: 'Persons', icon: User },
       { path: '/companies', label: '公司',    icon: OfficeBuilding },
+      { path: '/chat',      label: '会话',    icon: ChatDotRound },
     ],
   },
   {

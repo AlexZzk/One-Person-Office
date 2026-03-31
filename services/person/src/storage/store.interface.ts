@@ -89,7 +89,8 @@ export abstract class IStore {
     senderPersonId?: string | null
     deliveryMode: string
   }): Promise<DbMessage>
-  abstract findMessages(conversationId: string, opts?: { roles?: string[]; limit?: number }): Promise<DbMessage[]>
+  abstract findMessages(conversationId: string, opts?: { roles?: string[]; limit?: number; offset?: number }): Promise<DbMessage[]>
+  abstract countMessages(conversationId: string): Promise<number>
 
   // ── Company ────────────────────────────────────────────────────────────────
   abstract createCompany(input: CreateCompanyInput): Promise<DbCompany>

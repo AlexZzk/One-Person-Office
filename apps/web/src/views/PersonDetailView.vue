@@ -11,6 +11,7 @@
         </div>
       </div>
       <div class="header-actions">
+        <el-button :icon="ChatDotRound" type="primary" @click="startChat">开始会话</el-button>
         <el-button :icon="Delete" text type="danger" @click="handleDelete">删除</el-button>
       </div>
     </div>
@@ -33,7 +34,7 @@
           </div>
         </div>
 
-        <!-- Tabs: 资料 / 技能 / 设置 -->
+        <!-- Tabs: 资料 / 技能 / 编辑 -->
         <div class="profile-tabs">
           <button
             v-for="tab in profileTabs"
@@ -46,7 +47,6 @@
 
         <!-- Tab: 资料 -->
         <div v-if="activeProfileTab === 'info'" class="profile-section">
-          <!-- SOUL -->
           <div class="info-block">
             <div class="info-block-title">SOUL</div>
             <div v-if="person.soul.backstory" class="info-item">
@@ -71,7 +71,6 @@
             </div>
           </div>
 
-          <!-- Cognition -->
           <div class="info-block">
             <div class="info-block-title flex-between">
               大脑配置
@@ -97,7 +96,6 @@
             </div>
           </div>
 
-          <!-- State -->
           <div class="info-block">
             <div class="info-block-title">状态</div>
             <div class="info-item">
@@ -131,38 +129,24 @@
           </div>
         </div>
 
-        <!-- Tab: 设置 (SOUL / Identity edit) -->
+        <!-- Tab: 编辑 -->
         <div v-if="activeProfileTab === 'settings'" class="profile-section">
           <EditPersonForm :person="person" @updated="refreshPerson" />
         </div>
       </aside>
 
-      <!-- Right: Chat / Todos -->
+      <!-- Right: Todos -->
       <main class="detail-main">
-        <div class="main-tabs">
-          <button
-            v-for="tab in mainTabs"
-            :key="tab.key"
-            class="main-tab"
-            :class="{ active: activeMainTab === tab.key }"
-            @click="activeMainTab = tab.key"
-          >{{ tab.label }}</button>
+        <div class="main-header">
+          <span class="main-title">✅ 任务</span>
         </div>
-
         <div class="main-content">
-          <!-- Chat -->
-          <ChatWindow v-if="activeMainTab === 'chat'" :person="person" />
-
-          <!-- Todos -->
-          <TodoList v-if="activeMainTab === 'todos'" :person-id="person.id" />
+          <TodoList :person-id="person.id" />
         </div>
       </main>
     </div>
 
-    <!-- Cognition edit dialog -->
     <CognitionEditDialog v-model="showCognitionEdit" :person="person" @updated="refreshPerson" />
-
-    <!-- Add skill dialog -->
     <AddSkillDialog v-model="showAddSkill" :person-id="person.id" @added="refreshPerson" />
   </div>
 
@@ -180,12 +164,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, Delete, Edit, Plus } from '@element-plus/icons-vue'
+import { ArrowLeft, Delete, Edit, Plus, ChatDotRound } from '@element-plus/icons-vue'
 import { ElMessageBox } from 'element-plus'
 import PersonAvatar from '@/components/person/PersonAvatar.vue'
-import ChatWindow from '@/components/chat/ChatWindow.vue'
 import CognitionEditDialog from '@/components/person/CognitionEditDialog.vue'
 import EditPersonForm from '@/components/person/EditPersonForm.vue'
 import AddSkillDialog from '@/components/person/AddSkillDialog.vue'
@@ -202,9 +185,6 @@ const activeProfileTab  = ref('info')
 const showCognitionEdit = ref(false)
 const showAddSkill      = ref(false)
 
-const activeMainTab = ref((route.query.tab as string) ?? 'chat')
-watch(() => route.query.tab, (t) => { if (t) activeMainTab.value = t as string })
-
 const person = computed(() => store.current)
 
 const profileTabs = [
@@ -212,22 +192,18 @@ const profileTabs = [
   { key: 'skills',   label: '技能' },
   { key: 'settings', label: '编辑' },
 ]
-const mainTabs = [
-  { key: 'chat',  label: '💬 对话' },
-  { key: 'todos', label: '✅ 任务' },
-]
 
 const statusTagType = computed(() =>
-  ({ ACTIVE: 'success', INACTIVE: 'info', PENDING_ACTIVATION: 'warning' })[person.value?.status ?? ''] ?? 'info'
+  ({ ACTIVE: 'success', INACTIVE: 'info', PENDING_ACTIVATION: 'warning' })[person.value?.status ?? ''] ?? 'info',
 )
 const statusLabel = computed(() =>
-  ({ ACTIVE: '活跃', INACTIVE: '停用', PENDING_ACTIVATION: '待激活' })[person.value?.status ?? ''] ?? ''
+  ({ ACTIVE: '活跃', INACTIVE: '停用', PENDING_ACTIVATION: '待激活' })[person.value?.status ?? ''] ?? '',
 )
 const typeColor = computed(() =>
-  ({ AI: '#5E6AD2', HUMAN: '#0EA5E9', ROBOT: '#8B5CF6' })[person.value?.cognitiveType ?? ''] ?? '#6B7280'
+  ({ AI: '#5E6AD2', HUMAN: '#0EA5E9', ROBOT: '#8B5CF6' })[person.value?.cognitiveType ?? ''] ?? '#6B7280',
 )
 const activityTagType = computed(() =>
-  ({ idle: 'info', busy: 'warning', reflecting: 'success', offline: '' })[person.value?.state.activityStatus ?? ''] ?? ''
+  ({ idle: 'info', busy: 'warning', reflecting: 'success', offline: '' })[person.value?.state.activityStatus ?? ''] ?? '',
 )
 
 function proficiencyColor(p: number) {
@@ -235,6 +211,10 @@ function proficiencyColor(p: number) {
   if (p >= 60) return '#5E6AD2'
   if (p >= 40) return '#F59E0B'
   return '#EF4444'
+}
+
+function startChat() {
+  router.push({ path: '/chat', query: { personId: route.params.id as string } })
 }
 
 async function refreshPerson() {
@@ -245,7 +225,7 @@ async function handleDelete() {
   await ElMessageBox.confirm(
     `确定删除 ${person.value?.identity.name}？此操作不可撤销。`,
     '删除 Person',
-    { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' }
+    { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
   )
   await store.remove(route.params.id as string)
   router.push('/persons')
@@ -279,13 +259,11 @@ onMounted(async () => {
   border-bottom: 1px solid var(--color-border);
   flex-shrink: 0;
 }
-
 .header-left {
   display: flex;
   align-items: center;
   gap: var(--space-3);
 }
-
 .breadcrumb {
   display: flex;
   align-items: center;
@@ -293,17 +271,10 @@ onMounted(async () => {
   font-size: 13px;
   color: var(--color-text-secondary);
 }
-.breadcrumb-link {
-  cursor: pointer;
-  color: var(--color-primary);
-}
+.breadcrumb-link { cursor: pointer; color: var(--color-primary); }
 .breadcrumb-link:hover { text-decoration: underline; }
 .breadcrumb-sep { color: var(--color-text-tertiary); }
-
-.header-actions {
-  display: flex;
-  gap: var(--space-2);
-}
+.header-actions { display: flex; gap: var(--space-2); align-items: center; }
 
 /* Layout */
 .detail-layout {
@@ -332,22 +303,9 @@ onMounted(async () => {
   border-bottom: 1px solid var(--color-border);
   text-align: center;
 }
-
-.hero-name {
-  font-size: 18px;
-  font-weight: 700;
-  margin: 0;
-}
-.hero-role {
-  font-size: 13px;
-  color: var(--color-text-secondary);
-}
-.hero-tags {
-  display: flex;
-  gap: var(--space-2);
-  justify-content: center;
-  flex-wrap: wrap;
-}
+.hero-name { font-size: 18px; font-weight: 700; margin: 0; }
+.hero-role { font-size: 13px; color: var(--color-text-secondary); }
+.hero-tags { display: flex; gap: var(--space-2); justify-content: center; flex-wrap: wrap; }
 .type-tag { color: white !important; border: none !important; font-weight: 600; }
 
 /* Profile tabs */
@@ -379,10 +337,7 @@ onMounted(async () => {
   overflow-y: auto;
   padding: var(--space-4);
 }
-
-.info-block {
-  margin-bottom: var(--space-5);
-}
+.info-block { margin-bottom: var(--space-5); }
 .info-block-title {
   font-size: 11px;
   font-weight: 600;
@@ -395,37 +350,16 @@ onMounted(async () => {
   justify-content: space-between;
 }
 .flex-between { display: flex; justify-content: space-between; align-items: center; }
-
-.info-item {
-  margin-bottom: var(--space-3);
-}
-.info-label {
-  font-size: 11px;
-  color: var(--color-text-tertiary);
-  margin-bottom: 2px;
-}
-.info-value {
-  font-size: 13px;
-  color: var(--color-text-primary);
-  line-height: 1.5;
-}
-.backstory {
-  color: var(--color-text-secondary);
-  font-size: 12px;
-  font-style: italic;
-}
-
-.tags-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
+.info-item { margin-bottom: var(--space-3); }
+.info-label { font-size: 11px; color: var(--color-text-tertiary); margin-bottom: 2px; }
+.info-value { font-size: 13px; color: var(--color-text-primary); line-height: 1.5; }
+.backstory { color: var(--color-text-secondary); font-size: 12px; font-style: italic; }
+.tags-row { display: flex; flex-wrap: wrap; gap: 4px; }
 .soul-tag {
   background: var(--color-border-light) !important;
   border-color: transparent !important;
   color: var(--color-text-secondary) !important;
 }
-
 .info-empty {
   font-size: 13px;
   color: var(--color-text-tertiary);
@@ -448,7 +382,7 @@ onMounted(async () => {
 .skill-type { font-size: 10px !important; }
 .skill-pct  { font-size: 11px; color: var(--color-text-secondary); width: 28px; text-align: right; }
 
-/* Right: Chat/Todos */
+/* Right: Todos */
 .detail-main {
   flex: 1;
   display: flex;
@@ -456,30 +390,17 @@ onMounted(async () => {
   overflow: hidden;
   min-width: 0;
 }
-
-.main-tabs {
-  display: flex;
+.main-header {
+  padding: var(--space-4) var(--space-6);
   border-bottom: 1px solid var(--color-border);
   background: var(--color-bg-surface);
-  padding: 0 var(--space-6);
   flex-shrink: 0;
 }
-.main-tab {
-  padding: var(--space-4) var(--space-4);
-  border: none;
-  background: transparent;
-  font-size: 13px;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  border-bottom: 2px solid transparent;
-  transition: all var(--transition-fast);
-}
-.main-tab.active {
-  color: var(--color-primary);
-  border-bottom-color: var(--color-primary);
+.main-title {
+  font-size: 14px;
   font-weight: 500;
+  color: var(--color-text-primary);
 }
-
 .main-content {
   flex: 1;
   overflow: hidden;

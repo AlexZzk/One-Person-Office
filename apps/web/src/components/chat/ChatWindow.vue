@@ -1,27 +1,42 @@
 <template>
   <div class="chat-window">
     <!-- Messages area -->
-    <div ref="scrollEl" class="messages-area">
-      <!-- Empty state -->
-      <div v-if="!store.messages.length" class="empty-state">
-        <PersonAvatar :name="person.identity.name" :type="person.cognitiveType" size="xl" />
-        <div class="empty-name">{{ person.identity.name }}</div>
-        <div class="empty-role">{{ person.identity.role }}</div>
-        <div v-if="person.soul.communicationStyle" class="empty-style">
-          "{{ person.soul.communicationStyle }}"
+    <div ref="scrollEl" class="messages-area" @scroll.passive="onScroll">
+
+      <!-- Load more trigger -->
+      <div class="load-more-wrap">
+        <el-button
+          v-if="chatStore.hasMore()"
+          text
+          size="small"
+          :loading="chatStore.loadingMore"
+          class="load-more-btn"
+          @click="handleLoadMore"
+        >
+          <template v-if="!chatStore.loadingMore">↑ 加载更早的消息</template>
+          <template v-else>加载中…</template>
+        </el-button>
+        <div v-else-if="chatStore.totalMessages > 0" class="history-start">
+          — 会话开始 —
         </div>
+      </div>
+
+      <!-- Empty state -->
+      <div v-if="!chatStore.messages.length" class="empty-state">
+        <PersonAvatar :name="personName" :type="personCognitiveType" size="xl" />
+        <div class="empty-name">{{ personName }}</div>
         <div class="empty-hint">发送消息开始对话</div>
       </div>
 
       <!-- Message list -->
       <template v-else>
         <div
-          v-for="msg in store.messages"
+          v-for="msg in chatStore.messages"
           :key="msg.id"
           class="message-row"
           :class="`role-${msg.role}`"
         >
-          <!-- System message (COMMAND result etc.) -->
+          <!-- System message -->
           <div v-if="msg.role === 'system'" class="system-msg">
             <el-icon><Check /></el-icon>
             {{ msg.content }}
@@ -31,21 +46,18 @@
           <template v-else>
             <PersonAvatar
               v-if="msg.role === 'assistant'"
-              :name="person.identity.name"
-              :type="person.cognitiveType"
+              :name="personName"
+              :type="personCognitiveType"
               size="sm"
               class="bubble-avatar"
             />
 
             <div class="bubble-wrap">
-              <!-- Intent badge above user message -->
               <div v-if="msg.role === 'user' && msg.intent && msg.intent !== 'CHAT'" class="intent-badge">
-                <el-tag size="small" :type="intentTagType(msg.intent)">
-                  {{ intentLabel(msg.intent) }}
-                </el-tag>
+                <el-tag size="small" :type="intentTagType(msg.intent)">{{ intentLabel(msg.intent) }}</el-tag>
               </div>
 
-              <div class="bubble" :class="{ error: msg.status === 'error' }">
+              <div class="bubble" :class="{ error: msg.status === 'error', sending: msg.status === 'sending' }">
                 <span v-if="msg.status === 'sending'" class="typing-dots">
                   <span /><span /><span />
                 </span>
@@ -58,6 +70,7 @@
                   <el-icon><DocumentChecked /></el-icon>
                   #{{ msg.todoItemId.slice(-6) }}
                 </span>
+                <span v-if="msg.status === 'error'" class="error-hint">发送失败</span>
               </div>
             </div>
 
@@ -66,8 +79,8 @@
         </div>
 
         <!-- AI thinking indicator -->
-        <div v-if="store.sending" class="message-row role-assistant">
-          <PersonAvatar :name="person.identity.name" :type="person.cognitiveType" size="sm" class="bubble-avatar" />
+        <div v-if="chatStore.sending" class="message-row role-assistant">
+          <PersonAvatar :name="personName" :type="personCognitiveType" size="sm" class="bubble-avatar" />
           <div class="bubble-wrap">
             <div class="bubble">
               <span class="typing-dots"><span /><span /><span /></span>
@@ -87,6 +100,7 @@
           class="intent-btn"
           :class="{ active: selectedIntent === item.value }"
           @click="selectedIntent = item.value"
+          type="button"
         >{{ item.label }}</button>
       </div>
 
@@ -123,10 +137,11 @@
         />
         <button
           class="send-btn"
-          :disabled="!inputText.trim() || store.sending"
+          :disabled="!inputText.trim() || chatStore.sending"
           @click="handleSend"
+          type="button"
         >
-          <el-icon v-if="!store.sending"><Promotion /></el-icon>
+          <el-icon v-if="!chatStore.sending"><Promotion /></el-icon>
           <el-icon v-else><Loading /></el-icon>
         </button>
       </div>
@@ -141,17 +156,30 @@ import { ref, computed, nextTick, watch } from 'vue'
 import { Check, DocumentChecked, Promotion, Loading } from '@element-plus/icons-vue'
 import PersonAvatar from '@/components/person/PersonAvatar.vue'
 import { useChatStore } from '@/stores/chat'
+import { useConversationsStore } from '@/stores/conversations'
 import { formatTime } from '@/utils/misc'
-import type { PersonDTO, MessageIntent } from '@claw/shared'
+import type { MessageIntent } from '@claw/shared'
 
-const props = defineProps<{ person: PersonDTO }>()
+const props = defineProps<{
+  personId: string
+  personName: string
+  personCognitiveType: string
+  sessionId: string
+}>()
 
-const store       = useChatStore()
-const scrollEl    = ref<HTMLElement>()
-const inputText   = ref('')
-const taskTitle   = ref('')
+const emit = defineEmits<{
+  sessionStarted: [personId: string, sessionId: string]
+}>()
+
+const chatStore  = useChatStore()
+const convsStore = useConversationsStore()
+const scrollEl   = ref<HTMLElement>()
+
+const inputText    = ref('')
+const taskTitle    = ref('')
 const taskPriority = ref(50)
 const selectedIntent = ref<MessageIntent>('CHAT')
+const isFirstMessage = ref(false)
 
 const intentOptions: { value: MessageIntent; label: string }[] = [
   { value: 'CHAT',       label: '💬 对话' },
@@ -161,51 +189,106 @@ const intentOptions: { value: MessageIntent; label: string }[] = [
 ]
 
 const isCommandIntent = computed(() =>
-  selectedIntent.value === 'COMMAND' || selectedIntent.value === 'DELEGATION'
+  selectedIntent.value === 'COMMAND' || selectedIntent.value === 'DELEGATION',
 )
 
 const inputPlaceholder = computed(() => ({
-  CHAT:       `和 ${props.person.identity.name} 对话… (Enter 发送)`,
-  COMMAND:    '输入指令内容…',
-  DELEGATION: '输入委派任务内容…',
-  NOTIFY:     '输入通知内容…',
-  RESULT_REPORT: '输入结果汇报…',
+  CHAT:            `和 ${props.personName} 对话… (Enter 发送)`,
+  COMMAND:         '输入指令内容…',
+  DELEGATION:      '输入委派任务内容…',
+  NOTIFY:          '输入通知内容…',
+  RESULT_REPORT:   '输入结果汇报…',
   OPINION_REQUEST: '征求意见…',
-  FEEDBACK: '输入反馈…',
-  SYSTEM_NOTICE: '系统通知…',
+  FEEDBACK:        '输入反馈…',
+  SYSTEM_NOTICE:   '系统通知…',
 })[selectedIntent.value] ?? '输入消息…')
 
 function intentLabel(intent: string) {
   return ({ COMMAND: '指令', DELEGATION: '委派', NOTIFY: '通知', RESULT_REPORT: '汇报' } as Record<string, string>)[intent] ?? intent
 }
 function intentTagType(intent: string) {
-  return ({ COMMAND: 'danger', DELEGATION: 'warning', NOTIFY: 'info' } as Record<string, 'danger'|'warning'|'info'|'success'>)[intent] ?? 'info'
+  return ({ COMMAND: 'danger', DELEGATION: 'warning', NOTIFY: 'info' } as Record<string, string>)[intent] ?? 'info'
 }
 
 async function handleSend() {
   const text = inputText.value.trim()
-  if (!text || store.sending) return
-
+  if (!text || chatStore.sending) return
   inputText.value = ''
 
-  await store.send(text, selectedIntent.value, isCommandIntent.value ? {
+  const wasFirst = isFirstMessage.value
+  const result = await chatStore.send(text, selectedIntent.value, isCommandIntent.value ? {
     taskTitle: taskTitle.value || undefined,
     priority: taskPriority.value,
   } : undefined)
 
   if (isCommandIntent.value) taskTitle.value = ''
+
+  if (result && wasFirst) {
+    emit('sessionStarted', props.personId, props.sessionId)
+  }
+
+  // Update sidebar preview
+  const lastMsg = chatStore.messages[chatStore.messages.length - 1]
+  if (lastMsg) {
+    convsStore.updateLastMessage(props.personId, props.sessionId, {
+      content: lastMsg.content,
+      role: lastMsg.role,
+      createdAt: lastMsg.timestamp,
+    })
+  }
 }
 
-// Auto-scroll to bottom
-watch(() => store.messages.length, async () => {
+// Load more: preserve scroll position
+async function handleLoadMore() {
+  const el = scrollEl.value
+  if (!el) return
+  const prevScrollHeight = el.scrollHeight
+  await chatStore.loadMore()
   await nextTick()
-  scrollEl.value?.scrollTo({ top: scrollEl.value.scrollHeight, behavior: 'smooth' })
-})
+  el.scrollTop = el.scrollHeight - prevScrollHeight
+}
 
-// Init session when person changes
-watch(() => props.person.id, (id) => {
-  store.initSession(id)
-}, { immediate: true })
+// Auto-scroll to bottom on new messages
+watch(
+  () => chatStore.messages.length,
+  async (newLen, oldLen) => {
+    if (newLen <= oldLen) return
+    const last = chatStore.messages[newLen - 1]
+    // Only auto-scroll for new outgoing/incoming messages, not load-more prepend
+    if (last && (last.status === 'sending' || last.role === 'assistant')) {
+      await nextTick()
+      scrollEl.value?.scrollTo({ top: scrollEl.value.scrollHeight, behavior: 'smooth' })
+    }
+  },
+)
+
+// Scroll-to-top detection for load more (optional UX enhancement)
+function onScroll() {
+  // intentionally left empty — load more is button-triggered
+}
+
+// React to sessionId changes (session switch or new session)
+watch(
+  () => [props.personId, props.sessionId],
+  async ([pId, sId]) => {
+    // If this is a fresh session with no history, just init
+    const existing = convsStore.list.find(
+      (c) => c.personId === pId && c.sessionId === sId,
+    )
+    if (!existing || existing.messageCount === 0) {
+      chatStore.initSession(pId as string, sId as string)
+      isFirstMessage.value = true
+    } else {
+      isFirstMessage.value = false
+      await chatStore.loadLatest(pId as string, sId as string)
+      await nextTick()
+      if (scrollEl.value) {
+        scrollEl.value.scrollTop = scrollEl.value.scrollHeight
+      }
+    }
+  },
+  { immediate: true },
+)
 </script>
 
 <style scoped>
@@ -214,48 +297,55 @@ watch(() => props.person.id, (id) => {
   flex-direction: column;
   height: 100%;
   background: var(--color-bg-base);
+  overflow: hidden;
 }
 
 /* Messages */
 .messages-area {
   flex: 1;
   overflow-y: auto;
-  padding: var(--space-6) var(--space-8);
+  padding: var(--space-4) var(--space-8);
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
 }
 
+/* Load more */
+.load-more-wrap {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-2) 0 var(--space-4);
+  min-height: 32px;
+}
+.load-more-btn {
+  font-size: 12px;
+  color: var(--color-primary);
+}
+.history-start {
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+  text-align: center;
+  padding: var(--space-2) 0;
+}
+
+/* Empty state */
 .empty-state {
   flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--space-2);
+  gap: var(--space-3);
   color: var(--color-text-secondary);
   padding: var(--space-12) 0;
 }
-.empty-name  { font-size: 18px; font-weight: 600; color: var(--color-text-primary); }
-.empty-role  { font-size: 13px; }
-.empty-style { font-size: 13px; font-style: italic; color: var(--color-text-tertiary); max-width: 300px; text-align: center; }
-.empty-hint  { font-size: 12px; color: var(--color-text-tertiary); margin-top: var(--space-4); }
+.empty-name { font-size: 18px; font-weight: 600; color: var(--color-text-primary); }
+.empty-hint { font-size: 12px; color: var(--color-text-tertiary); margin-top: var(--space-2); }
 
 /* Row layout */
-.message-row {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--space-3);
-}
-
-.message-row.role-user {
-  flex-direction: row-reverse;
-}
-
-.bubble-avatar {
-  flex-shrink: 0;
-  margin-bottom: 4px;
-}
+.message-row { display: flex; align-items: flex-end; gap: var(--space-3); }
+.message-row.role-user { flex-direction: row-reverse; }
+.bubble-avatar { flex-shrink: 0; margin-bottom: 4px; }
 
 .bubble-wrap {
   max-width: 70%;
@@ -263,14 +353,9 @@ watch(() => props.person.id, (id) => {
   flex-direction: column;
   gap: 4px;
 }
+.role-user .bubble-wrap { align-items: flex-end; }
 
-.role-user .bubble-wrap {
-  align-items: flex-end;
-}
-
-.intent-badge {
-  margin-bottom: 2px;
-}
+.intent-badge { margin-bottom: 2px; }
 
 .bubble {
   padding: var(--space-3) var(--space-4);
@@ -278,25 +363,21 @@ watch(() => props.person.id, (id) => {
   font-size: 14px;
   line-height: 1.6;
   word-break: break-word;
+  white-space: pre-wrap;
 }
-
 .role-user .bubble {
   background: var(--color-primary);
   color: white;
   border-bottom-right-radius: var(--radius-sm);
 }
-
 .role-assistant .bubble {
   background: var(--color-bg-surface);
   color: var(--color-text-primary);
   border: 1px solid var(--color-border);
   border-bottom-left-radius: var(--radius-sm);
 }
-
-.bubble.error {
-  border-color: var(--color-danger);
-  opacity: 0.7;
-}
+.bubble.error { border-color: var(--color-danger); opacity: 0.75; }
+.bubble.sending { opacity: 0.7; }
 
 .bubble-meta {
   display: flex;
@@ -306,13 +387,11 @@ watch(() => props.person.id, (id) => {
   color: var(--color-text-tertiary);
   padding: 0 var(--space-1);
 }
-
 .todo-ref {
-  display: flex;
-  align-items: center;
-  gap: 3px;
+  display: flex; align-items: center; gap: 3px;
   color: var(--color-success);
 }
+.error-hint { color: var(--color-danger); }
 
 /* System message */
 .system-msg {
@@ -331,22 +410,14 @@ watch(() => props.person.id, (id) => {
 
 /* Typing dots */
 .typing-dots {
-  display: inline-flex;
-  gap: 4px;
-  align-items: center;
-  height: 20px;
+  display: inline-flex; gap: 4px; align-items: center; height: 20px;
 }
 .typing-dots span {
-  width: 6px;
-  height: 6px;
-  background: currentColor;
-  border-radius: 50%;
-  animation: bounce 1.2s infinite;
-  opacity: 0.5;
+  width: 6px; height: 6px; background: currentColor;
+  border-radius: 50%; animation: bounce 1.2s infinite; opacity: 0.5;
 }
 .typing-dots span:nth-child(2) { animation-delay: .2s; }
 .typing-dots span:nth-child(3) { animation-delay: .4s; }
-
 @keyframes bounce {
   0%, 80%, 100% { transform: scale(0.8); opacity: 0.4; }
   40%           { transform: scale(1.1); opacity: 1; }
@@ -356,17 +427,14 @@ watch(() => props.person.id, (id) => {
 .input-area {
   border-top: 1px solid var(--color-border);
   background: var(--color-bg-surface);
-  padding: var(--space-4) var(--space-6);
+  padding: var(--space-3) var(--space-5);
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  flex-shrink: 0;
 }
 
-.intent-selector {
-  display: flex;
-  gap: var(--space-2);
-}
-
+.intent-selector { display: flex; gap: var(--space-2); flex-wrap: wrap; }
 .intent-btn {
   padding: 4px 10px;
   border-radius: var(--radius-full);
@@ -386,23 +454,12 @@ watch(() => props.person.id, (id) => {
   font-weight: 500;
 }
 
-.command-fields {
-  display: flex;
-  gap: var(--space-2);
-}
-.cmd-input    { flex: 1; }
+.command-fields { display: flex; gap: var(--space-2); }
+.cmd-input { flex: 1; }
 .cmd-priority { width: 120px; flex-shrink: 0; }
 
-.input-row {
-  display: flex;
-  gap: var(--space-3);
-  align-items: flex-end;
-}
-
-.message-input {
-  flex: 1;
-}
-
+.input-row { display: flex; gap: var(--space-3); align-items: flex-end; }
+.message-input { flex: 1; }
 :deep(.message-input .el-textarea__inner) {
   border-radius: var(--radius-md);
   resize: none;
@@ -411,16 +468,13 @@ watch(() => props.person.id, (id) => {
 }
 
 .send-btn {
-  width: 44px;
-  height: 44px;
+  width: 44px; height: 44px;
   border-radius: var(--radius-md);
   background: var(--color-primary);
   color: white;
   border: none;
   cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: flex; align-items: center; justify-content: center;
   font-size: 18px;
   flex-shrink: 0;
   transition: background var(--transition-fast), opacity var(--transition-fast);
@@ -429,25 +483,12 @@ watch(() => props.person.id, (id) => {
 .send-btn:hover:not(:disabled) { background: var(--color-primary-dark); }
 .send-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
-.input-hint {
-  font-size: 11px;
-  color: var(--color-text-tertiary);
-  text-align: right;
-}
+.input-hint { font-size: 11px; color: var(--color-text-tertiary); text-align: right; }
 
 /* Command fields animation */
-.slide-down-enter-active,
-.slide-down-leave-active {
-  transition: all var(--transition-fast);
-  overflow: hidden;
+.slide-down-enter-active, .slide-down-leave-active {
+  transition: all var(--transition-fast); overflow: hidden;
 }
-.slide-down-enter-from,
-.slide-down-leave-to {
-  opacity: 0;
-  max-height: 0;
-}
-.slide-down-enter-to,
-.slide-down-leave-from {
-  max-height: 60px;
-}
+.slide-down-enter-from, .slide-down-leave-to { opacity: 0; max-height: 0; }
+.slide-down-enter-to, .slide-down-leave-from { max-height: 60px; }
 </style>

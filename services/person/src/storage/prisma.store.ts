@@ -226,13 +226,25 @@ export class PrismaStore extends IStore {
     return this.db.message.create({ data: data as any }) as unknown as DbMessage
   }
 
-  async findMessages(conversationId: string, opts?: { roles?: string[]; limit?: number }): Promise<DbMessage[]> {
+  async findMessages(conversationId: string, opts?: { roles?: string[]; limit?: number; offset?: number }): Promise<DbMessage[]> {
+    // offset is "from the end"; convert to skip from start using total count
+    let skip: number | undefined
+    if (opts?.offset) {
+      const total = await this.countMessages(conversationId)
+      const end = total - opts.offset
+      skip = opts.limit ? Math.max(0, end - opts.limit) : 0
+    }
     const msgs = await this.db.message.findMany({
       where: { conversationId, ...(opts?.roles && { role: { in: opts.roles } }) },
       orderBy: { createdAt: 'asc' },
       ...(opts?.limit && { take: opts.limit }),
+      ...(skip !== undefined && { skip }),
     })
     return msgs as unknown as DbMessage[]
+  }
+
+  async countMessages(conversationId: string): Promise<number> {
+    return this.db.message.count({ where: { conversationId } })
   }
 
   // ── Company ────────────────────────────────────────────────────────────────

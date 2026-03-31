@@ -130,10 +130,53 @@ export class MessageService {
     return conv
   }
 
+  /** 分页获取会话消息（最新消息在前，offset 从末尾计） */
+  async getPagedMessages(personId: string, sessionId: string, offset: number, limit: number) {
+    await this.assertPersonExists(personId)
+    const conv = await this.store.findConversation(personId, sessionId)
+    if (!conv) throw new NotFoundException(`No conversation with sessionId "${sessionId}"`)
+    const [items, total] = await Promise.all([
+      this.store.findMessages(conv.id, { offset, limit }),
+      this.store.countMessages(conv.id),
+    ])
+    return { items, total, offset, limit, sessionId, conversationId: conv.id }
+  }
+
   /** 列出 Person 的所有会话 */
   async listConversations(personId: string) {
     await this.assertPersonExists(personId)
     return this.store.listConversations(personId)
+  }
+
+  /** 列出全部 Person 的最近会话（用于 ConversationsView 侧边栏） */
+  async listAllConversations() {
+    const persons = await this.store.findPersons()
+    const allConvs: Array<{
+      conversationId: string; sessionId: string; personId: string; personName: string
+      cognitiveType: string; updatedAt: Date; createdAt: Date; messageCount: number
+      lastMessage: { content: string; role: string; createdAt: Date } | null
+    }> = []
+
+    await Promise.all(persons.map(async (person) => {
+      const convs = await this.store.listConversations(person.id)
+      for (const conv of convs) {
+        const lastMsg = conv.messages[0] ?? null
+        const total = await this.store.countMessages(conv.id)
+        allConvs.push({
+          conversationId: conv.id,
+          sessionId: conv.sessionId,
+          personId: person.id,
+          personName: person.name,
+          cognitiveType: person.cognitiveType,
+          updatedAt: conv.updatedAt,
+          createdAt: conv.createdAt,
+          messageCount: total,
+          lastMessage: lastMsg ? { content: lastMsg.content, role: lastMsg.role, createdAt: lastMsg.createdAt } : null,
+        })
+      }
+    }))
+
+    return allConvs.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
   }
 
   // ─── Internal helpers ──────────────────────────────────────────────────────
