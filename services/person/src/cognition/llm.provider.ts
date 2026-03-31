@@ -147,11 +147,13 @@ export class CustomProvider implements LLMProvider {
       { role: 'user' as const, content: params.userMessage },
     ]
 
-    const response = await client.chat.completions.create({
-      model: params.model,
-      max_tokens: params.maxTokens ?? 1024,
-      messages,
-    })
+    const response = await this.withProxyEnv(() =>
+      client.chat.completions.create({
+        model: params.model,
+        max_tokens: params.maxTokens ?? 1024,
+        messages,
+      }),
+    )
 
     const choice = response.choices[0]
     if (!choice.message.content) throw new Error('Empty LLM response from custom provider')
@@ -160,6 +162,37 @@ export class CustomProvider implements LLMProvider {
       content: choice.message.content,
       inputTokens: response.usage?.prompt_tokens,
       outputTokens: response.usage?.completion_tokens,
+    }
+  }
+
+  private async withProxyEnv<T>(fn: () => Promise<T>): Promise<T> {
+    const keys = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy'] as const
+    const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]])) as Record<string, string | undefined>
+
+    try {
+      if (this.options.bypassProxy) {
+        process.env.NO_PROXY = '*'
+        process.env.no_proxy = '*'
+        process.env.HTTP_PROXY = ''
+        process.env.HTTPS_PROXY = ''
+        process.env.ALL_PROXY = ''
+        process.env.http_proxy = ''
+        process.env.https_proxy = ''
+        process.env.all_proxy = ''
+      } else if (this.options.noProxy?.trim()) {
+        const noProxy = this.options.noProxy.trim()
+        process.env.NO_PROXY = prev.NO_PROXY ? `${prev.NO_PROXY},${noProxy}` : noProxy
+        process.env.no_proxy = prev.no_proxy ? `${prev.no_proxy},${noProxy}` : noProxy
+      }
+      return await fn()
+    } finally {
+      for (const key of keys) {
+        if (prev[key] === undefined) {
+          delete process.env[key]
+        } else {
+          process.env[key] = prev[key]
+        }
+      }
     }
   }
 }

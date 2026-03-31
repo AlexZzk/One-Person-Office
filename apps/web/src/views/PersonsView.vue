@@ -287,7 +287,12 @@
     </main>
 
     <!-- Dialogs -->
-    <CognitionEditDialog v-model="showCognitionEdit" :person="person!" @updated="refreshPerson" />
+    <CognitionEditDialog
+      v-if="person"
+      v-model="showCognitionEdit"
+      :person="person"
+      @updated="refreshPerson"
+    />
     <SkillEditDialog
       v-model="showSkillEdit"
       :person-id="selectedId"
