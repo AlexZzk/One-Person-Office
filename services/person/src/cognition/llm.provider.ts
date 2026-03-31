@@ -160,41 +160,53 @@ export class CustomProvider implements LLMProvider {
     params: LLMCallParams,
     messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
   ) {
-    const OpenAI = (await import('openai')).default
     const candidateUrls = this.buildCandidateUrls(this.options.baseUrl.replace(/\/+$/, ''))
-
-    let httpsAgent: import('https').Agent | undefined
-    if (this.options.skipSsl) {
-      const https = await import('https')
-      httpsAgent = new https.Agent({
-        rejectUnauthorized: false,
-      })
-    }
+    const { fetch: undiciFetch, Agent } = await import('undici')
+    const dispatcher = this.options.skipSsl
+      ? new Agent({ connect: { rejectUnauthorized: false } })
+      : undefined
 
     let lastError: unknown = new Error('Unknown custom provider error')
     for (const baseURL of candidateUrls) {
+      const endpoint = `${baseURL.replace(/\/+$/, '')}/chat/completions`
       try {
-        const client = new OpenAI({
-          apiKey: params.apiKey || 'dummy-key',
-          baseURL,
-          timeout: 30_000,
-          ...(httpsAgent && { httpAgent: httpsAgent }),
-        } as ConstructorParameters<typeof OpenAI>[0])
-
-        const response = await client.chat.completions.create({
-          model: params.model,
-          max_tokens: params.maxTokens ?? 1024,
-          messages,
+        const response = await undiciFetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(params.apiKey ? { Authorization: `Bearer ${params.apiKey}` } : {}),
+          },
+          body: JSON.stringify({
+            model: params.model,
+            max_tokens: params.maxTokens ?? 1024,
+            messages,
+          }),
+          ...(dispatcher ? { dispatcher } : {}),
         })
+
+        if (!response.ok) {
+          const errorBody = await response.text()
+          throw new Error(
+            `HTTP ${response.status} from ${endpoint}: ${errorBody.slice(0, 500) || '(empty body)'}`,
+          )
+        }
+
+        const data = await response.json() as {
+          choices?: Array<{ message?: { content?: string | null } }>
+          usage?: { prompt_tokens?: number; completion_tokens?: number }
+        }
+        if (!data.choices?.length) {
+          throw new Error(`No choices returned from ${endpoint}`)
+        }
         return {
-          choices: response.choices.map((c) => ({ message: { content: c.message.content } })),
+          choices: data.choices.map((c) => ({ message: { content: c.message?.content ?? null } })),
           usage: {
-            prompt_tokens: response.usage?.prompt_tokens,
-            completion_tokens: response.usage?.completion_tokens,
+            prompt_tokens: data.usage?.prompt_tokens,
+            completion_tokens: data.usage?.completion_tokens,
           },
         }
       } catch (error) {
-        lastError = error
+        lastError = this.withEndpointError(error, endpoint)
       }
     }
 
@@ -220,6 +232,13 @@ export class CustomProvider implements LLMProvider {
         const noProxy = this.options.noProxy.trim()
         process.env.NO_PROXY = prev.NO_PROXY ? `${prev.NO_PROXY},${noProxy}` : noProxy
         process.env.no_proxy = prev.no_proxy ? `${prev.no_proxy},${noProxy}` : noProxy
+      } else if (this.options.skipSsl) {
+        // 自签名证书通常来自内网网关，默认加到 NO_PROXY，避免企业代理劫持 TLS 握手
+        const host = this.baseUrlHostname(this.options.baseUrl)
+        if (host) {
+          process.env.NO_PROXY = prev.NO_PROXY ? `${prev.NO_PROXY},${host}` : host
+          process.env.no_proxy = prev.no_proxy ? `${prev.no_proxy},${host}` : host
+        }
       }
       return await fn()
     } finally {
@@ -278,6 +297,35 @@ export class CustomProvider implements LLMProvider {
 
   private uniq(values: string[]): string[] {
     return Array.from(new Set(values))
+  }
+
+  private baseUrlHostname(baseUrl: string): string | undefined {
+    try {
+      return new URL(baseUrl).hostname
+    } catch {
+      return undefined
+    }
+  }
+
+  private withEndpointError(error: unknown, endpoint: string): Error {
+    if (error instanceof Error) {
+      const cause = this.extractCauseMessage((error as Error & { cause?: unknown }).cause)
+      const details = cause
+        ? `${error.message} (endpoint: ${endpoint}; cause: ${cause})`
+        : `${error.message} (endpoint: ${endpoint})`
+      return new Error(details)
+    }
+    return new Error(`Unknown error at ${endpoint}: ${String(error)}`)
+  }
+
+  private extractCauseMessage(cause: unknown): string | undefined {
+    if (!cause) return undefined
+    if (cause instanceof Error) return cause.message
+    if (typeof cause === 'object' && cause && 'message' in cause) {
+      const message = (cause as { message?: unknown }).message
+      if (typeof message === 'string') return message
+    }
+    return String(cause)
   }
 }
 
