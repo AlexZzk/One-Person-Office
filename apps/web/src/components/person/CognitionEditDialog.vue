@@ -12,27 +12,33 @@
       <div class="section-title">模型来源</div>
       <div class="source-cards">
         <div
-          class="source-card disabled"
-          title="E2 公司模块完成后开放"
+          class="source-card"
+          :class="{ active: form.modelSource === 'company' }"
+          @click="form.modelSource = 'company'"
         >
           <div class="source-card-icon">🏢</div>
           <div class="source-card-body">
             <div class="source-card-name">公司统一模型</div>
             <div class="source-card-desc">使用公司配置的共享模型</div>
           </div>
-          <el-tag size="small" type="info" class="coming-tag">E2+</el-tag>
+          <el-icon v-if="form.modelSource === 'company'" class="check-icon"><SuccessFilled /></el-icon>
         </div>
-        <div class="source-card active">
+        <div
+          class="source-card"
+          :class="{ active: form.modelSource === 'personal' }"
+          @click="form.modelSource = 'personal'"
+        >
           <div class="source-card-icon">👤</div>
           <div class="source-card-body">
             <div class="source-card-name">独立模型</div>
             <div class="source-card-desc">为此 Person 单独配置</div>
           </div>
-          <el-icon class="check-icon"><SuccessFilled /></el-icon>
+          <el-icon v-if="form.modelSource === 'personal'" class="check-icon"><SuccessFilled /></el-icon>
         </div>
       </div>
 
-      <!-- ② 主对话模型 -->
+      <!-- ② 主对话模型（仅独立模型时显示） -->
+      <template v-if="form.modelSource === 'personal'">
       <div class="section-title" style="margin-top: var(--space-5)">主对话模型</div>
 
       <el-form-item label="提供商">
@@ -112,6 +118,7 @@
       </template>
 
       <!-- ③ 审视模型（折叠） -->
+      </template>
       <div class="watch-section">
         <button class="watch-toggle" type="button" @click="watchExpanded = !watchExpanded">
           <el-icon class="toggle-arrow" :class="{ rotated: watchExpanded }"><ArrowRight /></el-icon>
@@ -226,6 +233,7 @@ const providers = [
 ]
 
 const form = ref({
+  modelSource: 'personal' as 'personal' | 'company',
   provider: 'anthropic',
   model: '',
   token: '',
@@ -255,17 +263,18 @@ const watchModelPlaceholder = computed(() => {
 function loadCurrent() {
   const cog = props.person.cognition
   if (cog?.llm) {
+    form.value.modelSource       = cog.modelSource ?? 'personal'
     form.value.provider          = cog.llm.provider || 'anthropic'
     form.value.model             = cog.llm.model || ''
     form.value.token             = ''
     form.value.customModelAlias  = cog.llm.modelAlias || ''
-    form.value.customBaseUrl     = ''  // base url is not returned from API
+    form.value.customBaseUrl     = cog.llm.customBaseUrl || ''
     form.value.customSkipSsl     = cog.llm.skipSsl ?? false
     form.value.customBypassProxy = cog.llm.bypassProxy ?? false
     form.value.customNoProxy     = cog.llm.noProxy ?? ''
   } else {
     form.value = {
-      provider: 'anthropic', model: '', token: '',
+      modelSource: 'personal', provider: 'anthropic', model: '', token: '',
       customBaseUrl: '', customModelAlias: '',
       customSkipSsl: false, customBypassProxy: false, customNoProxy: '',
       watchProvider: 'anthropic', watchModel: '', watchToken: '', watchBaseUrl: '',
@@ -278,7 +287,7 @@ function loadCurrent() {
     form.value.watchProvider = cog.watchLLM.provider || 'anthropic'
     form.value.watchModel    = cog.watchLLM.model || ''
     form.value.watchToken    = ''
-    form.value.watchBaseUrl  = ''
+    form.value.watchBaseUrl  = cog.watchLLM.customBaseUrl || ''
   } else {
     watchMode.value = 'inherit'
   }
@@ -289,7 +298,7 @@ async function handleSave() {
   try {
     const payload: Record<string, unknown> = {
       mode: 'LLM',
-      modelSource: 'personal',
+      modelSource: form.value.modelSource,
       provider: form.value.provider,
       model: form.value.model,
     }
