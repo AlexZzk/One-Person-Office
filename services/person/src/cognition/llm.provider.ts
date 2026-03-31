@@ -160,32 +160,46 @@ export class CustomProvider implements LLMProvider {
     params: LLMCallParams,
     messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
   ) {
-    const baseUrl = this.options.baseUrl.replace(/\/+$/, '')
-    const url = `${baseUrl}/chat/completions`
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${params.apiKey || 'dummy-key'}`,
+    const OpenAI = (await import('openai')).default
+    const candidateUrls = this.buildCandidateUrls(this.options.baseUrl.replace(/\/+$/, ''))
+
+    let httpsAgent: import('https').Agent | undefined
+    if (this.options.skipSsl) {
+      const https = await import('https')
+      httpsAgent = new https.Agent({
+        rejectUnauthorized: false,
+      })
     }
 
-    const response = await fetch(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model: params.model,
-        max_tokens: params.maxTokens ?? 1024,
-        messages,
-      }),
-    })
+    let lastError: unknown = new Error('Unknown custom provider error')
+    for (const baseURL of candidateUrls) {
+      try {
+        const client = new OpenAI({
+          apiKey: params.apiKey || 'dummy-key',
+          baseURL,
+          timeout: 30_000,
+          ...(httpsAgent && { httpAgent: httpsAgent }),
+        } as ConstructorParameters<typeof OpenAI>[0])
 
-    if (!response.ok) {
-      const body = await response.text().catch(() => '')
-      throw new Error(`Custom provider HTTP ${response.status}: ${body}`)
+        const response = await client.chat.completions.create({
+          model: params.model,
+          max_tokens: params.maxTokens ?? 1024,
+          messages,
+        })
+        return {
+          choices: response.choices.map((c) => ({ message: { content: c.message.content } })),
+          usage: {
+            prompt_tokens: response.usage?.prompt_tokens,
+            completion_tokens: response.usage?.completion_tokens,
+          },
+        }
+      } catch (error) {
+        lastError = error
+      }
     }
 
-    return response.json() as Promise<{
-      choices: Array<{ message: { content: string | null } }>
-      usage?: { prompt_tokens?: number; completion_tokens?: number }
-    }>
+    const message = lastError instanceof Error ? `${lastError.message}` : String(lastError)
+    throw new Error(`Custom provider request failed after ${candidateUrls.length} attempt(s): ${message}`)
   }
 
   private async withProxyEnv<T>(fn: () => Promise<T>, forceBypassProxy = false): Promise<T> {
@@ -225,6 +239,22 @@ export class CustomProvider implements LLMProvider {
       return host === 'localhost' || host === '127.0.0.1' || host === '::1'
     } catch {
       return false
+    }
+  }
+
+  private buildCandidateUrls(baseUrl: string): string[] {
+    try {
+      const parsed = new URL(baseUrl)
+      const path = parsed.pathname.replace(/\/+$/, '')
+      const endpointPath = path || '/v1'
+      const toUrl = (host: string) => `${parsed.protocol}//${host}${parsed.port ? `:${parsed.port}` : ''}${endpointPath}`
+
+      if (parsed.hostname === 'localhost') {
+        return [toUrl('localhost'), toUrl('127.0.0.1')]
+      }
+      return [toUrl(parsed.hostname)]
+    } catch {
+      return [baseUrl]
     }
   }
 }
