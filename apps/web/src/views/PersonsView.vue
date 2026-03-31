@@ -1,6 +1,8 @@
 <template>
-  <div class="persons-view">
-    <!-- Header -->
+  <!-- ══════════════════════════════════════════════════════════════
+       GRID MODE  — /persons (no person selected)
+  ══════════════════════════════════════════════════════════════ -->
+  <div v-if="!selectedId" class="persons-view">
     <div class="page-header">
       <div>
         <h1 class="page-title">Persons</h1>
@@ -11,10 +13,9 @@
       </el-button>
     </div>
 
-    <!-- Filters -->
     <div class="filter-bar">
       <el-input
-        v-model="search"
+        v-model="gridSearch"
         placeholder="搜索姓名或职能…"
         :prefix-icon="Search"
         clearable
@@ -25,8 +26,8 @@
           v-for="tab in filterTabs"
           :key="tab.value"
           class="filter-tab"
-          :class="{ active: activeFilter === tab.value }"
-          @click="activeFilter = tab.value"
+          :class="{ active: gridFilter === tab.value }"
+          @click="gridFilter = tab.value"
         >
           {{ tab.label }}
           <span class="tab-count">{{ tab.count }}</span>
@@ -34,7 +35,6 @@
       </div>
     </div>
 
-    <!-- Content -->
     <div v-if="store.loading" class="grid-skeleton">
       <el-skeleton v-for="i in 6" :key="i" animated class="skeleton-card">
         <template #template>
@@ -42,78 +42,442 @@
         </template>
       </el-skeleton>
     </div>
-
-    <div v-else-if="!filtered.length" class="empty-state">
+    <div v-else-if="!gridFiltered.length" class="empty-state">
       <el-empty
-        :description="search ? `没有匹配「${search}」的结果` : '还没有 Person'"
+        :description="gridSearch ? `没有匹配「${gridSearch}」的结果` : '还没有 Person'"
         :image-size="80"
       />
     </div>
-
     <div v-else class="persons-grid">
       <PersonCard
-        v-for="p in filtered"
+        v-for="p in gridFiltered"
         :key="p.id"
         :person="p"
-        @click="router.push(`/persons/${p.id}`)"
-        @chat="goChat(p.id)"
+        @click="selectPerson(p.id)"
+        @chat="goChatWith(p.id)"
       />
     </div>
 
     <CreatePersonDialog v-model="showCreate" @created="onCreated" />
   </div>
+
+  <!-- ══════════════════════════════════════════════════════════════
+       SPLIT MODE  — /persons/:id (person selected)
+  ══════════════════════════════════════════════════════════════ -->
+  <div v-else class="persons-split">
+
+    <!-- ── Left sidebar: person list ──────────────────────────────── -->
+    <aside class="split-sidebar">
+      <!-- Search + filter -->
+      <div class="split-sidebar-top">
+        <el-input
+          v-model="sidebarSearch"
+          placeholder="搜索…"
+          :prefix-icon="Search"
+          clearable
+          size="small"
+        />
+        <div class="sidebar-filter-row">
+          <button
+            v-for="tab in sidebarFilterTabs"
+            :key="tab.value"
+            class="sf-tab"
+            :class="{ active: sidebarFilter === tab.value }"
+            @click="sidebarFilter = tab.value"
+          >{{ tab.label }}</button>
+        </div>
+      </div>
+
+      <!-- Person list -->
+      <div class="sidebar-person-list">
+        <div
+          v-for="p in sidebarFiltered"
+          :key="p.id"
+          class="sidebar-person-item"
+          :class="{ active: p.id === selectedId }"
+          @click="selectPerson(p.id)"
+        >
+          <PersonAvatar :name="p.identity.name" :type="p.cognitiveType" size="sm" class="sp-avatar" />
+          <div class="sp-info">
+            <div class="sp-name">{{ p.identity.name }}</div>
+            <div class="sp-role">{{ p.identity.role }}</div>
+          </div>
+          <div class="sp-dot" :class="p.state.activityStatus" />
+        </div>
+      </div>
+
+      <!-- Bottom: back + create -->
+      <div class="split-sidebar-bottom">
+        <el-button text :icon="ArrowLeft" size="small" @click="router.push('/persons')">全部</el-button>
+        <el-button text :icon="Plus" size="small" @click="showCreate = true">新建</el-button>
+      </div>
+    </aside>
+
+    <!-- ── Right: detail panel ─────────────────────────────────────── -->
+    <main class="split-detail" v-if="person">
+
+      <!-- Person header -->
+      <div class="detail-hero">
+        <PersonAvatar :name="person.identity.name" :type="person.cognitiveType" size="lg" />
+        <div class="hero-body">
+          <div class="hero-name">{{ person.identity.name }}</div>
+          <div class="hero-role">{{ person.identity.role }}</div>
+          <div class="hero-tags">
+            <el-tag :color="typeColor" size="small" class="type-tag-chip">
+              {{ cogTypeLabel(person.cognitiveType) }}
+            </el-tag>
+            <el-tag :type="statusTagType" size="small">{{ statusLabel }}</el-tag>
+            <el-tag :type="activityTagType" size="small">{{ person.state.activityStatus }}</el-tag>
+          </div>
+        </div>
+        <div class="hero-actions">
+          <el-button type="primary" :icon="ChatDotRound" size="small" @click="goChatWith(person.id)">
+            开始会话
+          </el-button>
+          <el-button :icon="Delete" text type="danger" size="small" @click="handleDelete" />
+        </div>
+      </div>
+
+      <!-- Detail tabs -->
+      <div class="detail-tabs-bar">
+        <button
+          v-for="tab in detailTabs"
+          :key="tab.key"
+          class="detail-tab"
+          :class="{ active: activeTab === tab.key }"
+          @click="activeTab = tab.key"
+        >
+          <span class="tab-icon">{{ tab.icon }}</span>
+          {{ tab.label }}
+        </button>
+      </div>
+
+      <!-- Tab content (scrollable) -->
+      <div class="detail-tab-content">
+
+        <!-- ── 资料 tab ─────────────────────────────────────────────── -->
+        <div v-if="activeTab === 'info'" class="tab-info">
+          <section class="info-section">
+            <div class="section-label">SOUL</div>
+            <div v-if="person.soul.backstory" class="info-row">
+              <span class="info-key">背景故事</span>
+              <p class="info-val backstory">{{ person.soul.backstory }}</p>
+            </div>
+            <div v-if="person.soul.personality.length" class="info-row">
+              <span class="info-key">性格特质</span>
+              <div class="tag-cloud">
+                <el-tag v-for="t in person.soul.personality" :key="t" size="small" class="soul-chip">{{ t }}</el-tag>
+              </div>
+            </div>
+            <div v-if="person.soul.values.length" class="info-row">
+              <span class="info-key">核心价值观</span>
+              <div class="tag-cloud">
+                <el-tag v-for="v in person.soul.values" :key="v" size="small" type="warning" class="soul-chip">{{ v }}</el-tag>
+              </div>
+            </div>
+            <div v-if="person.soul.communicationStyle" class="info-row">
+              <span class="info-key">沟通风格</span>
+              <p class="info-val">{{ person.soul.communicationStyle }}</p>
+            </div>
+            <div v-if="!person.soul.backstory && !person.soul.personality.length && !person.soul.values.length" class="info-empty">
+              暂无 SOUL 配置
+            </div>
+          </section>
+
+          <section class="info-section">
+            <div class="section-label">
+              大脑配置
+              <el-button text size="small" :icon="Setting" @click="showCognitionEdit = true">配置</el-button>
+            </div>
+            <template v-if="person.cognition?.mode === 'LLM' && person.cognition.llm">
+              <div class="info-row">
+                <span class="info-key">模型来源</span>
+                <el-tag size="small" :type="person.cognition.modelSource === 'company' ? 'success' : 'info'">
+                  {{ person.cognition.modelSource === 'company' ? '公司统一' : '独立配置' }}
+                </el-tag>
+              </div>
+              <div class="info-row">
+                <span class="info-key">提供商 / 模型</span>
+                <span class="info-val mono">{{ person.cognition.llm.provider }} / {{ person.cognition.llm.model }}</span>
+              </div>
+              <div class="info-row">
+                <span class="info-key">API Token</span>
+                <el-tag :type="person.cognition.llm.hasCredential ? 'success' : 'danger'" size="small">
+                  {{ person.cognition.llm.hasCredential ? '已配置' : '未配置' }}
+                </el-tag>
+              </div>
+            </template>
+            <div v-else class="info-empty">
+              未配置大脑
+              <el-button text size="small" @click="showCognitionEdit = true">立即配置</el-button>
+            </div>
+          </section>
+        </div>
+
+        <!-- ── 技能 tab ─────────────────────────────────────────────── -->
+        <div v-else-if="activeTab === 'skills'" class="tab-skills">
+          <div class="skills-header">
+            <span class="skills-count">{{ person.skills.length }} 项技能</span>
+            <el-button :icon="Plus" size="small" type="primary" @click="openAddSkill">添加技能</el-button>
+          </div>
+
+          <div v-if="!person.skills.length" class="skills-empty">
+            <el-empty description="还没有技能" :image-size="60" />
+          </div>
+
+          <div v-else class="skills-grid">
+            <div
+              v-for="skill in person.skills"
+              :key="skill.id"
+              class="skill-card"
+            >
+              <div class="skill-card-top">
+                <div class="skill-meta">
+                  <span class="skill-name">{{ skill.name }}</span>
+                  <el-tag size="small" :type="skillTypeTagType(skill.type)" class="skill-type-tag">
+                    {{ skillTypeLabel(skill.type) }}
+                  </el-tag>
+                </div>
+                <el-button :icon="Edit" text size="small" class="skill-edit-btn" @click="openEditSkill(skill)" />
+              </div>
+
+              <!-- Proficiency ring + bar -->
+              <div class="skill-proficiency">
+                <div class="prof-bar-wrap">
+                  <div class="prof-bar-bg">
+                    <div
+                      class="prof-bar-fill"
+                      :style="{ width: skill.proficiency + '%', background: proficiencyColor(skill.proficiency) }"
+                    />
+                  </div>
+                  <span class="prof-pct" :style="{ color: proficiencyColor(skill.proficiency) }">
+                    {{ skill.proficiency }}%
+                  </span>
+                </div>
+                <div class="prof-label" :style="{ color: proficiencyColor(skill.proficiency) }">
+                  {{ proficiencyText(skill.proficiency) }}
+                </div>
+              </div>
+
+              <p v-if="skill.description" class="skill-desc">{{ skill.description }}</p>
+
+              <div class="skill-card-footer">
+                <span class="skill-date">获得于 {{ formatDate(skill.acquiredAt) }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── 配置 tab ─────────────────────────────────────────────── -->
+        <div v-else-if="activeTab === 'settings'" class="tab-settings">
+          <EditPersonForm :person="person" @updated="refreshPerson" />
+        </div>
+
+        <!-- ── 待办 tab ─────────────────────────────────────────────── -->
+        <div v-else-if="activeTab === 'todos'" class="tab-todos">
+          <TodoList :person-id="person.id" />
+        </div>
+
+      </div><!-- /detail-tab-content -->
+    </main>
+
+    <!-- Loading state for right panel -->
+    <main v-else-if="detailLoading" class="split-detail">
+      <el-skeleton :rows="6" animated style="padding: var(--space-8)" />
+    </main>
+
+    <!-- Dialogs -->
+    <CognitionEditDialog v-model="showCognitionEdit" :person="person!" @updated="refreshPerson" />
+    <SkillEditDialog
+      v-model="showSkillEdit"
+      :person-id="selectedId"
+      :skill="editingSkill"
+      @saved="refreshPerson"
+      @deleted="refreshPerson"
+    />
+    <CreatePersonDialog v-model="showCreate" @created="onCreated" />
+
+  </div><!-- /persons-split -->
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
-import { Plus, Search } from '@element-plus/icons-vue'
+import { ref, computed, watch, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { Plus, Search, ArrowLeft, Delete, Edit, Setting, ChatDotRound } from '@element-plus/icons-vue'
+import { ElMessageBox } from 'element-plus'
 import PersonCard from '@/components/person/PersonCard.vue'
+import PersonAvatar from '@/components/person/PersonAvatar.vue'
 import CreatePersonDialog from '@/components/person/CreatePersonDialog.vue'
+import CognitionEditDialog from '@/components/person/CognitionEditDialog.vue'
+import SkillEditDialog from '@/components/person/SkillEditDialog.vue'
+import EditPersonForm from '@/components/person/EditPersonForm.vue'
+import TodoList from '@/components/person/TodoList.vue'
 import { usePersonsStore } from '@/stores/persons'
-import type { PersonDTO } from '@claw/shared'
+import { cogTypeLabel } from '@/utils/misc'
+import type { PersonDTO, Skill } from '@claw/shared'
 
+const route  = useRoute()
 const router = useRouter()
 const store  = usePersonsStore()
 
-const search       = ref('')
-const activeFilter = ref('all')
-const showCreate   = ref(false)
+// ── Mode detection ───────────────────────────────────────────────────────────
+const selectedId = computed(() => route.params.id as string | undefined)
+
+// ── Grid mode state ──────────────────────────────────────────────────────────
+const showCreate  = ref(false)
+const gridSearch  = ref('')
+const gridFilter  = ref('all')
 
 const filterTabs = computed(() => [
-  { value: 'all',   label: '全部',   count: store.list.length },
-  { value: 'AI',    label: 'AI',     count: store.aiPersons.length },
-  { value: 'HUMAN', label: '人类',   count: store.humanPersons.length },
+  { value: 'all',   label: '全部', count: store.list.length },
+  { value: 'AI',    label: 'AI',   count: store.aiPersons.length },
+  { value: 'HUMAN', label: '人类', count: store.humanPersons.length },
 ])
 
-const filtered = computed(() => {
+const gridFiltered = computed(() => {
   let list = store.list
-  if (activeFilter.value !== 'all') {
-    list = list.filter(p => p.cognitiveType === activeFilter.value)
-  }
-  if (search.value.trim()) {
-    const q = search.value.trim().toLowerCase()
+  if (gridFilter.value !== 'all') list = list.filter(p => p.cognitiveType === gridFilter.value)
+  if (gridSearch.value.trim()) {
+    const q = gridSearch.value.trim().toLowerCase()
     list = list.filter(p =>
       p.identity.name.toLowerCase().includes(q) ||
-      p.identity.role.toLowerCase().includes(q)
+      p.identity.role.toLowerCase().includes(q),
     )
   }
   return list
 })
 
-function goChat(id: string) {
+// ── Split mode state ─────────────────────────────────────────────────────────
+const sidebarSearch  = ref('')
+const sidebarFilter  = ref('all')
+const detailLoading  = ref(false)
+const activeTab      = ref('info')
+const showCognitionEdit = ref(false)
+const showSkillEdit  = ref(false)
+const editingSkill   = ref<Skill | null>(null)
+
+const sidebarFilterTabs = [
+  { value: 'all',   label: '全部' },
+  { value: 'AI',    label: 'AI' },
+  { value: 'HUMAN', label: '人类' },
+]
+
+const sidebarFiltered = computed(() => {
+  let list = store.list
+  if (sidebarFilter.value !== 'all') list = list.filter(p => p.cognitiveType === sidebarFilter.value)
+  if (sidebarSearch.value.trim()) {
+    const q = sidebarSearch.value.trim().toLowerCase()
+    list = list.filter(p =>
+      p.identity.name.toLowerCase().includes(q) ||
+      p.identity.role.toLowerCase().includes(q),
+    )
+  }
+  return list
+})
+
+const person = computed(() => store.current)
+
+const detailTabs = [
+  { key: 'info',     label: '资料',   icon: '📋' },
+  { key: 'skills',   label: '技能',   icon: '⚡' },
+  { key: 'settings', label: '配置',   icon: '⚙️' },
+  { key: 'todos',    label: '待办',   icon: '✅' },
+]
+
+// ── Computed person metadata ─────────────────────────────────────────────────
+const statusTagType = computed(() =>
+  ({ ACTIVE: 'success', INACTIVE: 'info', PENDING_ACTIVATION: 'warning' } as const)[person.value?.status ?? ''] ?? 'info',
+)
+const statusLabel = computed(() =>
+  ({ ACTIVE: '活跃', INACTIVE: '停用', PENDING_ACTIVATION: '待激活' })[person.value?.status ?? ''] ?? '',
+)
+const typeColor = computed(() =>
+  ({ AI: '#5E6AD2', HUMAN: '#0EA5E9', ROBOT: '#8B5CF6' })[person.value?.cognitiveType ?? ''] ?? '#6B7280',
+)
+const activityTagType = computed(() =>
+  ({ idle: 'info', busy: 'warning', reflecting: 'success', offline: '' })[person.value?.state.activityStatus ?? ''] ?? '',
+)
+
+// ── Navigation ───────────────────────────────────────────────────────────────
+function selectPerson(id: string) {
+  router.push(`/persons/${id}`)
+}
+
+function goChatWith(id: string) {
   router.push({ path: '/chat', query: { personId: id } })
 }
 
-function onCreated(person: PersonDTO) {
-  showCreate.value = false
-  router.push(`/persons/${person.id}`)
+async function refreshPerson() {
+  if (selectedId.value) await store.fetchOne(selectedId.value)
 }
+
+async function handleDelete() {
+  await ElMessageBox.confirm(
+    `确定删除 ${person.value?.identity.name}？此操作不可撤销。`,
+    '删除 Person',
+    { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
+  )
+  await store.remove(selectedId.value!)
+  router.push('/persons')
+}
+
+function onCreated(p: PersonDTO) {
+  showCreate.value = false
+  router.push(`/persons/${p.id}`)
+}
+
+// ── Skills ───────────────────────────────────────────────────────────────────
+function openAddSkill() {
+  editingSkill.value = null
+  showSkillEdit.value = true
+}
+function openEditSkill(skill: Skill) {
+  editingSkill.value = skill
+  showSkillEdit.value = true
+}
+
+function proficiencyColor(p: number) {
+  if (p >= 80) return '#22C55E'
+  if (p >= 60) return '#5E6AD2'
+  if (p >= 40) return '#F59E0B'
+  return '#EF4444'
+}
+function proficiencyText(p: number) {
+  if (p >= 80) return '专家级'
+  if (p >= 60) return '熟练'
+  if (p >= 40) return '入门'
+  return '初学'
+}
+
+const skillTypeLabel = (type: string) =>
+  ({ TECHNICAL: '技术', SOFT: '软技能', DOMAIN: '领域', TOOL: '工具',
+     technical: '技术', domain: '领域', communication: '沟通', management: '管理', creative: '创意' })[type] ?? type
+
+const skillTypeTagType = (type: string) =>
+  ({ TECHNICAL: '', SOFT: 'success', DOMAIN: 'warning', TOOL: 'info',
+     technical: '', domain: 'warning', communication: 'success', management: 'danger', creative: 'info' })[type] ?? ''
+
+function formatDate(date: Date | string) {
+  return new Date(date).toLocaleDateString('zh-CN', { year: 'numeric', month: 'short', day: 'numeric' })
+}
+
+// ── Watch route param to load person ─────────────────────────────────────────
+watch(selectedId, async (id) => {
+  if (!id) return
+  detailLoading.value = true
+  try {
+    await store.fetchOne(id)
+    activeTab.value = 'info'
+  } finally {
+    detailLoading.value = false
+  }
+}, { immediate: true })
 
 onMounted(() => store.fetchAll())
 </script>
 
 <style scoped>
+/* ══ GRID MODE ══════════════════════════════════════════════════════════════ */
 .persons-view {
   padding: var(--space-8);
   max-width: 1200px;
@@ -135,7 +499,6 @@ onMounted(() => store.fetchAll())
   padding: 3px;
   border-radius: var(--radius-md);
 }
-
 .filter-tab {
   display: flex;
   align-items: center;
@@ -151,7 +514,6 @@ onMounted(() => store.fetchAll())
 }
 .filter-tab:hover  { color: var(--color-text-primary); }
 .filter-tab.active { background: var(--color-bg-surface); color: var(--color-text-primary); font-weight: 500; box-shadow: var(--shadow-sm); }
-
 .tab-count {
   font-size: 11px;
   background: var(--color-border);
@@ -159,24 +521,19 @@ onMounted(() => store.fetchAll())
   padding: 1px 6px;
   color: var(--color-text-secondary);
 }
-.filter-tab.active .tab-count {
-  background: var(--color-primary-bg);
-  color: var(--color-primary);
-}
+.filter-tab.active .tab-count { background: var(--color-primary-bg); color: var(--color-primary); }
 
 .persons-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: var(--space-4);
 }
-
 .grid-skeleton {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: var(--space-4);
 }
 .skeleton-card { border-radius: var(--radius-md); }
-
 .empty-state {
   background: var(--color-bg-surface);
   border: 1px solid var(--color-border);
@@ -184,4 +541,358 @@ onMounted(() => store.fetchAll())
   padding: var(--space-12);
   text-align: center;
 }
+
+/* ══ SPLIT MODE ════════════════════════════════════════════════════════════ */
+.persons-split {
+  display: flex;
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* ── Left sidebar ────────────────────────────────────────────────────────── */
+.split-sidebar {
+  width: 240px;
+  flex-shrink: 0;
+  background: var(--color-bg-surface);
+  border-right: 1px solid var(--color-border);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.split-sidebar-top {
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.sidebar-filter-row {
+  display: flex;
+  gap: 2px;
+}
+.sf-tab {
+  flex: 1;
+  padding: 3px 0;
+  border: none;
+  background: transparent;
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  transition: all var(--transition-fast);
+  text-align: center;
+}
+.sf-tab:hover  { color: var(--color-text-primary); background: var(--color-bg-hover); }
+.sf-tab.active { color: var(--color-primary); background: var(--color-primary-bg); font-weight: 600; }
+
+.sidebar-person-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-1) 0;
+}
+
+.sidebar-person-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 8px var(--space-3);
+  cursor: pointer;
+  transition: background var(--transition-fast);
+  position: relative;
+}
+.sidebar-person-item:hover { background: var(--color-bg-hover); }
+.sidebar-person-item.active {
+  background: var(--color-primary-bg);
+}
+.sidebar-person-item.active .sp-name { color: var(--color-primary); }
+
+.sp-avatar { flex-shrink: 0; }
+.sp-info { flex: 1; min-width: 0; }
+.sp-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sp-role {
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sp-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--color-border);
+}
+.sp-dot.idle       { background: #94A3B8; }
+.sp-dot.busy       { background: #F59E0B; }
+.sp-dot.reflecting { background: #22C55E; }
+.sp-dot.offline    { background: #E5E7EB; }
+
+.split-sidebar-bottom {
+  border-top: 1px solid var(--color-border);
+  padding: var(--space-2) var(--space-3);
+  display: flex;
+  gap: var(--space-1);
+  flex-shrink: 0;
+}
+
+/* ── Right detail ────────────────────────────────────────────────────────── */
+.split-detail {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-width: 0;
+}
+
+/* Person header */
+.detail-hero {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-8);
+  background: var(--color-bg-surface);
+  border-bottom: 1px solid var(--color-border);
+  flex-shrink: 0;
+}
+.hero-body { flex: 1; min-width: 0; }
+.hero-name {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--color-text-primary);
+  line-height: 1.2;
+}
+.hero-role {
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  margin-top: 2px;
+}
+.hero-tags {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  flex-wrap: wrap;
+}
+.type-tag-chip { color: white !important; border: none !important; font-weight: 600; }
+.hero-actions { display: flex; align-items: center; gap: var(--space-2); flex-shrink: 0; }
+
+/* Tabs bar */
+.detail-tabs-bar {
+  display: flex;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  padding: 0 var(--space-8);
+  flex-shrink: 0;
+}
+.detail-tab {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: none;
+  background: transparent;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  transition: all var(--transition-fast);
+  white-space: nowrap;
+}
+.detail-tab:hover { color: var(--color-text-primary); }
+.detail-tab.active {
+  color: var(--color-primary);
+  border-bottom-color: var(--color-primary);
+  font-weight: 500;
+}
+.tab-icon { font-size: 14px; }
+
+/* Tab content */
+.detail-tab-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-6) var(--space-8);
+}
+
+/* ── Tab: 资料 ───────────────────────────────────────────────────────────── */
+.tab-info { max-width: 680px; }
+
+.info-section {
+  margin-bottom: var(--space-8);
+}
+
+.section-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.7px;
+  color: var(--color-text-tertiary);
+  margin-bottom: var(--space-4);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.info-row {
+  display: grid;
+  grid-template-columns: 100px 1fr;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+  align-items: start;
+}
+.info-key {
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+  padding-top: 2px;
+  white-space: nowrap;
+}
+.info-val {
+  font-size: 13px;
+  color: var(--color-text-primary);
+  line-height: 1.6;
+  margin: 0;
+}
+.info-val.mono { font-family: var(--font-mono, monospace); font-size: 12px; }
+.backstory { color: var(--color-text-secondary); font-style: italic; }
+
+.tag-cloud { display: flex; flex-wrap: wrap; gap: 5px; }
+.soul-chip {
+  background: var(--color-border-light) !important;
+  border-color: transparent !important;
+  color: var(--color-text-secondary) !important;
+}
+
+.info-empty {
+  font-size: 13px;
+  color: var(--color-text-tertiary);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* ── Tab: 技能 ───────────────────────────────────────────────────────────── */
+.tab-skills { max-width: 900px; }
+
+.skills-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-5);
+}
+.skills-count {
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+.skills-empty {
+  text-align: center;
+  padding: var(--space-10) 0;
+}
+
+.skills-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--space-4);
+}
+
+.skill-card {
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  transition: box-shadow var(--transition-fast), border-color var(--transition-fast);
+}
+.skill-card:hover {
+  box-shadow: var(--shadow-sm);
+  border-color: var(--color-border-hover, #d1d5db);
+}
+
+.skill-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.skill-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  flex: 1;
+}
+.skill-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.skill-type-tag { font-size: 11px !important; flex-shrink: 0; }
+.skill-edit-btn { flex-shrink: 0; opacity: 0; transition: opacity var(--transition-fast); }
+.skill-card:hover .skill-edit-btn { opacity: 1; }
+
+.skill-proficiency { display: flex; flex-direction: column; gap: 4px; }
+.prof-bar-wrap { display: flex; align-items: center; gap: var(--space-2); }
+.prof-bar-bg {
+  flex: 1;
+  height: 6px;
+  background: var(--color-border-light);
+  border-radius: var(--radius-full);
+  overflow: hidden;
+}
+.prof-bar-fill {
+  height: 100%;
+  border-radius: var(--radius-full);
+  transition: width 0.4s ease;
+}
+.prof-pct {
+  font-size: 12px;
+  font-weight: 600;
+  width: 34px;
+  text-align: right;
+  flex-shrink: 0;
+}
+.prof-label {
+  font-size: 11px;
+  font-weight: 500;
+  text-align: right;
+}
+
+.skill-desc {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  line-height: 1.5;
+  margin: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.skill-card-footer {
+  margin-top: auto;
+}
+.skill-date {
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+}
+
+/* ── Tab: 配置 ───────────────────────────────────────────────────────────── */
+.tab-settings { max-width: 560px; }
+
+/* ── Tab: 待办 ───────────────────────────────────────────────────────────── */
+.tab-todos { height: 100%; }
 </style>

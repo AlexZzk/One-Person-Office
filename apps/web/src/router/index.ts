@@ -30,7 +30,7 @@ const router = createRouter({
         {
           path: 'persons/:id',
           name: 'PersonDetail',
-          component: () => import('@/views/PersonDetailView.vue'),
+          component: () => import('@/views/PersonsView.vue'),
         },
         {
           path: 'companies',
