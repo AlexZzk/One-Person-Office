@@ -69,6 +69,7 @@ export class CognitionService {
             baseUrl: cog.customBaseUrl,
             skipSsl: cog.customSkipSsl ?? false,
             bypassProxy: cog.customBypassProxy ?? false,
+            noProxy: cog.customNoProxy || undefined,
           }
         : undefined
 

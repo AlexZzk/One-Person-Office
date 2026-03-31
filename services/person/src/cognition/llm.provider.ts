@@ -39,6 +39,7 @@ export interface CustomProviderOptions {
   baseUrl: string
   skipSsl?: boolean
   bypassProxy?: boolean
+  noProxy?: string
 }
 
 // ─── 抽象接口 ──────────────────────────────────────────────────────────────────
@@ -124,11 +125,13 @@ export class CustomProvider implements LLMProvider {
   async call(params: LLMCallParams): Promise<LLMCallResult> {
     const OpenAI = (await import('openai')).default
 
-    // Use Node.js built-in https.Agent for SSL control (no extra dependencies)
+    // Use Node.js built-in https.Agent for SSL control / proxy bypass (no extra dependencies)
     let httpsAgent: import('https').Agent | undefined
-    if (this.options.skipSsl) {
+    if (this.options.skipSsl || this.options.bypassProxy || this.options.noProxy) {
       const https = await import('https')
-      httpsAgent = new https.Agent({ rejectUnauthorized: false })
+      httpsAgent = new https.Agent({
+        rejectUnauthorized: !this.options.skipSsl,
+      })
     }
 
     const client = new OpenAI({

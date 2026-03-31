@@ -4,7 +4,7 @@
     <div class="app-main" :class="{ 'sidebar-collapsed': sidebarCollapsed }">
       <router-view v-slot="{ Component }">
         <transition name="page" mode="out-in">
-          <component :is="Component" />
+          <component :is="Component" :key="route.path" />
         </transition>
       </router-view>
     </div>
@@ -13,9 +13,11 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useRoute } from 'vue-router'
 import AppSidebar from '@/components/AppSidebar.vue'
 
 const sidebarCollapsed = ref(false)
+const route = useRoute()
 </script>
 
 <style scoped>
