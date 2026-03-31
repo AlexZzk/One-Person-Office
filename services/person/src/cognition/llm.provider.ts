@@ -116,8 +116,8 @@ export class OpenAIProvider implements LLMProvider {
 //   - One-API / LiteLLM 代理网关
 //   - 任何实现了 OpenAI Chat Completions API 的服务
 //
-// SSL 跳过：通过 undici Agent 实现（Node 18+ 内置），不影响其他请求
-// 代理绕过：通过 undici Agent 设置空 proxy，仅对此连接生效
+// SSL 跳过：通过 https.request 的 rejectUnauthorized=false 实现（仅 custom provider 生效）
+// 代理绕过：通过临时改写进程代理环境变量实现（请求结束后恢复）
 
 export class CustomProvider implements LLMProvider {
   constructor(private readonly options: CustomProviderOptions) {}
@@ -160,46 +160,118 @@ export class CustomProvider implements LLMProvider {
     params: LLMCallParams,
     messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
   ) {
-    const OpenAI = (await import('openai')).default
     const candidateUrls = this.buildCandidateUrls(this.options.baseUrl.replace(/\/+$/, ''))
-
-    let httpsAgent: import('https').Agent | undefined
-    if (this.options.skipSsl) {
-      const https = await import('https')
-      httpsAgent = new https.Agent({
-        rejectUnauthorized: false,
-      })
-    }
 
     let lastError: unknown = new Error('Unknown custom provider error')
     for (const baseURL of candidateUrls) {
+      const endpoint = `${baseURL.replace(/\/+$/, '')}/chat/completions`
       try {
-        const client = new OpenAI({
-          apiKey: params.apiKey || 'dummy-key',
-          baseURL,
-          timeout: 30_000,
-          ...(httpsAgent && { httpAgent: httpsAgent }),
-        } as ConstructorParameters<typeof OpenAI>[0])
-
-        const response = await client.chat.completions.create({
+        const payload = {
           model: params.model,
           max_tokens: params.maxTokens ?? 1024,
           messages,
-        })
+        }
+        const raw = await this.postJson(endpoint, payload, {
+          'Content-Type': 'application/json',
+          ...(params.apiKey ? { Authorization: `Bearer ${params.apiKey}` } : {}),
+        }, this.options.skipSsl ?? false)
+
+        if (raw.status < 200 || raw.status >= 300) {
+          throw new Error(
+            `HTTP ${raw.status} from ${endpoint}: ${raw.body.slice(0, 500) || '(empty body)'}`,
+          )
+        }
+
+        const data = JSON.parse(raw.body) as {
+          choices?: Array<{ message?: { content?: string | null } }>
+          usage?: { prompt_tokens?: number; completion_tokens?: number }
+        }
+        if (!data.choices?.length) {
+          throw new Error(`No choices returned from ${endpoint}`)
+        }
         return {
-          choices: response.choices.map((c) => ({ message: { content: c.message.content } })),
+          choices: data.choices.map((c) => ({ message: { content: c.message?.content ?? null } })),
           usage: {
-            prompt_tokens: response.usage?.prompt_tokens,
-            completion_tokens: response.usage?.completion_tokens,
+            prompt_tokens: data.usage?.prompt_tokens,
+            completion_tokens: data.usage?.completion_tokens,
           },
         }
       } catch (error) {
-        lastError = error
+        lastError = this.withEndpointError(error, endpoint)
       }
     }
 
     const message = lastError instanceof Error ? `${lastError.message}` : String(lastError)
     throw new Error(`Custom provider request failed after ${candidateUrls.length} attempt(s): ${message}`)
+  }
+
+  private async postJson(
+    endpoint: string,
+    payload: unknown,
+    headers: Record<string, string>,
+    skipSsl: boolean,
+  ): Promise<{ status: number; body: string }> {
+    const url = new URL(endpoint)
+    const body = JSON.stringify(payload)
+    const requestHeaders = {
+      ...headers,
+      'Content-Length': Buffer.byteLength(body).toString(),
+    }
+    const timeoutMs = 30_000
+
+    return new Promise((resolve, reject) => {
+      const onResponse = (res: import('http').IncomingMessage) => {
+        let chunks = ''
+        res.setEncoding('utf8')
+        res.on('data', (chunk) => {
+          chunks += chunk
+        })
+        res.on('end', () => {
+          resolve({ status: res.statusCode ?? 0, body: chunks })
+        })
+      }
+
+      const onError = (err: Error) => reject(err)
+
+      if (url.protocol === 'https:') {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const https = require('https') as typeof import('https')
+        const req = https.request({
+          protocol: url.protocol,
+          hostname: url.hostname,
+          port: url.port ? Number(url.port) : 443,
+          method: 'POST',
+          path: `${url.pathname}${url.search}`,
+          headers: requestHeaders,
+          rejectUnauthorized: !skipSsl,
+        }, onResponse)
+        req.setTimeout(timeoutMs, () => req.destroy(new Error(`Request timeout after ${timeoutMs}ms`)))
+        req.on('error', onError)
+        req.write(body)
+        req.end()
+        return
+      }
+
+      if (url.protocol === 'http:') {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const http = require('http') as typeof import('http')
+        const req = http.request({
+          protocol: url.protocol,
+          hostname: url.hostname,
+          port: url.port ? Number(url.port) : 80,
+          method: 'POST',
+          path: `${url.pathname}${url.search}`,
+          headers: requestHeaders,
+        }, onResponse)
+        req.setTimeout(timeoutMs, () => req.destroy(new Error(`Request timeout after ${timeoutMs}ms`)))
+        req.on('error', onError)
+        req.write(body)
+        req.end()
+        return
+      }
+
+      reject(new Error(`Unsupported protocol: ${url.protocol}`))
+    })
   }
 
   private async withProxyEnv<T>(fn: () => Promise<T>, forceBypassProxy = false): Promise<T> {
@@ -220,6 +292,13 @@ export class CustomProvider implements LLMProvider {
         const noProxy = this.options.noProxy.trim()
         process.env.NO_PROXY = prev.NO_PROXY ? `${prev.NO_PROXY},${noProxy}` : noProxy
         process.env.no_proxy = prev.no_proxy ? `${prev.no_proxy},${noProxy}` : noProxy
+      } else if (this.options.skipSsl) {
+        // 自签名证书通常来自内网网关，默认加到 NO_PROXY，避免企业代理劫持 TLS 握手
+        const host = this.baseUrlHostname(this.options.baseUrl)
+        if (host) {
+          process.env.NO_PROXY = prev.NO_PROXY ? `${prev.NO_PROXY},${host}` : host
+          process.env.no_proxy = prev.no_proxy ? `${prev.no_proxy},${host}` : host
+        }
       }
       return await fn()
     } finally {
@@ -236,7 +315,12 @@ export class CustomProvider implements LLMProvider {
   private isLocalhostBaseUrl(baseUrl: string): boolean {
     try {
       const host = new URL(baseUrl).hostname.toLowerCase()
-      return host === 'localhost' || host === '127.0.0.1' || host === '::1'
+      return (
+        host === 'localhost' ||
+        host === '127.0.0.1' ||
+        host === '::1' ||
+        host === 'host.docker.internal'
+      )
     } catch {
       return false
     }
@@ -246,16 +330,62 @@ export class CustomProvider implements LLMProvider {
     try {
       const parsed = new URL(baseUrl)
       const path = parsed.pathname.replace(/\/+$/, '')
-      const endpointPath = path || '/v1'
-      const toUrl = (host: string) => `${parsed.protocol}//${host}${parsed.port ? `:${parsed.port}` : ''}${endpointPath}`
+      const endpointPath = this.normalizeBasePath(path)
+      const build = (host: string) => `${parsed.protocol}//${host}${parsed.port ? `:${parsed.port}` : ''}${endpointPath}`
+      const host = parsed.hostname.toLowerCase()
 
-      if (parsed.hostname === 'localhost') {
-        return [toUrl('localhost'), toUrl('127.0.0.1')]
+      if (host === 'localhost' || host === '127.0.0.1' || host === '::1') {
+        return this.uniq([
+          build('localhost'),
+          build('127.0.0.1'),
+          build('host.docker.internal'),
+        ])
       }
-      return [toUrl(parsed.hostname)]
+      return [build(parsed.hostname)]
     } catch {
       return [baseUrl]
     }
+  }
+
+  private normalizeBasePath(path: string): string {
+    if (!path) return '/v1'
+    if (path.endsWith('/chat/completions')) {
+      return path.slice(0, -'/chat/completions'.length) || '/v1'
+    }
+    return path
+  }
+
+  private uniq(values: string[]): string[] {
+    return Array.from(new Set(values))
+  }
+
+  private baseUrlHostname(baseUrl: string): string | undefined {
+    try {
+      return new URL(baseUrl).hostname
+    } catch {
+      return undefined
+    }
+  }
+
+  private withEndpointError(error: unknown, endpoint: string): Error {
+    if (error instanceof Error) {
+      const cause = this.extractCauseMessage((error as Error & { cause?: unknown }).cause)
+      const details = cause
+        ? `${error.message} (endpoint: ${endpoint}; cause: ${cause})`
+        : `${error.message} (endpoint: ${endpoint})`
+      return new Error(details)
+    }
+    return new Error(`Unknown error at ${endpoint}: ${String(error)}`)
+  }
+
+  private extractCauseMessage(cause: unknown): string | undefined {
+    if (!cause) return undefined
+    if (cause instanceof Error) return cause.message
+    if (typeof cause === 'object' && cause && 'message' in cause) {
+      const message = (cause as { message?: unknown }).message
+      if (typeof message === 'string') return message
+    }
+    return String(cause)
   }
 }
 
