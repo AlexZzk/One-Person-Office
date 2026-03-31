@@ -49,7 +49,7 @@ export class CognitionService {
         `Person "${person.name}" Cognition is missing provider or model`,
       )
     }
-    if (!cog.llmToken) {
+    if (cog.llmProvider !== 'custom' && !cog.llmToken) {
       throw new UnprocessableEntityException(
         `Person "${person.name}" has no LLM token configured. ` +
           `Provide a token via PATCH /persons/${personId}/cognition`,
@@ -76,7 +76,7 @@ export class CognitionService {
     const llmProvider = createLLMProvider(cog.llmProvider, customOptions)
     const result = await llmProvider.call({
       model: cog.llmModel,
-      apiKey: cog.llmToken,
+      apiKey: cog.llmToken ?? '',
       systemPrompt,
       messages: history,
       userMessage,
