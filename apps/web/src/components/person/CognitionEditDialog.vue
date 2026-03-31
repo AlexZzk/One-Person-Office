@@ -68,11 +68,8 @@
             v-model="form.token"
             type="password"
             show-password
-            :placeholder="form.provider === 'anthropic' ? 'sk-ant-api...' : 'sk-...'"
+            :placeholder="hasExistingToken ? '••••••••••••（已保存，修改请重新输入）' : (form.provider === 'anthropic' ? 'sk-ant-api...' : 'sk-...')"
           />
-          <div v-if="hasExistingToken && !form.token" class="field-hint success">
-            <el-icon><SuccessFilled /></el-icon>已配置 Token，留空则保持不变
-          </div>
         </el-form-item>
       </template>
 
