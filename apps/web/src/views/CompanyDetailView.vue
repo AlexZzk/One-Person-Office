@@ -44,6 +44,28 @@
           <p class="company-desc">{{ company.description }}</p>
         </div>
 
+        <!-- Member composition -->
+        <div v-if="company.members?.length" class="info-section">
+          <div class="info-section-title">成员构成</div>
+          <div class="composition-bars">
+            <div v-for="t in memberTypeBreakdown" :key="t.label" class="comp-bar-row">
+              <div class="comp-bar-label" :style="{ color: t.color }">{{ t.label }}</div>
+              <div class="comp-bar-track">
+                <div
+                  class="comp-bar-fill"
+                  :style="{ width: t.pct + '%', background: t.color }"
+                />
+              </div>
+              <div class="comp-bar-count">{{ t.count }}</div>
+            </div>
+          </div>
+          <div class="comp-role-summary">
+            <span v-for="r in memberRoleBreakdown" :key="r.role" class="comp-role-chip" :class="r.role">
+              {{ r.label }} × {{ r.count }}
+            </span>
+          </div>
+        </div>
+
         <!-- Metadata -->
         <div class="info-section">
           <div class="info-section-title">信息</div>
@@ -197,6 +219,28 @@ const saving        = ref(false)
 const editFormRef   = ref()
 
 const company = computed(() => store.current)
+
+const memberTypeBreakdown = computed(() => {
+  const members = company.value?.members ?? []
+  const total = members.length || 1
+  const ai    = members.filter(m => m.person.cognitiveType === 'AI').length
+  const human = members.filter(m => m.person.cognitiveType === 'HUMAN').length
+  const robot = members.filter(m => m.person.cognitiveType === 'ROBOT').length
+  return [
+    { label: 'AI',    count: ai,    pct: Math.round(ai    / total * 100), color: '#5E6AD2' },
+    { label: 'Human', count: human, pct: Math.round(human / total * 100), color: '#0EA5E9' },
+    { label: 'Robot', count: robot, pct: Math.round(robot / total * 100), color: '#8B5CF6' },
+  ].filter(t => t.count > 0)
+})
+
+const memberRoleBreakdown = computed(() => {
+  const members = company.value?.members ?? []
+  return [
+    { role: 'owner', label: '所有者', count: members.filter(m => m.role === 'owner').length },
+    { role: 'admin', label: '管理员', count: members.filter(m => m.role === 'admin').length },
+    { role: 'member', label: '成员',   count: members.filter(m => m.role === 'member').length },
+  ].filter(r => r.count > 0)
+})
 
 const editForm = ref({ name: '', industry: '', description: '', status: 'ACTIVE' })
 
@@ -354,6 +398,68 @@ onMounted(async () => {
   margin-bottom: var(--space-2);
 }
 .company-desc { font-size: 13px; color: var(--color-text-secondary); line-height: 1.6; margin: 0; }
+/* Composition visualization */
+.composition-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: var(--space-3);
+}
+
+.comp-bar-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.comp-bar-label {
+  font-size: 11px;
+  font-weight: 600;
+  width: 36px;
+  flex-shrink: 0;
+}
+
+.comp-bar-track {
+  flex: 1;
+  height: 6px;
+  background: var(--color-border-light);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.comp-bar-fill {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.5s ease;
+  min-width: 2px;
+}
+
+.comp-bar-count {
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+  width: 16px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.comp-role-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.comp-role-chip {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  border: 1px solid;
+}
+
+.comp-role-chip.owner  { color: #E11D48; background: rgba(225,29,72,.08);  border-color: rgba(225,29,72,.2); }
+.comp-role-chip.admin  { color: #D97706; background: rgba(217,119,6,.08);  border-color: rgba(217,119,6,.2); }
+.comp-role-chip.member { color: var(--color-text-secondary); background: var(--color-border-light); border-color: var(--color-border); }
+
 .meta-item { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px; }
 .meta-label { color: var(--color-text-tertiary); }
 .meta-value { color: var(--color-text-secondary); }

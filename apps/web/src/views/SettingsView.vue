@@ -38,7 +38,7 @@
               <div class="brand-tagline">虚拟员工管理平台 · 基于 AI 的智能组织协作系统</div>
               <div class="brand-version">
                 <span class="version-pill">v0.1.0</span>
-                <span class="version-phase">E1 · Person Module</span>
+                <span class="version-phase">C1 · Company Module</span>
               </div>
             </div>
           </div>
@@ -248,14 +248,14 @@ const roadmap = [
   {
     id: 'ui', status: 'done', statusLabel: '已完成',
     name: 'UI · 可视化层',
-    desc: '完整前端界面，涵盖 Person 管理、对话、任务、大脑配置',
-    features: ['Dashboard', 'Person 列表', '对话窗口', '任务看板', '设置'],
+    desc: '完整前端界面，涵盖 Person 管理、对话、任务、大脑配置、公司管理',
+    features: ['Dashboard', 'Person 列表', '对话窗口', '任务看板', '公司页面', '设置'],
   },
   {
-    id: 'e2', status: 'next', statusLabel: '下一步',
-    name: 'E2 · Company 模块',
-    desc: '公司 / 部门结构，Person 入职 · 离职，公司统一模型，API Gateway',
-    features: ['公司 CRUD', '部门管理', 'Employee 关系', 'Gateway 路由'],
+    id: 'e2', status: 'done', statusLabel: '已完成',
+    name: 'C1 · Company 模块',
+    desc: '公司实体管理，Person 入职 · 离职，成员角色与职位，Dashboard 可视化',
+    features: ['公司 CRUD', '成员管理', 'CompanyMember 关系', 'Dashboard 集成'],
   },
   {
     id: 'e3', status: 'planned', statusLabel: '规划中',
