@@ -9,8 +9,9 @@ import {
 } from 'class-validator'
 
 export class SendMessageDto {
+  @IsOptional()
   @IsEnum(['COMMAND', 'DELEGATION', 'CHAT', 'NOTIFY', 'RESULT_REPORT', 'OPINION_REQUEST', 'FEEDBACK', 'SYSTEM_NOTICE'])
-  intent!: string
+  intent?: string
 
   @IsString()
   content!: string
