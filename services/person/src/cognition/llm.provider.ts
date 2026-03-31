@@ -116,8 +116,8 @@ export class OpenAIProvider implements LLMProvider {
 //   - One-API / LiteLLM 代理网关
 //   - 任何实现了 OpenAI Chat Completions API 的服务
 //
-// SSL 跳过：通过 undici Agent 实现（Node 18+ 内置），不影响其他请求
-// 代理绕过：通过 undici Agent 设置空 proxy，仅对此连接生效
+// SSL 跳过：通过 https.request 的 rejectUnauthorized=false 实现（仅 custom provider 生效）
+// 代理绕过：通过临时改写进程代理环境变量实现（请求结束后恢复）
 
 export class CustomProvider implements LLMProvider {
   constructor(private readonly options: CustomProviderOptions) {}
@@ -161,37 +161,28 @@ export class CustomProvider implements LLMProvider {
     messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
   ) {
     const candidateUrls = this.buildCandidateUrls(this.options.baseUrl.replace(/\/+$/, ''))
-    const { fetch: undiciFetch, Agent } = await import('undici')
-    const dispatcher = this.options.skipSsl
-      ? new Agent({ connect: { rejectUnauthorized: false } })
-      : undefined
 
     let lastError: unknown = new Error('Unknown custom provider error')
     for (const baseURL of candidateUrls) {
       const endpoint = `${baseURL.replace(/\/+$/, '')}/chat/completions`
       try {
-        const response = await undiciFetch(endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(params.apiKey ? { Authorization: `Bearer ${params.apiKey}` } : {}),
-          },
-          body: JSON.stringify({
-            model: params.model,
-            max_tokens: params.maxTokens ?? 1024,
-            messages,
-          }),
-          ...(dispatcher ? { dispatcher } : {}),
-        })
+        const payload = {
+          model: params.model,
+          max_tokens: params.maxTokens ?? 1024,
+          messages,
+        }
+        const raw = await this.postJson(endpoint, payload, {
+          'Content-Type': 'application/json',
+          ...(params.apiKey ? { Authorization: `Bearer ${params.apiKey}` } : {}),
+        }, this.options.skipSsl ?? false)
 
-        if (!response.ok) {
-          const errorBody = await response.text()
+        if (raw.status < 200 || raw.status >= 300) {
           throw new Error(
-            `HTTP ${response.status} from ${endpoint}: ${errorBody.slice(0, 500) || '(empty body)'}`,
+            `HTTP ${raw.status} from ${endpoint}: ${raw.body.slice(0, 500) || '(empty body)'}`,
           )
         }
 
-        const data = await response.json() as {
+        const data = JSON.parse(raw.body) as {
           choices?: Array<{ message?: { content?: string | null } }>
           usage?: { prompt_tokens?: number; completion_tokens?: number }
         }
@@ -212,6 +203,75 @@ export class CustomProvider implements LLMProvider {
 
     const message = lastError instanceof Error ? `${lastError.message}` : String(lastError)
     throw new Error(`Custom provider request failed after ${candidateUrls.length} attempt(s): ${message}`)
+  }
+
+  private async postJson(
+    endpoint: string,
+    payload: unknown,
+    headers: Record<string, string>,
+    skipSsl: boolean,
+  ): Promise<{ status: number; body: string }> {
+    const url = new URL(endpoint)
+    const body = JSON.stringify(payload)
+    const requestHeaders = {
+      ...headers,
+      'Content-Length': Buffer.byteLength(body).toString(),
+    }
+    const timeoutMs = 30_000
+
+    return new Promise((resolve, reject) => {
+      const onResponse = (res: import('http').IncomingMessage) => {
+        let chunks = ''
+        res.setEncoding('utf8')
+        res.on('data', (chunk) => {
+          chunks += chunk
+        })
+        res.on('end', () => {
+          resolve({ status: res.statusCode ?? 0, body: chunks })
+        })
+      }
+
+      const onError = (err: Error) => reject(err)
+
+      if (url.protocol === 'https:') {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const https = require('https') as typeof import('https')
+        const req = https.request({
+          protocol: url.protocol,
+          hostname: url.hostname,
+          port: url.port ? Number(url.port) : 443,
+          method: 'POST',
+          path: `${url.pathname}${url.search}`,
+          headers: requestHeaders,
+          rejectUnauthorized: !skipSsl,
+        }, onResponse)
+        req.setTimeout(timeoutMs, () => req.destroy(new Error(`Request timeout after ${timeoutMs}ms`)))
+        req.on('error', onError)
+        req.write(body)
+        req.end()
+        return
+      }
+
+      if (url.protocol === 'http:') {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const http = require('http') as typeof import('http')
+        const req = http.request({
+          protocol: url.protocol,
+          hostname: url.hostname,
+          port: url.port ? Number(url.port) : 80,
+          method: 'POST',
+          path: `${url.pathname}${url.search}`,
+          headers: requestHeaders,
+        }, onResponse)
+        req.setTimeout(timeoutMs, () => req.destroy(new Error(`Request timeout after ${timeoutMs}ms`)))
+        req.on('error', onError)
+        req.write(body)
+        req.end()
+        return
+      }
+
+      reject(new Error(`Unsupported protocol: ${url.protocol}`))
+    })
   }
 
   private async withProxyEnv<T>(fn: () => Promise<T>, forceBypassProxy = false): Promise<T> {
