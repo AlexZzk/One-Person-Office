@@ -102,7 +102,7 @@ const filtered = computed(() => {
 })
 
 function goChat(id: string) {
-  router.push({ path: `/persons/${id}`, query: { tab: 'chat' } })
+  router.push({ path: '/chat', query: { personId: id } })
 }
 
 function onCreated(person: PersonDTO) {

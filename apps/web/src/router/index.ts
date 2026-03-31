@@ -18,6 +18,11 @@ const router = createRouter({
           component: () => import('@/views/DashboardView.vue'),
         },
         {
+          path: 'chat',
+          name: 'Conversations',
+          component: () => import('@/views/ConversationsView.vue'),
+        },
+        {
           path: 'persons',
           name: 'Persons',
           component: () => import('@/views/PersonsView.vue'),

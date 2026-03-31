@@ -67,14 +67,16 @@ export class FileStore extends IStore {
   }
 
   private load(): StoreData {
+    const defaults: StoreData = { persons: {}, cognitions: {}, skills: {}, todos: {}, conversations: {}, messages: {}, companies: {}, companyMembers: {} }
     if (existsSync(this.path)) {
       try {
-        return JSON.parse(readFileSync(this.path, 'utf8'), dateReviver) as StoreData
+        const parsed = JSON.parse(readFileSync(this.path, 'utf8'), dateReviver) as Partial<StoreData>
+        return { ...defaults, ...parsed }
       } catch {
         console.warn(`[FileStore] Failed to parse ${this.path}, starting fresh`)
       }
     }
-    return { persons: {}, cognitions: {}, skills: {}, todos: {}, conversations: {}, messages: {}, companies: {}, companyMembers: {} }
+    return defaults
   }
 
   private save() {
@@ -312,11 +314,19 @@ export class FileStore extends IStore {
     return msg
   }
 
-  async findMessages(conversationId: string, opts?: { roles?: string[]; limit?: number }): Promise<DbMessage[]> {
+  async findMessages(conversationId: string, opts?: { roles?: string[]; limit?: number; offset?: number }): Promise<DbMessage[]> {
     let msgs = this.getMessages(conversationId)
     if (opts?.roles) msgs = msgs.filter(m => opts.roles!.includes(m.role))
-    if (opts?.limit)  msgs = msgs.slice(-opts.limit)
-    return msgs
+    // offset counts from the end (skip N most-recent messages)
+    const offset = opts?.offset ?? 0
+    const end = msgs.length - offset
+    if (end <= 0) return []
+    const limit = opts?.limit ?? end
+    return msgs.slice(Math.max(0, end - limit), end)
+  }
+
+  async countMessages(conversationId: string): Promise<number> {
+    return Object.values(this.data.messages).filter((m: any) => m.conversationId === conversationId).length
   }
 
   // ── Company ────────────────────────────────────────────────────────────────

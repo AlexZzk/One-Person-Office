@@ -2,7 +2,7 @@ import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common'
 import { MessageService } from './message.service'
 import { SendMessageDto } from './dto/send-message.dto'
 
-@Controller('persons')
+@Controller()
 export class MessageController {
   constructor(private readonly messageService: MessageService) {}
 
@@ -10,23 +10,33 @@ export class MessageController {
    * 发送消息给 Person（统一入口）
    *
    * POST /persons/:id/messages
-   *
-   * 根据 intent 自动路由：
-   *   COMMAND / DELEGATION → 创建 TodoItem，返回 todoItemId
-   *   CHAT / OPINION_REQUEST → 调用 Cognition(LLM)，返回 reply
-   *   NOTIFY / FEEDBACK / ... → 存储，返回 delivered
    */
-  @Post(':id/messages')
+  @Post('persons/:id/messages')
   send(@Param('id') id: string, @Body() dto: SendMessageDto) {
     return this.messageService.send(id, dto)
   }
 
   /**
-   * 获取会话历史
+   * 分页获取会话消息
+   *
+   * GET /persons/:id/conversations/:sessionId/messages?offset=0&limit=50
+   */
+  @Get('persons/:id/conversations/:sessionId/messages')
+  getPagedMessages(
+    @Param('id') id: string,
+    @Param('sessionId') sessionId: string,
+    @Query('offset') offset = '0',
+    @Query('limit') limit = '50',
+  ) {
+    return this.messageService.getPagedMessages(id, sessionId, +offset, +limit)
+  }
+
+  /**
+   * 获取会话历史（全量，兼容旧接口）
    *
    * GET /persons/:id/conversations/:sessionId
    */
-  @Get(':id/conversations/:sessionId')
+  @Get('persons/:id/conversations/:sessionId')
   getHistory(
     @Param('id') id: string,
     @Param('sessionId') sessionId: string,
@@ -35,12 +45,22 @@ export class MessageController {
   }
 
   /**
-   * 列出 Person 的所有会话（含最新一条消息预览）
+   * 列出 Person 的所有会话
    *
    * GET /persons/:id/conversations
    */
-  @Get(':id/conversations')
+  @Get('persons/:id/conversations')
   listConversations(@Param('id') id: string) {
     return this.messageService.listConversations(id)
+  }
+
+  /**
+   * 列出全部 Person 的最近会话（ConversationsView 侧边栏用）
+   *
+   * GET /conversations
+   */
+  @Get('conversations')
+  listAllConversations() {
+    return this.messageService.listAllConversations()
   }
 }

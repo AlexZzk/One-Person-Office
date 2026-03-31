@@ -103,7 +103,8 @@ export interface LLMCognitionConfig {
   model: string             // 'claude-sonnet-4-6' | 'gpt-4o' 等
   modelAlias?: string       // custom provider 的展示别名
   hasCredential: boolean    // 是否已配置 token（前端只知道有没有，不返回原文）
-  hasCustomUrl?: boolean    // custom provider 是否已配置 Base URL
+  customBaseUrl?: string    // custom provider 的 API 地址（仅 provider=custom 时返回）
+  hasCustomUrl?: boolean    // custom provider 是否已配置 Base URL（兼容旧字段）
   skipSsl?: boolean         // 是否跳过 SSL 证书验证
   bypassProxy?: boolean     // 是否完全绕过系统代理
   noProxy?: string          // 不走代理的域名/IP 列表（逗号分隔），bypassProxy=false 时有效
@@ -116,6 +117,7 @@ export interface WatchLLMConfig {
   provider: string          // 继承主模型时此字段与主模型相同
   model: string
   hasCredential: boolean
+  customBaseUrl?: string    // custom provider 的 API 地址
   hasCustomUrl?: boolean
 }
 
