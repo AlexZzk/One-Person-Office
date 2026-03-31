@@ -85,7 +85,7 @@
 
         <el-form-item label="API 地址 (Base URL)">
           <el-input v-model="form.customBaseUrl" placeholder="http://localhost:11434/v1" />
-          <div class="field-hint">Ollama 默认端口 11434；vLLM / One-API 根据实际配置填写</div>
+          <div class="field-hint">Ollama 默认端口 11434；容器部署时可用 http://host.docker.internal:11434/v1</div>
         </el-form-item>
 
         <el-form-item label="API Key（如不需要认证可留空）">

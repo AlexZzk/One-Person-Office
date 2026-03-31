@@ -110,6 +110,12 @@ ASSET_SERVICE_URL=http://asset:8085
 WORKER_ENGINE_URL=http://worker-engine:8082
 ```
 
+### 4.1 自部署模型（OpenAI 兼容协议）地址填写建议
+
+- 直接部署（Node 本机运行）时，可填写 `http://localhost:11434/v1`（以 Ollama 为例）。
+- 容器化部署（person 服务运行在 Docker 内）时，`localhost` 指向容器自身；若模型运行在宿主机，请填写 `http://host.docker.internal:11434/v1`。
+- 若误填为完整接口路径（如 `/v1/chat/completions`），系统会自动归一化为 Base URL。
+
 ---
 
 ## 五、容器化部署

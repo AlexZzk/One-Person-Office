@@ -236,7 +236,12 @@ export class CustomProvider implements LLMProvider {
   private isLocalhostBaseUrl(baseUrl: string): boolean {
     try {
       const host = new URL(baseUrl).hostname.toLowerCase()
-      return host === 'localhost' || host === '127.0.0.1' || host === '::1'
+      return (
+        host === 'localhost' ||
+        host === '127.0.0.1' ||
+        host === '::1' ||
+        host === 'host.docker.internal'
+      )
     } catch {
       return false
     }
@@ -246,16 +251,33 @@ export class CustomProvider implements LLMProvider {
     try {
       const parsed = new URL(baseUrl)
       const path = parsed.pathname.replace(/\/+$/, '')
-      const endpointPath = path || '/v1'
-      const toUrl = (host: string) => `${parsed.protocol}//${host}${parsed.port ? `:${parsed.port}` : ''}${endpointPath}`
+      const endpointPath = this.normalizeBasePath(path)
+      const build = (host: string) => `${parsed.protocol}//${host}${parsed.port ? `:${parsed.port}` : ''}${endpointPath}`
+      const host = parsed.hostname.toLowerCase()
 
-      if (parsed.hostname === 'localhost') {
-        return [toUrl('localhost'), toUrl('127.0.0.1')]
+      if (host === 'localhost' || host === '127.0.0.1' || host === '::1') {
+        return this.uniq([
+          build('localhost'),
+          build('127.0.0.1'),
+          build('host.docker.internal'),
+        ])
       }
-      return [toUrl(parsed.hostname)]
+      return [build(parsed.hostname)]
     } catch {
       return [baseUrl]
     }
+  }
+
+  private normalizeBasePath(path: string): string {
+    if (!path) return '/v1'
+    if (path.endsWith('/chat/completions')) {
+      return path.slice(0, -'/chat/completions'.length) || '/v1'
+    }
+    return path
+  }
+
+  private uniq(values: string[]): string[] {
+    return Array.from(new Set(values))
   }
 }
 
