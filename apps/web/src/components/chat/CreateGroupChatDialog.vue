@@ -40,8 +40,9 @@
           <div v-else class="supervisor-warn">
             <el-icon><Warning /></el-icon>
             <span>
-              未检测到 HUMAN 类型主管账号，
-              <router-link to="/persons" @click="$emit('update:modelValue', false)">立即创建</router-link>
+              未设置当前身份，请先在
+              <router-link to="/settings" @click="$emit('update:modelValue', false)">设置 → 我的身份</router-link>
+              中选择主管账号
             </span>
           </div>
         </div>
@@ -67,6 +68,7 @@ import { ref, computed, reactive } from 'vue'
 import { Check, Warning } from '@element-plus/icons-vue'
 import { usePersonsStore } from '@/stores/persons'
 import { useChatsStore } from '@/stores/chats'
+import { useIdentityStore } from '@/stores/identity'
 import { ElMessage } from 'element-plus'
 
 defineProps<{ modelValue: boolean }>()
@@ -75,9 +77,10 @@ const emit = defineEmits<{
   created: [chatId: string]
 }>()
 
-const personsStore = usePersonsStore()
-const chatsStore   = useChatsStore()
-const creating     = ref(false)
+const personsStore  = usePersonsStore()
+const chatsStore    = useChatsStore()
+const identityStore = useIdentityStore()
+const creating      = ref(false)
 
 const form = reactive({
   name: '',
@@ -86,10 +89,12 @@ const form = reactive({
 
 // ── Computed ───────────────────────────────────────────────────────────────
 const supervisor = computed(() =>
-  personsStore.list.find(p => p.cognitiveType === 'HUMAN') ?? null
+  identityStore.personId
+    ? (personsStore.list.find(p => p.id === identityStore.personId) ?? null)
+    : null
 )
 const aiPersons = computed(() =>
-  personsStore.list.filter(p => p.cognitiveType !== 'HUMAN')
+  personsStore.list.filter(p => p.id !== identityStore.personId)
 )
 const canCreate = computed(() =>
   form.name.trim().length > 0 &&

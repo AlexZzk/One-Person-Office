@@ -81,17 +81,17 @@
           v-for="msg in messages"
           :key="msg.id"
           class="message-row"
-          :class="{ 'is-mine': msg.fromPersonId === supervisorPersonId }"
+          :class="{ 'is-mine': chat.type === 'group' && msg.fromPersonId === supervisorPersonId }"
         >
           <PersonAvatar
-            v-if="msg.fromPersonId !== supervisorPersonId"
+            v-if="!(chat.type === 'group' && msg.fromPersonId === supervisorPersonId)"
             :name="senderName(msg.fromPersonId)"
             :type="senderType(msg.fromPersonId)"
             size="sm"
             class="msg-avatar"
           />
           <div class="msg-body">
-            <div class="msg-sender-row" v-if="msg.fromPersonId !== supervisorPersonId">
+            <div class="msg-sender-row" v-if="!(chat.type === 'group' && msg.fromPersonId === supervisorPersonId)">
               <span class="msg-sender">{{ senderName(msg.fromPersonId) }}</span>
               <span v-if="msg.toPersonId" class="msg-direction">
                 → {{ senderName(msg.toPersonId) }}
@@ -100,7 +100,7 @@
                 @{{ parsedMentions(msg).map(id => senderName(id)).join(' @') }}
               </span>
             </div>
-            <div class="bubble" :class="{ mine: msg.fromPersonId === supervisorPersonId }">
+            <div class="bubble" :class="{ mine: chat.type === 'group' && msg.fromPersonId === supervisorPersonId }">
               {{ msg.content }}
             </div>
             <div class="msg-meta">
@@ -285,6 +285,7 @@ function senderType(id: string): string {
   return personMap.value.get(id)?.type ?? 'AI'
 }
 function parsedMentions(msg: ChatMessageDTO): string[] {
+  if (Array.isArray(msg.mentionedIds)) return msg.mentionedIds
   try { return JSON.parse(msg.mentionedIds as unknown as string) } catch { return [] }
 }
 
