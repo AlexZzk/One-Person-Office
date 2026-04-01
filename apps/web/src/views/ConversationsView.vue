@@ -239,29 +239,35 @@ async function openEntry(entry: ConversationSummary) {
 async function startChatWith(person: PersonDTO) {
   showPersonPicker.value = false
   pickerSearch.value = ''
-  const existingEntry = convsStore.sidebarEntries.find((e) => e.personId === person.id)
+  await openOrCreateConversationForPerson(person.id)
+}
+
+async function openOrCreateConversationForPerson(personId: string) {
+  const existingEntry = convsStore.sidebarEntries.find((e) => e.personId === personId)
   if (existingEntry) {
     await openEntry(existingEntry)
-  } else {
-    // New person, new session
-    const newSessionId = randomUUID()
-    convsStore.setActive(person.id, newSessionId)
-    chatStore.initSession(person.id, newSessionId)
-    // Add a placeholder to sidebar so it appears immediately
-    convsStore.addOrUpdateSummary({
-      conversationId: '',
-      sessionId: newSessionId,
-      personId: person.id,
-      personName: person.identity.name,
-      cognitiveType: person.cognitiveType,
-      updatedAt: new Date(),
-      createdAt: new Date(),
-      messageCount: 0,
-      lastMessage: null,
-    })
-    convsStore.personSessions[person.id] = []
-    router.replace({ query: { personId: person.id, sessionId: newSessionId } })
+    return
   }
+
+  const person = personsStore.list.find((p) => p.id === personId)
+  if (!person) return
+
+  const newSessionId = randomUUID()
+  convsStore.setActive(person.id, newSessionId)
+  chatStore.initSession(person.id, newSessionId)
+  convsStore.addOrUpdateSummary({
+    conversationId: '',
+    sessionId: newSessionId,
+    personId: person.id,
+    personName: person.identity.name,
+    cognitiveType: person.cognitiveType,
+    updatedAt: new Date(),
+    createdAt: new Date(),
+    messageCount: 0,
+    lastMessage: null,
+  })
+  convsStore.personSessions[person.id] = []
+  router.replace({ query: { personId: person.id, sessionId: newSessionId } })
 }
 
 async function handleNewSession() {
@@ -314,11 +320,35 @@ onMounted(async () => {
     } else {
       chatStore.initSession(qPersonId, qSessionId)
     }
+  } else if (qPersonId) {
+    await openOrCreateConversationForPerson(qPersonId)
   } else if (convsStore.sidebarEntries.length) {
     // Auto-open most recent
     await openEntry(convsStore.sidebarEntries[0])
   }
 })
+
+watch(
+  () => [route.query.personId, route.query.sessionId],
+  async ([qPersonId, qSessionId], [oldPersonId, oldSessionId]) => {
+    if (qPersonId === oldPersonId && qSessionId === oldSessionId) return
+    if (typeof qPersonId !== 'string') return
+
+    if (typeof qSessionId === 'string') {
+      convsStore.setActive(qPersonId, qSessionId)
+      await convsStore.fetchPersonSessions(qPersonId)
+      const existingEntry = convsStore.sidebarEntries.find((e) => e.personId === qPersonId)
+      if (existingEntry) {
+        await chatStore.loadLatest(qPersonId, qSessionId)
+      } else {
+        chatStore.initSession(qPersonId, qSessionId)
+      }
+      return
+    }
+
+    await openOrCreateConversationForPerson(qPersonId)
+  },
+)
 
 // ── Utils ─────────────────────────────────────────────────────────────────────
 function previewText(lastMsg: ConversationSummary['lastMessage']): string {
