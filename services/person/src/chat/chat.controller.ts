@@ -33,8 +33,8 @@ import {
   Query,
 } from '@nestjs/common'
 import { ChatService } from './chat.service'
-import type { CreateChatDto, CreateChatSessionDto } from './dto/create-chat.dto'
-import type { SendChatMessageDto } from './dto/send-chat-message.dto'
+import { CreateChatDto, CreateChatSessionDto } from './dto/create-chat.dto'
+import { SendChatMessageDto } from './dto/send-chat-message.dto'
 
 @Controller()
 export class ChatController {
