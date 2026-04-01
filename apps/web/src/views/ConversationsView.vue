@@ -230,12 +230,10 @@ function isActiveEntry(entry: ConversationSummary) {
 }
 
 async function openEntry(entry: ConversationSummary) {
-  if (convsStore.activePersonId !== entry.personId) {
-    convsStore.setActive(entry.personId, entry.sessionId)
-    await convsStore.fetchPersonSessions(entry.personId)
-    await chatStore.loadLatest(entry.personId, entry.sessionId)
-    router.replace({ query: { personId: entry.personId, sessionId: entry.sessionId } })
-  }
+  convsStore.setActive(entry.personId, entry.sessionId)
+  await convsStore.fetchPersonSessions(entry.personId)
+  await chatStore.loadLatest(entry.personId, entry.sessionId)
+  router.replace({ query: { personId: entry.personId, sessionId: entry.sessionId } })
 }
 
 async function startChatWith(person: PersonDTO) {

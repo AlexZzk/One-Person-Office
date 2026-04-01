@@ -11,12 +11,14 @@
  * CognitionService 负责其余所有细节
  */
 
-import { Inject, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common'
+import { Inject, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common'
 import { IStore } from '../storage/store.interface'
 import { createLLMProvider, LLMMessage } from './llm.provider'
 
 @Injectable()
 export class CognitionService {
+  private readonly logger = new Logger(CognitionService.name)
+
   constructor(@Inject(IStore) private readonly store: IStore) {}
   /**
    * 主入口：让 Person 对一条用户消息生成回复
@@ -74,6 +76,10 @@ export class CognitionService {
         : undefined
 
     const llmProvider = createLLMProvider(cog.llmProvider, customOptions)
+    this.logger.log(
+      `[LLM] calling provider=${cog.llmProvider} model=${cog.llmModel} person=${person.name} history=${history.length}`,
+    )
+    const startedAt = Date.now()
     const result = await llmProvider.call({
       model: cog.llmModel,
       apiKey: cog.llmToken ?? '',
@@ -81,6 +87,10 @@ export class CognitionService {
       messages: history,
       userMessage,
     })
+
+    this.logger.log(
+      `[LLM] provider returned in ${Date.now() - startedAt}ms inputTokens=${result.inputTokens ?? 'n/a'} outputTokens=${result.outputTokens ?? 'n/a'}`,
+    )
 
     return result.content
   }
