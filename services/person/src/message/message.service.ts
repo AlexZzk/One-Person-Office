@@ -253,16 +253,44 @@ export class MessageService {
       ?? persons.find((p) => p.name.includes(targetPersonName) || targetPersonName.includes(p.name))
     if (!target || target.id === fromPersonId) return
 
-    const relaySessionId = randomUUID()
-    const conv = await this.getOrCreateConversation(target.id, relaySessionId)
-    await this.store.createMessage({
-      conversationId: conv.id,
-      role: 'user',
+    // 使用新的 Chat 系统创建 Person-to-Person 对话（而不是旧的 Conversation 系统）
+    // 这样主管只能通过 GET /chats 查看 AI 间对话，不会污染人工会话列表
+    let chat = await this.store.findDirectChat(fromPersonId, target.id)
+    if (!chat) {
+      const created = await this.store.createChat({
+        type: 'direct',
+        participantIds: [fromPersonId, target.id],
+        initialSessionTopic: 'default',
+        createdByPersonId: fromPersonId,
+      })
+      chat = created
+    }
+
+    const sessions = await this.store.findChatSessions(chat.id)
+    let sessionId: string | null = null
+    if (sessions.length > 0) {
+      const active = sessions.find(s => s.status === 'active') ?? sessions[sessions.length - 1]
+      sessionId = active.id
+    } else {
+      const newSession = await this.store.createChatSession({
+        chatId: chat.id,
+        topic: 'default',
+        createdByPersonId: fromPersonId,
+      })
+      sessionId = newSession.id
+    }
+
+    await this.store.createChatMessage({
+      chatId: chat.id,
+      sessionId,
+      fromPersonId,
+      toPersonId: target.id,
       content,
       intent: 'NOTIFY',
-      senderPersonId: fromPersonId,
-      deliveryMode: 'sync',
+      relayDepth: 0,
     })
-    await this.store.touchConversation(conv.id)
+
+    await this.store.touchChat(chat.id)
+    this.logger.log(`[RELAY] P2P chat message created from=${fromPersonId} to=${target.id} chat=${chat.id}`)
   }
 }
