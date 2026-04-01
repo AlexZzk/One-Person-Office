@@ -21,6 +21,64 @@ export class CognitionService {
 
   constructor(@Inject(IStore) private readonly store: IStore) {}
   /**
+   * P2P / 群聊场景下的 think 方法
+   *
+   * 在标准 think 基础上，注入额外的 P2P 上下文指令（防止无限循环）
+   */
+  async thinkInChat(
+    personId: string,
+    conversationId: string,
+    userMessage: string,
+    chatCtx: {
+      isP2P: boolean       // 发送方也是 AI Person
+      senderName?: string
+      chatType: 'direct' | 'group'
+      relayDepth: number
+    },
+  ): Promise<string> {
+    const person = await this.store.findPerson(personId)
+    if (!person) throw new NotFoundException(`Person ${personId} not found`)
+
+    const cog = person.cognition
+    if (!cog) throw new UnprocessableEntityException(`Person "${person.name}" has no Cognition configured.`)
+    if (cog.mode !== 'LLM') throw new UnprocessableEntityException(`Person "${person.name}" uses RULE cognition mode`)
+    if (!cog.llmProvider || !cog.llmModel) throw new UnprocessableEntityException(`Person "${person.name}" Cognition missing provider/model`)
+    if (cog.llmProvider !== 'custom' && !cog.llmToken) throw new UnprocessableEntityException(`Person "${person.name}" has no LLM token configured.`)
+
+    const basePrompt = this.buildSystemPrompt(person)
+    const p2pSuffix = this.buildP2PInstruction(chatCtx)
+    const systemPrompt = basePrompt + p2pSuffix
+
+    const history = await this.loadHistory(conversationId)
+
+    const customOptions =
+      cog.llmProvider === 'custom' && cog.customBaseUrl
+        ? { baseUrl: cog.customBaseUrl, skipSsl: cog.customSkipSsl ?? false, bypassProxy: cog.customBypassProxy ?? false, noProxy: cog.customNoProxy || undefined }
+        : undefined
+
+    const llmProvider = createLLMProvider(cog.llmProvider, customOptions)
+    const result = await llmProvider.call({ model: cog.llmModel, apiKey: cog.llmToken ?? '', systemPrompt, messages: history, userMessage })
+    return result.content
+  }
+
+  private buildP2PInstruction(ctx: { isP2P: boolean; senderName?: string; chatType: 'direct' | 'group'; relayDepth: number }): string {
+    const lines: string[] = ['\n\n--- P2P Communication Guidelines ---']
+    if (ctx.isP2P) {
+      lines.push(`You are communicating with another AI colleague${ctx.senderName ? ` (${ctx.senderName})` : ''}.`)
+      lines.push('IMPORTANT: Avoid unnecessary confirmations like "Got it", "Understood", "Noted" as standalone replies.')
+      lines.push('Only reply if you have substantive information to add, a question to ask, or action to report.')
+      lines.push('If the message is a report or notification that requires no action from you, you may respond very briefly or skip responding.')
+    }
+    if (ctx.relayDepth >= 2) {
+      lines.push('WARNING: This conversation has multiple auto-replies already. Be concise and avoid triggering further back-and-forth.')
+    }
+    if (ctx.chatType === 'group') {
+      lines.push('You are in a group chat. Only respond to messages directed at you or where your expertise is clearly needed.')
+    }
+    return lines.join('\n')
+  }
+
+  /**
    * 主入口：让 Person 对一条用户消息生成回复
    *
    * @param personId       - 接收并思考的 Person

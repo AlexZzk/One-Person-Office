@@ -1,0 +1,58 @@
+import client from './client'
+import type {
+  ChatDTO,
+  ChatMessageDTO,
+  ChatMessageResult,
+  ChatSessionDTO,
+  CreateChatDTO,
+  CreateChatSessionDTO,
+  SendChatMessageDTO,
+} from '@claw/shared'
+
+// ── Chat CRUD ─────────────────────────────────────────────────────────────────
+
+export function createChat(dto: CreateChatDTO) {
+  return client.post<ChatDTO>('/chats', dto).then(r => r.data)
+}
+
+export function listChats(personId?: string) {
+  return client.get<ChatDTO[]>('/chats', { params: personId ? { personId } : undefined }).then(r => r.data)
+}
+
+export function getChat(id: string) {
+  return client.get<ChatDTO>(`/chats/${id}`).then(r => r.data)
+}
+
+export function updateChat(id: string, data: { name?: string }) {
+  return client.patch<ChatDTO>(`/chats/${id}`, data).then(r => r.data)
+}
+
+// ── Participants ───────────────────────────────────────────────────────────────
+
+export function addParticipant(chatId: string, personId: string) {
+  return client.post(`/chats/${chatId}/participants`, { personId }).then(r => r.data)
+}
+
+export function removeParticipant(chatId: string, personId: string) {
+  return client.delete(`/chats/${chatId}/participants/${personId}`).then(r => r.data)
+}
+
+// ── Sessions ──────────────────────────────────────────────────────────────────
+
+export function listSessions(chatId: string) {
+  return client.get<ChatSessionDTO[]>(`/chats/${chatId}/sessions`).then(r => r.data)
+}
+
+export function createSession(chatId: string, dto: CreateChatSessionDTO) {
+  return client.post<ChatSessionDTO>(`/chats/${chatId}/sessions`, dto).then(r => r.data)
+}
+
+// ── Messages ──────────────────────────────────────────────────────────────────
+
+export function sendChatMessage(chatId: string, dto: SendChatMessageDTO) {
+  return client.post<ChatMessageResult>(`/chats/${chatId}/messages`, dto).then(r => r.data)
+}
+
+export function getChatMessages(chatId: string, opts?: { sessionId?: string; limit?: number; offset?: number }) {
+  return client.get<ChatMessageDTO[]>(`/chats/${chatId}/messages`, { params: opts }).then(r => r.data)
+}

@@ -4,8 +4,15 @@ import type {
   AddMemberInput,
   CognitionCreateInput,
   CognitionUpdateInput,
+  CreateChatInput,
+  CreateChatMessageInput,
   CreateCompanyInput,
   CreatePersonInput,
+  DbChat,
+  DbChatMessage,
+  DbChatParticipant,
+  DbChatSession,
+  DbChatWithDetails,
   DbCognition,
   DbCompany,
   DbCompanyMember,
@@ -331,6 +338,144 @@ export class PrismaStore extends IStore {
 
   async findMemberById(id: string): Promise<DbCompanyMember | null> {
     return this.db.companyMember.findUnique({ where: { id } }) as unknown as DbCompanyMember | null
+  }
+
+  // ── Chat ───────────────────────────────────────────────────────────────────
+
+  private readonly CHAT_WITH_DETAILS = {
+    participants: { include: { person: true }, orderBy: { joinedAt: 'asc' } },
+    sessions: { orderBy: { createdAt: 'asc' } },
+    messages: { orderBy: { createdAt: 'desc' }, take: 1 },
+  } as const
+
+  async findDirectChat(personAId: string, personBId: string): Promise<DbChat | null> {
+    // Find a direct chat where both persons are participants
+    const chat = await this.db.chat.findFirst({
+      where: {
+        type: 'direct',
+        participants: {
+          every: { personId: { in: [personAId, personBId] } },
+        },
+        AND: [
+          { participants: { some: { personId: personAId } } },
+          { participants: { some: { personId: personBId } } },
+        ],
+      },
+    })
+    return chat as unknown as DbChat | null
+  }
+
+  async createChat(input: CreateChatInput): Promise<DbChatWithDetails> {
+    const chat = await this.db.chat.create({
+      data: {
+        type: input.type,
+        name: input.name ?? null,
+        participants: {
+          create: input.participantIds.map((pid, i) => ({
+            personId: pid,
+            role: i === 0 ? 'admin' : 'member',
+          })),
+        },
+        ...(input.type === 'direct' && input.initialSessionTopic ? {
+          sessions: {
+            create: [{
+              topic: input.initialSessionTopic,
+              status: 'active',
+              createdByPersonId: input.createdByPersonId,
+            }],
+          },
+        } : {}),
+      },
+      include: this.CHAT_WITH_DETAILS,
+    })
+    return chat as unknown as DbChatWithDetails
+  }
+
+  async findChat(id: string): Promise<DbChatWithDetails | null> {
+    const chat = await this.db.chat.findUnique({
+      where: { id },
+      include: this.CHAT_WITH_DETAILS,
+    })
+    return chat as unknown as DbChatWithDetails | null
+  }
+
+  async listChats(personId?: string): Promise<DbChatWithDetails[]> {
+    const chats = await this.db.chat.findMany({
+      where: personId ? { participants: { some: { personId } } } : undefined,
+      include: this.CHAT_WITH_DETAILS,
+      orderBy: { updatedAt: 'desc' },
+    })
+    return chats as unknown as DbChatWithDetails[]
+  }
+
+  async updateChat(id: string, data: { name?: string }): Promise<DbChat> {
+    return this.db.chat.update({ where: { id }, data: { ...(data.name !== undefined && { name: data.name }) } }) as unknown as DbChat
+  }
+
+  async addChatParticipant(chatId: string, personId: string, role = 'member'): Promise<DbChatParticipant> {
+    return this.db.chatParticipant.create({ data: { chatId, personId, role } }) as unknown as DbChatParticipant
+  }
+
+  async removeChatParticipant(chatId: string, personId: string): Promise<void> {
+    await this.db.chatParticipant.deleteMany({ where: { chatId, personId } })
+  }
+
+  async findChatParticipant(chatId: string, personId: string): Promise<DbChatParticipant | null> {
+    return this.db.chatParticipant.findUnique({
+      where: { chatId_personId: { chatId, personId } },
+    }) as unknown as DbChatParticipant | null
+  }
+
+  async createChatSession(data: { chatId: string; topic: string; createdByPersonId: string }): Promise<DbChatSession> {
+    return this.db.chatSession.create({ data: { ...data, status: 'active' } }) as unknown as DbChatSession
+  }
+
+  async findChatSessions(chatId: string): Promise<DbChatSession[]> {
+    return this.db.chatSession.findMany({ where: { chatId }, orderBy: { createdAt: 'asc' } }) as unknown as DbChatSession[]
+  }
+
+  async closeChatSession(sessionId: string): Promise<DbChatSession> {
+    return this.db.chatSession.update({ where: { id: sessionId }, data: { status: 'closed', closedAt: new Date() } }) as unknown as DbChatSession
+  }
+
+  async createChatMessage(input: CreateChatMessageInput): Promise<DbChatMessage> {
+    return this.db.chatMessage.create({
+      data: {
+        chatId: input.chatId,
+        sessionId: input.sessionId ?? null,
+        fromPersonId: input.fromPersonId,
+        toPersonId: input.toPersonId ?? null,
+        content: input.content,
+        intent: input.intent ?? null,
+        mentionedIds: JSON.stringify(input.mentionedIds ?? []),
+        relayDepth: input.relayDepth ?? 0,
+        metadata: input.metadata ?? null,
+      },
+    }) as unknown as DbChatMessage
+  }
+
+  async findChatMessages(chatId: string, opts?: { sessionId?: string; limit?: number; offset?: number }): Promise<DbChatMessage[]> {
+    let skip: number | undefined
+    if (opts?.offset) {
+      const total = await this.countChatMessages(chatId, opts.sessionId)
+      const end = total - opts.offset
+      skip = opts.limit ? Math.max(0, end - opts.limit) : 0
+    }
+    const msgs = await this.db.chatMessage.findMany({
+      where: { chatId, ...(opts?.sessionId !== undefined && { sessionId: opts.sessionId }) },
+      orderBy: { createdAt: 'asc' },
+      ...(opts?.limit && { take: opts.limit }),
+      ...(skip !== undefined && { skip }),
+    })
+    return msgs as unknown as DbChatMessage[]
+  }
+
+  async countChatMessages(chatId: string, sessionId?: string): Promise<number> {
+    return this.db.chatMessage.count({ where: { chatId, ...(sessionId !== undefined && { sessionId }) } })
+  }
+
+  async touchChat(id: string): Promise<void> {
+    await this.db.chat.update({ where: { id }, data: { updatedAt: new Date() } })
   }
 
   // ── Helpers ────────────────────────────────────────────────────────────────

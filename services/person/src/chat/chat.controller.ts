@@ -1,0 +1,109 @@
+/**
+ * ChatController — Chat REST API
+ *
+ * Direct Chat（两人）：
+ *   POST /chats                         → 创建（或查重复用）
+ *   GET  /chats                         → 列出全部（管理员视角，无需过滤）
+ *   GET  /chats?personId=xxx            → 列出某 Person 参与的 Chat
+ *   GET  /chats/:id                     → 获取 Chat 详情
+ *   PATCH /chats/:id                    → 更新（群聊改名）
+ *
+ * Participants（群聊成员管理）：
+ *   POST   /chats/:id/participants      → 加入成员
+ *   DELETE /chats/:id/participants/:personId → 移除成员
+ *
+ * Sessions（Direct Chat 话题隔离）：
+ *   GET  /chats/:id/sessions            → 列出会话
+ *   POST /chats/:id/sessions            → 新建会话
+ *
+ * Messages：
+ *   POST /chats/:id/messages            → 发送消息
+ *   GET  /chats/:id/messages            → 获取全部消息
+ *   GET  /chats/:id/messages?sessionId=xxx → 获取指定 session 消息
+ */
+
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common'
+import { ChatService } from './chat.service'
+import type { CreateChatDto, CreateChatSessionDto } from './dto/create-chat.dto'
+import type { SendChatMessageDto } from './dto/send-chat-message.dto'
+
+@Controller()
+export class ChatController {
+  constructor(private readonly chatService: ChatService) {}
+
+  // ── Chat CRUD ──────────────────────────────────────────────────────────────
+
+  @Post('chats')
+  createChat(@Body() dto: CreateChatDto) {
+    return this.chatService.createChat(dto)
+  }
+
+  @Get('chats')
+  listChats(@Query('personId') personId?: string) {
+    return this.chatService.listChats(personId)
+  }
+
+  @Get('chats/:id')
+  getChat(@Param('id') id: string) {
+    return this.chatService.getChat(id)
+  }
+
+  @Patch('chats/:id')
+  updateChat(@Param('id') id: string, @Body() body: { name?: string }) {
+    return this.chatService.updateChat(id, body)
+  }
+
+  // ── Participants ───────────────────────────────────────────────────────────
+
+  @Post('chats/:id/participants')
+  addParticipant(@Param('id') chatId: string, @Body() body: { personId: string }) {
+    return this.chatService.addParticipant(chatId, body.personId)
+  }
+
+  @Delete('chats/:id/participants/:personId')
+  removeParticipant(@Param('id') chatId: string, @Param('personId') personId: string) {
+    return this.chatService.removeParticipant(chatId, personId)
+  }
+
+  // ── Sessions (direct chat only) ────────────────────────────────────────────
+
+  @Get('chats/:id/sessions')
+  listSessions(@Param('id') chatId: string) {
+    return this.chatService.listSessions(chatId)
+  }
+
+  @Post('chats/:id/sessions')
+  createSession(@Param('id') chatId: string, @Body() dto: CreateChatSessionDto) {
+    return this.chatService.createSession(chatId, dto)
+  }
+
+  // ── Messages ───────────────────────────────────────────────────────────────
+
+  @Post('chats/:id/messages')
+  sendMessage(@Param('id') chatId: string, @Body() dto: SendChatMessageDto) {
+    return this.chatService.sendMessage(chatId, dto)
+  }
+
+  @Get('chats/:id/messages')
+  getMessages(
+    @Param('id') chatId: string,
+    @Query('sessionId') sessionId?: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
+    return this.chatService.getMessages(chatId, {
+      sessionId: sessionId ?? undefined,
+      limit: limit ? parseInt(limit, 10) : undefined,
+      offset: offset ? parseInt(offset, 10) : undefined,
+    })
+  }
+}
