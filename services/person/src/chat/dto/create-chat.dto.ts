@@ -1,33 +1,30 @@
+import { ArrayMinSize, IsArray, IsEnum, IsOptional, IsString } from 'class-validator'
+
 export class CreateChatDto {
-  /** "direct"（两人）| "group"（多人） */
+  @IsEnum(['direct', 'group'])
   type!: 'direct' | 'group'
 
-  /**
-   * group 聊天名称（= 项目名称）
-   * direct 聊天无需填写
-   */
+  @IsOptional()
+  @IsString()
   name?: string
 
-  /**
-   * 参与者 Person ID 列表
-   * direct: 必须恰好 2 个
-   * group:  至少 2 个
-   */
+  @IsArray()
+  @IsString({ each: true })
+  @ArrayMinSize(2)
   participantIds!: string[]
 
-  /**
-   * direct 聊天：初始 session 话题（不填则默认 "default"）
-   * group 聊天：忽略此字段
-   */
+  @IsOptional()
+  @IsString()
   initialSessionTopic?: string
 
-  /** 发起人 Person ID（用于记录 session.createdByPersonId） */
+  @IsString()
   createdByPersonId!: string
 }
 
 export class CreateChatSessionDto {
-  /** 话题/项目名称 */
+  @IsString()
   topic!: string
-  /** 发起人 Person ID */
+
+  @IsString()
   createdByPersonId!: string
 }

@@ -91,14 +91,14 @@
             class="msg-avatar"
           />
           <div class="msg-body">
+            <!-- sender row -->
             <div class="msg-sender-row" v-if="!(chat.type === 'group' && msg.fromPersonId === supervisorPersonId)">
               <span class="msg-sender">{{ senderName(msg.fromPersonId) }}</span>
-              <span v-if="msg.toPersonId" class="msg-direction">
-                → {{ senderName(msg.toPersonId) }}
-              </span>
-              <span v-if="parsedMentions(msg).length" class="msg-mentions">
-                @{{ parsedMentions(msg).map(id => senderName(id)).join(' @') }}
-              </span>
+              <!-- group: show @recipient or @所有人 -->
+              <template v-if="chat.type === 'group'">
+                <span v-if="msg.toPersonId" class="msg-at">@{{ senderName(msg.toPersonId) }}</span>
+                <span v-else class="msg-at-all">@所有人</span>
+              </template>
             </div>
             <div class="bubble" :class="{ mine: chat.type === 'group' && msg.fromPersonId === supervisorPersonId }">
               {{ msg.content }}
@@ -121,28 +121,13 @@
     <div v-if="canSend" class="input-area">
       <!-- @mention selector for group chats -->
       <div v-if="chat.type === 'group'" class="mention-row">
-        <span class="mention-label">发给：</span>
+        <span class="mention-label">@</span>
         <el-select
           v-model="targetPersonId"
-          placeholder="全体 (广播)"
+          placeholder="所有人"
           clearable
           size="small"
-          style="width: 160px"
-        >
-          <el-option
-            v-for="p in chat.participants.filter(p => p.personId !== supervisorPersonId)"
-            :key="p.personId"
-            :label="p.personName"
-            :value="p.personId"
-          />
-        </el-select>
-        <span class="mention-label" style="margin-left:8px">@提及：</span>
-        <el-select
-          v-model="mentionedIds"
-          multiple
-          placeholder="无"
-          size="small"
-          style="width: 200px"
+          style="width: 180px"
         >
           <el-option
             v-for="p in chat.participants.filter(p => p.personId !== supervisorPersonId)"
@@ -242,7 +227,6 @@ const loading         = ref(false)
 const sending         = ref(false)
 const inputText       = ref('')
 const targetPersonId  = ref<string | null>(null)
-const mentionedIds    = ref<string[]>([])
 
 const showNewSession   = ref(false)
 const newSessionTopic  = ref('')
@@ -352,7 +336,7 @@ async function handleSend() {
       content: text,
       intent: 'CHAT',
       toPersonId: targetPersonId.value ?? null,
-      mentionedIds: mentionedIds.value,
+      mentionedIds: [],
       sessionId: activeSession.value?.id ?? null,
     })
     await loadMessages()
@@ -462,8 +446,8 @@ watch(() => props.chat.id, async () => {
   padding: 0 var(--space-1);
 }
 .msg-sender { font-weight: 600; color: var(--color-text-secondary); }
-.msg-direction { color: var(--color-primary); }
-.msg-mentions { color: #7c3aed; }
+.msg-at { color: var(--color-primary); font-weight: 500; }
+.msg-at-all { color: var(--color-text-tertiary); }
 
 .bubble {
   padding: var(--space-3) var(--space-4);
