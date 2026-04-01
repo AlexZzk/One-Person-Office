@@ -1,32 +1,35 @@
-import type { MessageIntent } from '@claw/shared'
+import { IsArray, IsNumber, IsOptional, IsString } from 'class-validator'
 
 export class SendChatMessageDto {
-  /** 发送方 Person ID */
+  @IsString()
   fromPersonId!: string
 
-  /** 消息正文 */
+  @IsString()
   content!: string
 
   /** 消息意图（默认 CHAT） */
-  intent?: MessageIntent
+  @IsOptional()
+  @IsString()
+  intent?: string
 
-  /**
-   * 定向接收方 Person ID（group 聊天时有效）
-   * null / 不填 = 群发（group）或发给对方（direct）
-   */
+  /** 定向接收方（null = 广播） */
+  @IsOptional()
+  @IsString()
   toPersonId?: string | null
 
-  /**
-   * @mention 的 Person ID 列表（group 聊天中触发特定 Person 回复）
-   */
+  /** @mention 列表 */
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
   mentionedIds?: string[]
 
-  /**
-   * direct 聊天专属：关联的 ChatSession ID
-   * 不填则使用 chat 下最新 active session；若无 session 则创建默认 session
-   */
+  /** direct 聊天：关联的 Session ID */
+  @IsOptional()
+  @IsString()
   sessionId?: string | null
 
-  /** 内部传递用：relay 深度（防止无限循环），用户调用时无需填写 */
+  /** 内部 relay 深度，外部调用无需填写 */
+  @IsOptional()
+  @IsNumber()
   _relayDepth?: number
 }
