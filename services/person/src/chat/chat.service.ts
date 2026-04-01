@@ -30,6 +30,7 @@ import { IStore } from '../storage/store.interface'
 import { CognitionService } from '../cognition/cognition.service'
 import type { CreateChatDto, CreateChatSessionDto } from './dto/create-chat.dto'
 import type { SendChatMessageDto } from './dto/send-chat-message.dto'
+import { mapChat } from './chat.mapper'
 
 const MAX_RELAY_DEPTH = 3
 
@@ -67,17 +68,18 @@ export class ChatService {
       if (existing) {
         // 已存在则直接返回详情
         const chat = await this.store.findChat(existing.id)
-        return chat!
+        return mapChat(chat!)
       }
     }
 
-    return this.store.createChat({
+    const created = await this.store.createChat({
       type: dto.type,
       name: dto.name,
       participantIds: dto.participantIds,
       initialSessionTopic: dto.type === 'direct' ? (dto.initialSessionTopic ?? 'default') : undefined,
       createdByPersonId: dto.createdByPersonId,
     })
+    return mapChat(created)
   }
 
   /** 查找或创建两人之间的 Direct Chat，并确保存在指定 topic 的 Session */
@@ -91,11 +93,11 @@ export class ChatService {
         createdByPersonId,
       })
       this.logger.log(`[CHAT] created direct chat id=${created.id} A=${personAId} B=${personBId}`)
-      return created
+      return mapChat(created)
     }
     // Chat 已存在，确保 topic 对应的 Session 存在
     const fullChat = await this.store.findChat(chat.id)!
-    return fullChat!
+    return mapChat(fullChat!)
   }
 
   /** 获取或创建 Direct Chat 内某 topic 的 Session */
@@ -106,19 +108,22 @@ export class ChatService {
     return this.store.createChatSession({ chatId, topic, createdByPersonId })
   }
 
-  listChats(personId?: string) {
-    return this.store.listChats(personId)
+  async listChats(personId?: string) {
+    const chats = await this.store.listChats(personId)
+    return chats.map(mapChat)
   }
 
   async getChat(id: string) {
     const chat = await this.store.findChat(id)
     if (!chat) throw new NotFoundException(`Chat ${id} not found`)
-    return chat
+    return mapChat(chat)
   }
 
   async updateChat(id: string, data: { name?: string }) {
-    await this.getChat(id)
-    return this.store.updateChat(id, data)
+    const existing = await this.store.findChat(id)
+    if (!existing) throw new NotFoundException(`Chat ${id} not found`)
+    await this.store.updateChat(id, data)
+    return mapChat((await this.store.findChat(id))!)
   }
 
   async addParticipant(chatId: string, personId: string) {

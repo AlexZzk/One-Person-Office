@@ -181,6 +181,64 @@
           </div>
         </template>
 
+        <!-- ── 我的身份 ─────────────────────────────────────────── -->
+        <template v-if="activeSection === 'identity'">
+          <div class="panel-header">
+            <div class="panel-title">我的身份</div>
+          </div>
+
+          <div class="setting-group">
+            <div class="setting-item" style="align-items: flex-start; flex-direction: column; gap: var(--space-3)">
+              <div class="setting-info">
+                <div class="setting-name">当前主管账号</div>
+                <div class="setting-desc">
+                  选择代表"你"的 Person 身份。群聊发送消息、@提及等操作均以此身份进行。
+                  <br />后续账号体系上线后，此处将改为登录状态自动绑定。
+                </div>
+              </div>
+
+              <div v-if="personsStore.loading" class="identity-loading">加载中…</div>
+              <div v-else-if="!personsStore.list.length" class="identity-empty">
+                暂无 Person，请先
+                <router-link to="/persons">创建一个 Person</router-link>
+              </div>
+              <template v-else>
+                <div class="identity-list">
+                  <div
+                    v-for="p in personsStore.list"
+                    :key="p.id"
+                    class="identity-item"
+                    :class="{ selected: identityStore.personId === p.id }"
+                    @click="identityStore.setPersonId(p.id)"
+                  >
+                    <PersonAvatar :name="p.identity.name" :type="p.cognitiveType" size="sm" />
+                    <div class="identity-info">
+                      <div class="identity-name">{{ p.identity.name }}</div>
+                      <div class="identity-role">{{ p.identity.role }} · {{ p.cognitiveType }}</div>
+                    </div>
+                    <el-icon v-if="identityStore.personId === p.id" class="identity-check"><Check /></el-icon>
+                  </div>
+                </div>
+                <div v-if="identityStore.personId" class="identity-status">
+                  <span class="status-dot online" />
+                  已选择：<strong>{{ currentIdentityName }}</strong>
+                  <el-button link size="small" @click="identityStore.setPersonId(null)" style="margin-left: 8px">
+                    清除
+                  </el-button>
+                </div>
+                <div v-else class="identity-status warn">
+                  未设置身份，群聊功能将无法使用
+                </div>
+              </template>
+            </div>
+          </div>
+
+          <div class="info-banner">
+            <span>🔒</span>
+            <span>身份 ID 保存在浏览器 localStorage 中（key: <code>clawoffice.identity.personId</code>）。清除浏览器数据后需重新设置。</span>
+          </div>
+        </template>
+
         <!-- ── 路线图 ─────────────────────────────────────────────── -->
         <template v-if="activeSection === 'roadmap'">
           <div class="panel-header">
@@ -213,8 +271,15 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, computed, onMounted } from 'vue'
+import { Check } from '@element-plus/icons-vue'
 import client from '@/api/client'
+import PersonAvatar from '@/components/person/PersonAvatar.vue'
+import { usePersonsStore } from '@/stores/persons'
+import { useIdentityStore } from '@/stores/identity'
+
+const personsStore  = usePersonsStore()
+const identityStore = useIdentityStore()
 
 const activeSection   = ref('about')
 const checking        = ref(false)
@@ -223,12 +288,20 @@ const sidebarExpanded = ref(true)
 const selectedColor   = ref('#5E6AD2')
 const serviceHealth   = ref({ person: false })
 
+const currentIdentityName = computed(() => {
+  if (!identityStore.personId) return ''
+  return personsStore.list.find(p => p.id === identityStore.personId)?.identity.name ?? identityStore.personId
+})
+
 const sections = [
   { id: 'about',      label: '关于',   icon: 'ℹ️' },
+  { id: 'identity',   label: '我的身份', icon: '👤' },
   { id: 'api',        label: 'API',    icon: '🔌' },
   { id: 'appearance', label: '外观',   icon: '🎨' },
   { id: 'roadmap',    label: '路线图', icon: '🗺️' },
 ]
+
+onMounted(() => personsStore.fetchAll())
 
 const themeColors = [
   { label: 'Indigo（默认）', value: '#5E6AD2' },
@@ -573,6 +646,53 @@ function applyColor(color: string) {
 .chip.success { background: rgba(34,197,94,.1);  color: var(--color-success); }
 .chip.warning { background: rgba(245,158,11,.1); color: var(--color-warning); }
 .chip.danger  { background: rgba(239,68,68,.1);  color: var(--color-danger); }
+
+/* ── 身份选择 ─────────────────────────────────────────────────────── */
+.identity-loading, .identity-empty {
+  font-size: 13px;
+  color: var(--color-text-tertiary);
+  padding: var(--space-2) 0;
+}
+.identity-list {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.identity-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 10px var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  cursor: pointer;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+.identity-item:hover { background: var(--color-bg-hover); }
+.identity-item.selected {
+  background: var(--color-primary-bg);
+  border-color: var(--color-primary);
+}
+.identity-info { flex: 1; min-width: 0; }
+.identity-name { font-size: 13px; font-weight: 500; color: var(--color-text-primary); }
+.identity-role { font-size: 11px; color: var(--color-text-tertiary); margin-top: 1px; }
+.identity-check { color: var(--color-primary); font-size: 16px; flex-shrink: 0; }
+.identity-status {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+.identity-status.warn { color: var(--color-warning); }
+.status-dot {
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.status-dot.online { background: var(--color-success); }
 
 /* ── 路线图：时间轴 ───────────────────────────────────────────────── */
 .timeline {

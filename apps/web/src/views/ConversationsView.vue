@@ -230,6 +230,7 @@ import { useChatStore } from '@/stores/chat'
 import { useConversationsStore, type ConversationSummary } from '@/stores/conversations'
 import { usePersonsStore } from '@/stores/persons'
 import { useChatsStore } from '@/stores/chats'
+import { useIdentityStore } from '@/stores/identity'
 import type { PersonDTO, ChatDTO } from '@claw/shared'
 
 const route  = useRoute()
@@ -239,6 +240,7 @@ const chatStore     = useChatStore()
 const convsStore    = useConversationsStore()
 const personsStore  = usePersonsStore()
 const chatsStore    = useChatsStore()
+const identityStore = useIdentityStore()
 
 // ── UI state ──────────────────────────────────────────────────────────────
 const sidebarSearch    = ref('')
@@ -250,10 +252,8 @@ const showCreateGroup  = ref(false)
 const activeMode  = ref<'conv' | 'chat'>('conv')
 const activeChatId = ref<string | null>(null)
 
-// ── Supervisor ────────────────────────────────────────────────────────────
-const supervisorPersonId = computed<string | null>(() =>
-  personsStore.list.find(p => p.cognitiveType === 'HUMAN')?.id ?? null
-)
+// ── Supervisor (当前身份) ──────────────────────────────────────────────────
+const supervisorPersonId = computed<string | null>(() => identityStore.personId)
 
 // ── Sidebar filtering ─────────────────────────────────────────────────────
 const filteredConvEntries = computed(() => {
