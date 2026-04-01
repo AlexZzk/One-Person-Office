@@ -57,6 +57,9 @@
                 <span v-if="msg.status === 'sending'" class="typing-dots">
                   <span /><span /><span />
                 </span>
+                <template v-else-if="msg.role === 'assistant'">
+                  <div class="markdown-content" v-html="renderMarkdown(msg.content)" />
+                </template>
                 <template v-else>{{ msg.content }}</template>
               </div>
 
@@ -142,6 +145,39 @@ const scrollEl   = ref<HTMLElement>()
 const inputText    = ref('')
 const isFirstMessage = ref(false)
 const inputPlaceholder = computed(() => `和 ${props.personName} 聊天… (Enter 发送)`)
+
+function escapeHtml(input: string): string {
+  return input
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+function renderMarkdown(content: string): string {
+  const escaped = escapeHtml(content)
+
+  const fenced = escaped.replace(/```([\w-]+)?\n([\s\S]*?)```/g, (_, lang = '', code = '') => {
+    const language = lang ? ` class="language-${lang}"` : ''
+    return `<pre><code${language}>${code.trim()}</code></pre>`
+  })
+
+  const inline = fenced
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*([^*]+)\*/g, '<em>$1</em>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+
+  return inline
+    .split(/\n{2,}/)
+    .map((block) => {
+      const trimmed = block.trim()
+      if (trimmed.startsWith('<pre>')) return trimmed
+      return `<p>${trimmed.replace(/\n/g, '<br />')}</p>`
+    })
+    .join('')
+}
 
 async function handleSend() {
   const text = inputText.value.trim()
@@ -306,6 +342,23 @@ watch(
 }
 .bubble.error { border-color: var(--color-danger); opacity: 0.75; }
 .bubble.sending { opacity: 0.7; }
+
+:deep(.markdown-content > :first-child) { margin-top: 0; }
+:deep(.markdown-content > :last-child) { margin-bottom: 0; }
+:deep(.markdown-content p) { margin: 0 0 10px; }
+:deep(.markdown-content ul),
+:deep(.markdown-content ol) { margin: 0 0 10px 20px; padding: 0; }
+:deep(.markdown-content pre) {
+  margin: 10px 0;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(15, 23, 42, 0.08);
+  overflow-x: auto;
+}
+:deep(.markdown-content code) {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+  font-size: 12px;
+}
 
 .bubble-meta {
   display: flex;

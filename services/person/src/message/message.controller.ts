@@ -1,9 +1,11 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common'
+import { Body, Controller, Get, Logger, Param, Post, Query } from '@nestjs/common'
 import { MessageService } from './message.service'
 import { SendMessageDto } from './dto/send-message.dto'
 
 @Controller()
 export class MessageController {
+  private readonly logger = new Logger(MessageController.name)
+
   constructor(private readonly messageService: MessageService) {}
 
   /**
@@ -13,6 +15,9 @@ export class MessageController {
    */
   @Post('persons/:id/messages')
   send(@Param('id') id: string, @Body() dto: SendMessageDto) {
+    this.logger.log(
+      `[REQ] POST /persons/${id}/messages session=${dto.sessionId ?? 'new'} mode=${dto.deliveryMode ?? 'sync'} intent=${dto.intent ?? 'CHAT'}`,
+    )
     return this.messageService.send(id, dto)
   }
 

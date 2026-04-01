@@ -16,7 +16,7 @@
  *   async = 对 CHAT 类消息也立即返回（TODO Phase E2 Worker 队列接管）
  */
 
-import { Inject, Injectable, NotFoundException } from '@nestjs/common'
+import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common'
 import { randomUUID } from 'crypto'
 import { IStore } from '../storage/store.interface'
 import { CognitionService } from '../cognition/cognition.service'
@@ -34,12 +34,15 @@ export interface MessageResult {
 
 @Injectable()
 export class MessageService {
+  private readonly logger = new Logger(MessageService.name)
+
   constructor(
     @Inject(IStore) private readonly store: IStore,
     private readonly cognitionService: CognitionService,
   ) {}
 
   async send(personId: string, dto: SendMessageDto): Promise<MessageResult> {
+    const startAt = Date.now()
     // 1. 确认 Person 存在
     const person = await this.store.findPersonBasic(personId)
     if (!person) throw new NotFoundException(`Person ${personId} not found`)
@@ -49,6 +52,9 @@ export class MessageService {
     // 2. 查找或创建 Conversation
     const sessionId = dto.sessionId ?? randomUUID()
     const conversation = await this.getOrCreateConversation(personId, sessionId)
+    this.logger.log(
+      `[CHAT] person=${person.name}(${personId}) session=${sessionId} conversation=${conversation.id} intent=${intent}`,
+    )
 
     // 3. 写入用户消息
     const userMsg = await this.store.createMessage({
@@ -59,10 +65,21 @@ export class MessageService {
       senderPersonId: dto.senderPersonId ?? null,
       deliveryMode: dto.deliveryMode ?? 'sync',
     })
+    this.logger.log(
+      `[CHAT] user-message persisted id=${userMsg.id} len=${dto.content.length}`,
+    )
 
     // 4. 统一走 CHAT：由 Person 自主判断是回复 / 创建 Todo / 传话
+    this.logger.log(`[LLM] start person=${person.name} provider-driven reply generation`)
+    const llmStartAt = Date.now()
     const rawReply = await this.cognitionService.think(personId, conversation.id, dto.content)
+    this.logger.log(
+      `[LLM] completed in ${Date.now() - llmStartAt}ms preview="${this.preview(rawReply)}"`,
+    )
     const { reply, action } = this.extractAction(rawReply)
+    this.logger.log(
+      `[CHAT] parsed action=${action?.type ?? 'reply'} replyLen=${reply.length}`,
+    )
 
     const assistantMsg = await this.store.createMessage({
       conversationId: conversation.id,
@@ -86,13 +103,19 @@ export class MessageService {
         dueAt: null,
       })
       todoItemId = todoItem.id
+      this.logger.log(`[CHAT] todo created id=${todoItemId} title="${action.title}"`)
     }
 
     if (action?.type === 'relay' && action.targetPersonName && action.message) {
+      this.logger.log(`[CHAT] relay requested target="${action.targetPersonName}"`)
       await this.relayToPerson(personId, action.targetPersonName, action.message)
     }
 
     await this.store.touchConversation(conversation.id)
+
+    this.logger.log(
+      `[CHAT] done person=${person.name} session=${sessionId} total=${Date.now() - startAt}ms`,
+    )
 
     return {
       messageId: assistantMsg.id,
@@ -103,6 +126,11 @@ export class MessageService {
       ...(todoItemId && { todoItemId }),
       timestamp: assistantMsg.createdAt,
     }
+  }
+
+  private preview(text: string, length = 100): string {
+    const singleLine = text.replace(/\s+/g, ' ').trim()
+    return singleLine.length > length ? `${singleLine.slice(0, length)}...` : singleLine
   }
 
   /** 获取会话历史消息 */
