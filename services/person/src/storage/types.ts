@@ -146,6 +146,74 @@ export interface AddMemberInput {
   title?: string
 }
 
+// ─── Chat types ───────────────────────────────────────────────────────────────
+
+export type DbChat = {
+  id: string
+  type: string        // "direct" | "group"
+  name: string | null
+  createdAt: Date
+  updatedAt: Date
+}
+
+export type DbChatParticipant = {
+  id: string
+  chatId: string
+  personId: string
+  role: string        // "member" | "admin"
+  joinedAt: Date
+}
+
+export type DbChatSession = {
+  id: string
+  chatId: string
+  topic: string
+  status: string      // "active" | "closed"
+  createdByPersonId: string
+  createdAt: Date
+  closedAt: Date | null
+}
+
+export type DbChatMessage = {
+  id: string
+  chatId: string
+  sessionId: string | null
+  fromPersonId: string
+  toPersonId: string | null
+  content: string
+  intent: string | null
+  mentionedIds: string  // JSON string: string[]
+  relayDepth: number
+  metadata: string | null
+  createdAt: Date
+}
+
+export type DbChatWithDetails = DbChat & {
+  participants: Array<DbChatParticipant & { person: DbPerson }>
+  sessions: DbChatSession[]
+  messages: DbChatMessage[]
+}
+
+export interface CreateChatInput {
+  type: 'direct' | 'group'
+  name?: string
+  participantIds: string[]
+  initialSessionTopic?: string  // direct chat 的初始话题
+  createdByPersonId: string
+}
+
+export interface CreateChatMessageInput {
+  chatId: string
+  sessionId?: string | null
+  fromPersonId: string
+  toPersonId?: string | null
+  content: string
+  intent?: string | null
+  mentionedIds?: string[]
+  relayDepth?: number
+  metadata?: string | null
+}
+
 // ─── Composite types ──────────────────────────────────────────────────────────
 
 export type DbPersonWithRelations = DbPerson & {

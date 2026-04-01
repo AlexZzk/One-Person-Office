@@ -20,8 +20,15 @@ import type {
   AddMemberInput,
   CognitionCreateInput,
   CognitionUpdateInput,
+  CreateChatInput,
+  CreateChatMessageInput,
   CreateCompanyInput,
   CreatePersonInput,
+  DbChat,
+  DbChatMessage,
+  DbChatParticipant,
+  DbChatSession,
+  DbChatWithDetails,
   DbCognition,
   DbCompany,
   DbCompanyMember,
@@ -37,14 +44,18 @@ import type {
 } from './types'
 
 interface StoreData {
-  persons:        Record<string, any>
-  cognitions:     Record<string, any>  // keyed by personId
-  skills:         Record<string, any>  // keyed by skill.id
-  todos:          Record<string, any>  // keyed by todo.id
-  conversations:  Record<string, any>  // keyed by conversation.id
-  messages:       Record<string, any>  // keyed by message.id
-  companies:      Record<string, any>  // keyed by company.id
-  companyMembers: Record<string, any>  // keyed by member.id
+  persons:          Record<string, any>
+  cognitions:       Record<string, any>  // keyed by personId
+  skills:           Record<string, any>  // keyed by skill.id
+  todos:            Record<string, any>  // keyed by todo.id
+  conversations:    Record<string, any>  // keyed by conversation.id
+  messages:         Record<string, any>  // keyed by message.id
+  companies:        Record<string, any>  // keyed by company.id
+  companyMembers:   Record<string, any>  // keyed by member.id
+  chats:            Record<string, any>  // keyed by chat.id
+  chatParticipants: Record<string, any>  // keyed by participant.id
+  chatSessions:     Record<string, any>  // keyed by session.id
+  chatMessages:     Record<string, any>  // keyed by message.id
 }
 
 // Revive ISO date strings back to Date objects when parsing JSON
@@ -67,7 +78,7 @@ export class FileStore extends IStore {
   }
 
   private load(): StoreData {
-    const defaults: StoreData = { persons: {}, cognitions: {}, skills: {}, todos: {}, conversations: {}, messages: {}, companies: {}, companyMembers: {} }
+    const defaults: StoreData = { persons: {}, cognitions: {}, skills: {}, todos: {}, conversations: {}, messages: {}, companies: {}, companyMembers: {}, chats: {}, chatParticipants: {}, chatSessions: {}, chatMessages: {} }
     if (existsSync(this.path)) {
       try {
         const parsed = JSON.parse(readFileSync(this.path, 'utf8'), dateReviver) as Partial<StoreData>
@@ -405,6 +416,146 @@ export class FileStore extends IStore {
 
   async findMemberById(id: string): Promise<DbCompanyMember | null> {
     return this.data.companyMembers[id] ?? null
+  }
+
+  // ── Chat ───────────────────────────────────────────────────────────────────
+
+  async findDirectChat(personAId: string, personBId: string): Promise<DbChat | null> {
+    const chats = Object.values(this.data.chats).filter((c: any) => c.type === 'direct')
+    for (const chat of chats as any[]) {
+      const parts = Object.values(this.data.chatParticipants).filter((p: any) => p.chatId === chat.id)
+      const ids = parts.map((p: any) => p.personId)
+      if (ids.includes(personAId) && ids.includes(personBId) && ids.length === 2) return chat as DbChat
+    }
+    return null
+  }
+
+  async createChat(input: CreateChatInput): Promise<DbChatWithDetails> {
+    const now = this.now()
+    const chat = { id: this.id(), type: input.type, name: input.name ?? null, createdAt: now, updatedAt: now }
+    this.data.chats[chat.id] = chat
+
+    const participants = input.participantIds.map((pid, i) => {
+      const p = { id: this.id(), chatId: chat.id, personId: pid, role: i === 0 ? 'admin' : 'member', joinedAt: now }
+      this.data.chatParticipants[p.id] = p
+      return { ...p, person: this.data.persons[pid] }
+    })
+
+    let sessions: any[] = []
+    if (input.type === 'direct' && input.initialSessionTopic) {
+      const s = { id: this.id(), chatId: chat.id, topic: input.initialSessionTopic, status: 'active', createdByPersonId: input.createdByPersonId, createdAt: now, closedAt: null }
+      this.data.chatSessions[s.id] = s
+      sessions = [s]
+    }
+
+    this.save()
+    return { ...chat, participants, sessions, messages: [] }
+  }
+
+  async findChat(id: string): Promise<DbChatWithDetails | null> {
+    const chat = this.data.chats[id]
+    if (!chat) return null
+    return this.attachChatDetails(chat)
+  }
+
+  async listChats(personId?: string): Promise<DbChatWithDetails[]> {
+    let chats = Object.values(this.data.chats) as any[]
+    if (personId) {
+      const myIds = new Set(Object.values(this.data.chatParticipants).filter((p: any) => p.personId === personId).map((p: any) => p.chatId))
+      chats = chats.filter((c: any) => myIds.has(c.id))
+    }
+    return chats.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()).map(c => this.attachChatDetails(c))
+  }
+
+  async updateChat(id: string, data: { name?: string }): Promise<DbChat> {
+    const c = this.data.chats[id]
+    Object.assign(c, { ...(data.name !== undefined && { name: data.name }), updatedAt: this.now() })
+    this.save()
+    return c
+  }
+
+  async addChatParticipant(chatId: string, personId: string, role = 'member'): Promise<DbChatParticipant> {
+    const p = { id: this.id(), chatId, personId, role, joinedAt: this.now() }
+    this.data.chatParticipants[p.id] = p
+    this.save()
+    return p
+  }
+
+  async removeChatParticipant(chatId: string, personId: string): Promise<void> {
+    for (const [id, p] of Object.entries(this.data.chatParticipants) as any[]) {
+      if (p.chatId === chatId && p.personId === personId) { delete this.data.chatParticipants[id]; break }
+    }
+    this.save()
+  }
+
+  async findChatParticipant(chatId: string, personId: string): Promise<DbChatParticipant | null> {
+    return Object.values(this.data.chatParticipants).find((p: any) => p.chatId === chatId && p.personId === personId) as DbChatParticipant | null ?? null
+  }
+
+  async createChatSession(data: { chatId: string; topic: string; createdByPersonId: string }): Promise<DbChatSession> {
+    const s = { id: this.id(), ...data, status: 'active', createdAt: this.now(), closedAt: null }
+    this.data.chatSessions[s.id] = s
+    this.save()
+    return s
+  }
+
+  async findChatSessions(chatId: string): Promise<DbChatSession[]> {
+    return Object.values(this.data.chatSessions).filter((s: any) => s.chatId === chatId).sort((a: any, b: any) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) as DbChatSession[]
+  }
+
+  async closeChatSession(sessionId: string): Promise<DbChatSession> {
+    const s = this.data.chatSessions[sessionId]
+    Object.assign(s, { status: 'closed', closedAt: this.now() })
+    this.save()
+    return s
+  }
+
+  async createChatMessage(input: CreateChatMessageInput): Promise<DbChatMessage> {
+    const msg = {
+      id: this.id(), chatId: input.chatId, sessionId: input.sessionId ?? null,
+      fromPersonId: input.fromPersonId, toPersonId: input.toPersonId ?? null,
+      content: input.content, intent: input.intent ?? null,
+      mentionedIds: JSON.stringify(input.mentionedIds ?? []),
+      relayDepth: input.relayDepth ?? 0, metadata: input.metadata ?? null,
+      createdAt: this.now(),
+    }
+    this.data.chatMessages[msg.id] = msg
+    this.save()
+    return msg
+  }
+
+  async findChatMessages(chatId: string, opts?: { sessionId?: string; limit?: number; offset?: number }): Promise<DbChatMessage[]> {
+    let msgs = Object.values(this.data.chatMessages)
+      .filter((m: any) => m.chatId === chatId && (opts?.sessionId === undefined || m.sessionId === opts.sessionId))
+      .sort((a: any, b: any) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) as DbChatMessage[]
+    const offset = opts?.offset ?? 0
+    const end = msgs.length - offset
+    if (end <= 0) return []
+    const limit = opts?.limit ?? end
+    return msgs.slice(Math.max(0, end - limit), end)
+  }
+
+  async countChatMessages(chatId: string, sessionId?: string): Promise<number> {
+    return Object.values(this.data.chatMessages).filter((m: any) => m.chatId === chatId && (sessionId === undefined || m.sessionId === sessionId)).length
+  }
+
+  async touchChat(id: string): Promise<void> {
+    if (this.data.chats[id]) { this.data.chats[id].updatedAt = this.now(); this.save() }
+  }
+
+  private attachChatDetails(chat: any): DbChatWithDetails {
+    const participants = Object.values(this.data.chatParticipants)
+      .filter((p: any) => p.chatId === chat.id)
+      .sort((a: any, b: any) => new Date(a.joinedAt).getTime() - new Date(b.joinedAt).getTime())
+      .map((p: any) => ({ ...p, person: this.data.persons[p.personId] ?? null }))
+    const sessions = Object.values(this.data.chatSessions)
+      .filter((s: any) => s.chatId === chat.id)
+      .sort((a: any, b: any) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+    const messages = Object.values(this.data.chatMessages)
+      .filter((m: any) => m.chatId === chat.id)
+      .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .slice(0, 1)
+    return { ...chat, participants, sessions, messages } as DbChatWithDetails
   }
 
   // ── Private helpers ────────────────────────────────────────────────────────

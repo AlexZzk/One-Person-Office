@@ -72,15 +72,110 @@ model Person {
   semanticMemoryNs String?
 
   // 关联
-  skills        Skill[]
-  cognition     Cognition?           // 认知层，HUMAN 类型为 null
-  todoItems     TodoItem[]           // 行动层：待办列表
-  conversations Conversation[]
-  reflections   ReflectionRecord[]
-  behaviorLogs  BehaviorLog[]
-  companyMemberships CompanyMember[] // 公司成员关系
+  skills             Skill[]
+  cognition          Cognition?           // 认知层，HUMAN 类型为 null
+  todoItems          TodoItem[]           // 行动层：待办列表
+  conversations      Conversation[]
+  reflections        ReflectionRecord[]
+  behaviorLogs       BehaviorLog[]
+  companyMemberships CompanyMember[]      // 公司成员关系
+  chatParticipations ChatParticipant[]    // Chat 参与关系
 
   @@map("persons")
+}
+
+// =============================================================================
+// Chat 模块（Person-to-Person & 群聊）
+//
+// ChatType: "direct"（两人，含多个 Session 隔离不同话题）
+//           "group"（多人，无 Session，聊天即项目）
+//
+// 核心设计：
+//   - 两个 Person 之间只存在一个 Chat（通过 findDirectChat 保证唯一）
+//   - Direct Chat 内通过 ChatSession 隔离不同项目/话题
+//   - Group Chat 名称即项目名称，成员动态追加，无需新建群
+//   - 主管（HUMAN）自动加入所有群聊，Direct Chat 可通过管理 API 查阅
+//   - relayDepth >= 3 时不再触发 AI 自动回复（防止无限对话）
+// =============================================================================
+
+model Chat {
+  id        String   @id @default(cuid())
+  type      String   @default("direct")  // "direct" | "group"
+  name      String?                      // group 类型：项目名称
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  participants ChatParticipant[]
+  sessions     ChatSession[]     // 仅 direct 类型使用
+  messages     ChatMessage[]
+
+  @@map("chats")
+}
+
+model ChatParticipant {
+  id       String   @id @default(cuid())
+  chatId   String
+  personId String
+  role     String   @default("member")  // "member" | "admin"
+  joinedAt DateTime @default(now())
+
+  chat   Chat   @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@unique([chatId, personId])
+  @@index([chatId])
+  @@index([personId])
+  @@map("chat_participants")
+}
+
+// Direct Chat 内的话题/项目隔离单元
+// Group Chat 不使用 Session（每条消息直接挂在 Chat 下）
+model ChatSession {
+  id                String    @id @default(cuid())
+  chatId            String
+  topic             String                          // 话题/项目名称
+  status            String    @default("active")    // "active" | "closed"
+  createdByPersonId String
+  createdAt         DateTime  @default(now())
+  closedAt          DateTime?
+
+  chat     Chat          @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  messages ChatMessage[]
+
+  @@index([chatId])
+  @@map("chat_sessions")
+}
+
+// ChatMessage — 统一消息体（direct / group 共用）
+//
+// toPersonId:
+//   null  → group 群发，或 direct 默认对方
+//   有值  → 定向发送（group 内点名某人回复）
+//
+// mentionedIds:
+//   JSON 数组，group 聊天中 @某人，被 @ 的 AI Person 会触发回复
+//
+// relayDepth:
+//   AI Person 自动转发时递增，>= 3 则不再触发新一轮 AI 回复
+model ChatMessage {
+  id           String   @id @default(cuid())
+  chatId       String
+  sessionId    String?                    // direct 聊天关联 ChatSession；group 为 null
+  fromPersonId String
+  toPersonId   String?                    // null = 群发 / 默认对方；有值 = 定向
+  content      String
+  intent       String?                    // MessageIntent
+  mentionedIds String   @default("[]")   // JSON: 被 @ 的 personId 数组
+  relayDepth   Int      @default(0)
+  metadata     String?                   // JSON 扩展字段
+  createdAt    DateTime @default(now())
+
+  chat    Chat         @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  session ChatSession? @relation(fields: [sessionId], references: [id])
+
+  @@index([chatId])
+  @@index([sessionId])
+  @@map("chat_messages")
 }
 
 // =============================================================================

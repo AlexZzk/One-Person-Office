@@ -2,8 +2,15 @@ import type {
   AddMemberInput,
   CognitionCreateInput,
   CognitionUpdateInput,
+  CreateChatInput,
+  CreateChatMessageInput,
   CreateCompanyInput,
   CreatePersonInput,
+  DbChat,
+  DbChatMessage,
+  DbChatParticipant,
+  DbChatSession,
+  DbChatWithDetails,
   DbCognition,
   DbCompany,
   DbCompanyMember,
@@ -105,4 +112,21 @@ export abstract class IStore {
   abstract removeMember(id: string): Promise<void>
   abstract findMember(companyId: string, personId: string): Promise<DbCompanyMember | null>
   abstract findMemberById(id: string): Promise<DbCompanyMember | null>
+
+  // ── Chat ───────────────────────────────────────────────────────────────────
+  abstract findDirectChat(personAId: string, personBId: string): Promise<DbChat | null>
+  abstract createChat(input: CreateChatInput): Promise<DbChatWithDetails>
+  abstract findChat(id: string): Promise<DbChatWithDetails | null>
+  abstract listChats(personId?: string): Promise<DbChatWithDetails[]>
+  abstract updateChat(id: string, data: { name?: string }): Promise<DbChat>
+  abstract addChatParticipant(chatId: string, personId: string, role?: string): Promise<DbChatParticipant>
+  abstract removeChatParticipant(chatId: string, personId: string): Promise<void>
+  abstract findChatParticipant(chatId: string, personId: string): Promise<DbChatParticipant | null>
+  abstract createChatSession(data: { chatId: string; topic: string; createdByPersonId: string }): Promise<DbChatSession>
+  abstract findChatSessions(chatId: string): Promise<DbChatSession[]>
+  abstract closeChatSession(sessionId: string): Promise<DbChatSession>
+  abstract createChatMessage(input: CreateChatMessageInput): Promise<DbChatMessage>
+  abstract findChatMessages(chatId: string, opts?: { sessionId?: string; limit?: number; offset?: number }): Promise<DbChatMessage[]>
+  abstract countChatMessages(chatId: string, sessionId?: string): Promise<number>
+  abstract touchChat(id: string): Promise<void>
 }
