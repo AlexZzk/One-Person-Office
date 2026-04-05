@@ -158,4 +158,18 @@ export class PersonController {
   getTodos(@Param('id') id: string, @Query('status') status?: string) {
     return this.personService.getTodos(id, status)
   }
+
+  // ─── Reflections (Phase E3) ───────────────────────────────────────────────
+
+  /**
+   * 查询 Person 的反思记录列表（最新优先）
+   * GET /persons/:id/reflections?limit=20
+   */
+  @Get(':id/reflections')
+  getReflections(
+    @Param('id') id: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.personService.getReflections(id, limit ? parseInt(limit, 10) : 20)
+  }
 }

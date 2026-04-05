@@ -9,6 +9,7 @@ import type {
   CreateCompanyInput,
   CreateEpisodicMemoryInput,
   CreatePersonInput,
+  CreateReflectionRecordInput,
   DbChat,
   DbChatMessage,
   DbChatParticipant,
@@ -23,6 +24,7 @@ import type {
   DbEpisodicMemory,
   DbMessage,
   DbPersonWithRelations,
+  DbReflectionRecord,
   DbSkill,
   DbTodo,
   UpdateCompanyInput,
@@ -113,6 +115,7 @@ export class PrismaStore extends IStore {
         ...(data.values !== undefined && { values: data.values }),
         ...(data.communicationStyle !== undefined && { communicationStyle: data.communicationStyle }),
         ...(data.memoryEnabled !== undefined && { memoryEnabled: data.memoryEnabled }),
+        ...(data.reflectionEnabled !== undefined && { reflectionEnabled: data.reflectionEnabled }),
         ...(cognition && {
           cognition: {
             upsert: {
@@ -579,5 +582,32 @@ export class PrismaStore extends IStore {
       take: limit,
     })
     return records as unknown as DbEpisodicMemory[]
+  }
+
+  // ── Reflection (Phase E3) ──────────────────────────────────────────────────
+
+  async createReflectionRecord(input: CreateReflectionRecordInput): Promise<DbReflectionRecord> {
+    const record = await this.db.reflectionRecord.create({
+      data: {
+        personId:    input.personId,
+        sourceType:  input.sourceType,
+        sourceId:    input.sourceId,
+        chatId:      input.chatId ?? null,
+        summary:     input.summary,
+        insights:    JSON.stringify(input.insights),
+        skillDeltas: JSON.stringify(input.skillDeltas),
+        rawOutput:   input.rawOutput ?? null,
+      },
+    })
+    return record as unknown as DbReflectionRecord
+  }
+
+  async findReflectionRecords(personId: string, limit = 20): Promise<DbReflectionRecord[]> {
+    const records = await this.db.reflectionRecord.findMany({
+      where: { personId },
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+    })
+    return records as unknown as DbReflectionRecord[]
   }
 }

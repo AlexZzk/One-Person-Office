@@ -77,6 +77,7 @@ export function toPersonDto(person: DbPersonWithRelations): PersonDTO {
     status: person.status as PersonStatus,
     isTransferable: person.isTransferable,
     memoryEnabled: person.memoryEnabled ?? false,
+    reflectionEnabled: person.reflectionEnabled ?? false,
 
     identity: {
       name: person.name,

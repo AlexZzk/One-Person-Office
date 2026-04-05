@@ -144,10 +144,15 @@ export class UpdatePersonDto {
   @Type(() => UpdateCognitionDto)
   cognition?: UpdateCognitionDto
 
-  /** Phase E2: 是否启用跨会话情节记忆（需要 pgvector）*/
+  /** Phase E2: 是否启用跨会话情节记忆检索（需要 pgvector）*/
   @IsOptional()
   @IsBoolean()
   memoryEnabled?: boolean
+
+  /** Phase E3: 是否在 Session 关闭后自动进行反思（需要 LLM 配置）*/
+  @IsOptional()
+  @IsBoolean()
+  reflectionEnabled?: boolean
 }
 
 // ─── Skill 管理 DTO ───────────────────────────────────────────────────────────

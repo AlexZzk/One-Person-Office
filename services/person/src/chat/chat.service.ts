@@ -34,6 +34,7 @@ import { ConflictException, Inject, Injectable, Logger, NotFoundException } from
 import { IStore } from '../storage/store.interface'
 import { CognitionService } from '../cognition/cognition.service'
 import { MemoryService } from '../memory/memory.service'
+import { ReflectionService } from '../reflection/reflection.service'
 import type { CreateChatDto, CreateChatSessionDto } from './dto/create-chat.dto'
 import type { SendChatMessageDto } from './dto/send-chat-message.dto'
 import { mapChat } from './chat.mapper'
@@ -60,6 +61,7 @@ export class ChatService {
     @Inject(IStore) private readonly store: IStore,
     private readonly cognitionService: CognitionService,
     private readonly memoryService: MemoryService,
+    private readonly reflectionService: ReflectionService,
   ) {}
 
   // ── Chat 管理 ──────────────────────────────────────────────────────────────
@@ -176,18 +178,24 @@ export class ChatService {
     await this.store.closeChatSession(sessionId)
     this.logger.log(`[CHAT] session closed id=${sessionId} chat=${chatId}`)
 
-    // Trigger memory write for each AI participant with memoryEnabled
+    // 对每个 AI 参与者触发反思和/或记忆写入（异步，不阻塞响应）
     const participantIds = chat.participants.map(p => p.personId)
     for (const personId of participantIds) {
       const person = await this.store.findPerson(personId)
       if (!person) continue
       if (person.cognitiveType === 'HUMAN') continue
-      if (!person.memoryEnabled) continue
 
-      // Fire-and-forget: memory errors must not block the API response
-      this.memoryService.summarizeAndStore(personId, chatId, sessionId).catch(err => {
-        this.logger.warn(`[Memory] background summarize failed person=${personId}: ${err?.message}`)
-      })
+      if (person.reflectionEnabled) {
+        // E3：反思 → 技能成长 + insights 写入记忆（如 memoryEnabled）
+        this.reflectionService.reflect(personId, 'session', sessionId, chatId).catch(err => {
+          this.logger.warn(`[Reflection] background reflect failed person=${personId}: ${err?.message}`)
+        })
+      } else if (person.memoryEnabled) {
+        // E2 降级：无反思则直接写原始摘要（仅当 memoryEnabled）
+        this.memoryService.summarizeAndStore(personId, chatId, sessionId).catch(err => {
+          this.logger.warn(`[Memory] background summarize failed person=${personId}: ${err?.message}`)
+        })
+      }
     }
   }
 

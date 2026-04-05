@@ -23,7 +23,8 @@ export type DbPerson = {
   locationRoomId: string | null
   episodicMemoryNs: string | null
   semanticMemoryNs: string | null
-  memoryEnabled: boolean       // Phase E2: whether episodic memory is active
+  memoryEnabled: boolean        // Phase E2: 是否启用跨会话记忆检索
+  reflectionEnabled: boolean    // Phase E3: 是否在 Session 结束后自动反思
   createdAt: Date
   updatedAt: Date
 }
@@ -55,6 +56,41 @@ export type DbCognition = {
   embeddingBaseUrl: string | null
 
   personId: string
+}
+
+// Phase E3: Reflection
+// SkillDelta: 一次反思对某个技能的影响
+export type SkillDelta = {
+  skillId: string
+  skillName: string
+  oldProficiency: number
+  newProficiency: number
+  delta: number        // newProficiency - oldProficiency (可为 0)
+  reason: string       // LLM 给出的理由
+}
+
+export type DbReflectionRecord = {
+  id: string
+  personId: string
+  sourceType: string    // "session" | "todo"
+  sourceId: string      // ChatSession.id 或 TodoItem.id
+  chatId: string | null
+  summary: string       // 发生了什么
+  insights: string      // JSON: string[]
+  skillDeltas: string   // JSON: SkillDelta[]
+  rawOutput: string | null
+  createdAt: Date
+}
+
+export interface CreateReflectionRecordInput {
+  personId: string
+  sourceType: string
+  sourceId: string
+  chatId?: string | null
+  summary: string
+  insights: string[]
+  skillDeltas: SkillDelta[]
+  rawOutput?: string
 }
 
 // Phase E2: Episodic Memory
@@ -272,6 +308,7 @@ export interface UpdatePersonInput {
   values?: string
   communicationStyle?: string
   memoryEnabled?: boolean
+  reflectionEnabled?: boolean
 }
 
 export interface CognitionCreateInput {

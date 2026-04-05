@@ -7,6 +7,7 @@ import type {
   CreateCompanyInput,
   CreateEpisodicMemoryInput,
   CreatePersonInput,
+  CreateReflectionRecordInput,
   DbChat,
   DbChatMessage,
   DbChatParticipant,
@@ -21,6 +22,7 @@ import type {
   DbEpisodicMemory,
   DbMessage,
   DbPersonWithRelations,
+  DbReflectionRecord,
   DbSkill,
   DbTodo,
   UpdateCompanyInput,
@@ -157,4 +159,12 @@ export abstract class IStore {
 
   /** List recent episodic memories for a person (no vector search). */
   abstract findEpisodicMemories(personId: string, limit?: number): Promise<DbEpisodicMemory[]>
+
+  // ── Reflection (Phase E3) ──────────────────────────────────────────────────
+
+  /** Persist a reflection record (summary + insights + skill deltas). */
+  abstract createReflectionRecord(input: CreateReflectionRecordInput): Promise<DbReflectionRecord>
+
+  /** List reflection records for a person, newest first. */
+  abstract findReflectionRecords(personId: string, limit?: number): Promise<DbReflectionRecord[]>
 }

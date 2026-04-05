@@ -65,9 +65,12 @@ model Person {
   isTransferable Boolean @default(true)
 
   // Phase E2：记忆系统
-  memoryEnabled    Boolean @default(false)    // 是否启用跨会话记忆（默认关闭）
+  memoryEnabled    Boolean @default(false)    // 是否启用跨会话记忆检索（默认关闭）
   episodicMemoryNs String?                   // 记忆命名空间（将来用于多租户隔离）
   semanticMemoryNs String?
+
+  // Phase E3：反思系统
+  reflectionEnabled Boolean @default(false)  // 是否启用 Session 结束后的自动反思（默认关闭）
 
   // 关联
   skills             Skill[]
@@ -291,16 +294,21 @@ model EpisodicMemory {
 // =============================================================================
 
 model ReflectionRecord {
-  id                String   @id @default(cuid())
-  personId          String
-  sourceType        String   // "conversation" | "task"
-  sourceId          String
-  qualityScore      Float
-  whatWentWell      String?
-  improvements      String?
-  experienceSummary String
-  skillAdjustments  String   @default("[]")
-  createdAt         DateTime @default(now())
+  id         String   @id @default(cuid())
+  personId   String
+
+  // 来源追踪
+  sourceType String   // "session" | "todo"
+  sourceId   String   // ChatSession.id 或 TodoItem.id
+  chatId     String?  // 便于追溯原始对话
+
+  // 反思内容（由 LLM 生成，JSON 解析后存储）
+  summary     String   // 发生了什么（1-2句事实描述）
+  insights    String   @default("[]") // JSON: string[] — 提炼的经验与洞察（写入情节记忆）
+  skillDeltas String   @default("[]") // JSON: SkillDelta[] — 技能变化记录
+
+  rawOutput  String?  // LLM 原始 JSON 输出（调试用）
+  createdAt  DateTime @default(now())
 
   person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
 
