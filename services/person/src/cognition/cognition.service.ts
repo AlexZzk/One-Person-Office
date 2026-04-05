@@ -13,6 +13,7 @@
 import { Inject, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common'
 import { IStore } from '../storage/store.interface'
 import { createLLMProvider, LLMMessage } from './llm.provider'
+import { MemoryService } from '../memory/memory.service'
 
 export interface ChatContext {
   /** 发送方也是 AI Person（注入防循环指令） */
@@ -26,7 +27,10 @@ export interface ChatContext {
 export class CognitionService {
   private readonly logger = new Logger(CognitionService.name)
 
-  constructor(@Inject(IStore) private readonly store: IStore) {}
+  constructor(
+    @Inject(IStore) private readonly store: IStore,
+    private readonly memoryService: MemoryService,
+  ) {}
 
   /**
    * 核心入口：让 Person 对一条消息生成回复
@@ -79,7 +83,26 @@ export class CognitionService {
     // 3. 构建 system prompt
     const basePrompt = this.buildSystemPrompt(person)
     const p2pSuffix  = chatCtx ? this.buildP2PInstruction(chatCtx) : ''
-    const systemPrompt = basePrompt + p2pSuffix
+
+    // 3a. 注入情节记忆（仅当 memoryEnabled 且 pgvector 可用时）
+    let memorySuffix = ''
+    if (person.memoryEnabled) {
+      const relevantMemories = await this.memoryService.retrieveRelevant(
+        personId,
+        userMessage,
+        cog,
+      )
+      if (relevantMemories.length > 0) {
+        memorySuffix =
+          '\n\n--- Relevant Past Experiences ---\n' +
+          'The following are summaries of past conversations you remember. ' +
+          'Use them to provide context-aware responses, but do not explicitly mention "I remember" unless it feels natural.\n' +
+          relevantMemories.map((m, i) => `[Memory ${i + 1}]: ${m}`).join('\n')
+        this.logger.debug(`[LLM] injecting ${relevantMemories.length} memories for person=${personId}`)
+      }
+    }
+
+    const systemPrompt = basePrompt + memorySuffix + p2pSuffix
 
     // 4. 从 ChatMessage 加载历史（按时间升序，以 personId 区分 assistant/user）
     const history = await this.loadChatHistory(chatId, sessionId, personId)

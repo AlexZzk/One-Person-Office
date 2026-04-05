@@ -86,6 +86,11 @@ export class ChatController {
     return this.chatService.createSession(chatId, dto)
   }
 
+  @Post('chats/:id/sessions/:sessionId/close')
+  closeSession(@Param('id') chatId: string, @Param('sessionId') sessionId: string) {
+    return this.chatService.closeSession(chatId, sessionId)
+  }
+
   // ── Messages ───────────────────────────────────────────────────────────────
 
   @Post('chats/:id/messages')

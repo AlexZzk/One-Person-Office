@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import * as personsApi from '@/api/persons'
-import type { PersonDTO, CreatePersonDTO } from '@claw/shared'
+import type { PersonDTO, CreatePersonDTO, UpdatePersonDTO } from '@claw/shared'
 
 export const usePersonsStore = defineStore('persons', () => {
   const list = ref<PersonDTO[]>([])
@@ -37,7 +37,7 @@ export const usePersonsStore = defineStore('persons', () => {
     return person
   }
 
-  async function update(id: string, dto: Partial<CreatePersonDTO>) {
+  async function update(id: string, dto: UpdatePersonDTO) {
     const updated = await personsApi.updatePerson(id, dto)
     const idx = list.value.findIndex(p => p.id === id)
     if (idx !== -1) list.value[idx] = updated

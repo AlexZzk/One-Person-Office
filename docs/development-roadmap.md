@@ -69,17 +69,31 @@ GET  /persons/:personId          → 查看 Alice 的完整信息
 
 ### Phase E2：记忆系统
 
+**状态**：✅ 已完成（2026-04-05）
+
 **目标**：Person 能记住之前的对话，表现出"认识你"的感觉
 
-**开发内容**：
-- 启用 pgvector 扩展（需切换到 PostgreSQL）
-- 工作记忆（Redis，对话上下文窗口，TTL 与会话绑定）
-- 情节记忆（向量存储历史对话摘要，相似度检索后注入 Prompt）
-- 记忆写入：对话结束后自动总结并存入情节记忆
+**已实现内容**：
+- 数据库切换到 PostgreSQL + pgvector 扩展
+- `EpisodicMemory` 模型：存储 LLM 生成的会话摘要 + pgvector 向量
+- `EmbeddingService`：OpenAI 兼容协议（官方 API / Ollama / vLLM），多级配置优先级
+- `MemoryService`：`summarizeAndStore()`（关闭 Session 触发）+ `retrieveRelevant()`（对话前检索）
+- `Person.memoryEnabled` 开关：默认关闭，用户可单独为每个 Person 启用
+- Embedding 配置层级：`Person.Cognition` 个人配置 → 系统 `.env` 默认配置
+- Session 关闭 API：`POST /chats/:id/sessions/:sessionId/close`
+- 优雅降级：FileStore / 无 pgvector 时记忆功能静默跳过，不影响正常对话
+- 前端：Session 关闭按钮、Person 记忆开关、Cognition Embedding 配置界面
+
+**使用方式**：
+1. 启动 PostgreSQL + pgvector（docker compose up -d postgres）
+2. 在 `.env` 配置 `DATABASE_URL` + `EMBEDDING_*` 或在 Person 的大脑配置中设置个人 Embedding
+3. 在 Person 详情页启用「记忆系统」开关
+4. 与 Person 对话，关闭话题（Session）后触发记忆生成
+5. 下次对话时 Person 会自动检索相关历史经历
 
 **验收**：
 ```
-第一次：告诉 Alice 你喜欢喝咖啡
+第一次：告诉 Alice 你喜欢喝咖啡 → 关闭话题（触发记忆写入）
 新会话：问 Alice 你之前说过喜欢什么？
       → Alice 能回忆起"你提过喜欢咖啡"
 ```

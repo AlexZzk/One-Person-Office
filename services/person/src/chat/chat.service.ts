@@ -33,6 +33,7 @@
 import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common'
 import { IStore } from '../storage/store.interface'
 import { CognitionService } from '../cognition/cognition.service'
+import { MemoryService } from '../memory/memory.service'
 import type { CreateChatDto, CreateChatSessionDto } from './dto/create-chat.dto'
 import type { SendChatMessageDto } from './dto/send-chat-message.dto'
 import { mapChat } from './chat.mapper'
@@ -58,6 +59,7 @@ export class ChatService {
   constructor(
     @Inject(IStore) private readonly store: IStore,
     private readonly cognitionService: CognitionService,
+    private readonly memoryService: MemoryService,
   ) {}
 
   // ── Chat 管理 ──────────────────────────────────────────────────────────────
@@ -153,6 +155,40 @@ export class ChatService {
 
   listSessions(chatId: string) {
     return this.store.findChatSessions(chatId)
+  }
+
+  /**
+   * 关闭 Session（用户主动操作，标志项目完成）
+   *
+   * 关闭后触发情节记忆写入：
+   *   对 Chat 内所有 memoryEnabled=true 的 AI Person 生成并存储本次 Session 摘要
+   */
+  async closeSession(chatId: string, sessionId: string): Promise<void> {
+    const chat = await this.store.findChat(chatId)
+    if (!chat) throw new NotFoundException(`Chat ${chatId} not found`)
+
+    const sessions = await this.store.findChatSessions(chatId)
+    const session = sessions.find(s => s.id === sessionId)
+    if (!session) throw new NotFoundException(`Session ${sessionId} not found in chat ${chatId}`)
+    if (session.status === 'closed') return  // Already closed, idempotent
+
+    // Mark session as closed
+    await this.store.closeChatSession(sessionId)
+    this.logger.log(`[CHAT] session closed id=${sessionId} chat=${chatId}`)
+
+    // Trigger memory write for each AI participant with memoryEnabled
+    const participantIds = chat.participants.map(p => p.personId)
+    for (const personId of participantIds) {
+      const person = await this.store.findPerson(personId)
+      if (!person) continue
+      if (person.cognitiveType === 'HUMAN') continue
+      if (!person.memoryEnabled) continue
+
+      // Fire-and-forget: memory errors must not block the API response
+      this.memoryService.summarizeAndStore(personId, chatId, sessionId).catch(err => {
+        this.logger.warn(`[Memory] background summarize failed person=${personId}: ${err?.message}`)
+      })
+    }
   }
 
   // ── 消息发送 ───────────────────────────────────────────────────────────────

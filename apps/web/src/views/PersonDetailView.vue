@@ -96,6 +96,31 @@
             </div>
           </div>
 
+          <!-- Phase E2: Memory toggle -->
+          <div v-if="person.cognitiveType !== 'HUMAN'" class="info-block">
+            <div class="info-block-title flex-between">
+              记忆系统
+              <el-tag v-if="person.memoryEnabled" type="success" size="small">已启用</el-tag>
+              <el-tag v-else type="info" size="small">已禁用</el-tag>
+            </div>
+            <div class="info-item">
+              <div class="info-label">情节记忆</div>
+              <el-switch
+                :model-value="person.memoryEnabled"
+                @change="(v: boolean) => toggleMemory(v)"
+                :loading="togglingMemory"
+                active-text="开启"
+                inactive-text="关闭"
+              />
+            </div>
+            <div class="info-value" style="font-size: 12px; color: var(--color-text-tertiary); margin-top: 4px;">
+              开启后，关闭话题时自动生成记忆摘要，下次对话时自动检索相关经历。
+              <span v-if="!person.cognition?.embedding">
+                需要配置 Embedding���在「大脑配置」中）。
+              </span>
+            </div>
+          </div>
+
           <div class="info-block">
             <div class="info-block-title">状态</div>
             <div class="info-item">
@@ -184,6 +209,7 @@ const loading           = ref(false)
 const activeProfileTab  = ref('info')
 const showCognitionEdit = ref(false)
 const showAddSkill      = ref(false)
+const togglingMemory    = ref(false)
 
 const person = computed(() => store.current)
 
@@ -219,6 +245,16 @@ function startChat() {
 
 async function refreshPerson() {
   await store.fetchOne(route.params.id as string)
+}
+
+async function toggleMemory(enabled: boolean) {
+  if (!person.value) return
+  togglingMemory.value = true
+  try {
+    await store.update(person.value.id, { memoryEnabled: enabled })
+  } finally {
+    togglingMemory.value = false
+  }
 }
 
 async function handleDelete() {

@@ -57,6 +57,7 @@ export class PersonService {
         ...(dto.soul?.personality !== undefined && { personality: JSON.stringify(dto.soul.personality) }),
         ...(dto.soul?.values !== undefined && { values: JSON.stringify(dto.soul.values) }),
         ...(dto.soul?.communicationStyle !== undefined && { communicationStyle: dto.soul.communicationStyle }),
+        ...(dto.memoryEnabled !== undefined && { memoryEnabled: dto.memoryEnabled }),
       },
       dto.cognition
         ? {
@@ -105,6 +106,10 @@ export class PersonService {
         watchModel: dto.watchModel,
         watchToken: dto.watchToken,
         watchBaseUrl: dto.watchBaseUrl,
+        embeddingProvider: dto.embeddingProvider,
+        embeddingModel: dto.embeddingModel,
+        embeddingToken: dto.embeddingToken,
+        embeddingBaseUrl: dto.embeddingBaseUrl,
       },
       {
         mode: dto.mode,
@@ -122,6 +127,10 @@ export class PersonService {
         watchModel: dto.watchModel,
         watchToken: dto.watchToken,
         watchBaseUrl: dto.watchBaseUrl,
+        embeddingProvider: dto.embeddingProvider,
+        embeddingModel: dto.embeddingModel,
+        embeddingToken: dto.embeddingToken,
+        embeddingBaseUrl: dto.embeddingBaseUrl,
       },
     )
     return toCognitionDto(cognition)

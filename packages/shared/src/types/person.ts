@@ -126,12 +126,21 @@ export interface RuleCognitionConfig {
   description?: string
 }
 
+// Phase E2: 个人 Embedding 配置
+export interface EmbeddingConfig {
+  provider: string           // 'openai' | 'custom'
+  model: string              // e.g. 'text-embedding-3-small', 'nomic-embed-text'
+  hasCredential: boolean     // 是否已配置 API Key（前端只知道有没有）
+  baseUrl?: string           // custom embedding endpoint (Ollama 等)
+}
+
 export interface Cognition {
   mode: CognitionMode
   modelSource: ModelSource   // 'personal'（独立） | 'company'（公司统一，E2+）
   llm?: LLMCognitionConfig   // mode === 'LLM' 时存在
   watchLLM?: WatchLLMConfig  // 独立审视模型配置（未设置则继承主模型）
   rule?: RuleCognitionConfig // mode === 'RULE' 时存在（E4+）
+  embedding?: EmbeddingConfig // Phase E2: 个人 Embedding 配置（可选，覆盖系统默认）
 }
 
 // ─── 状态层（State） ──────────────────────────────────────────────────────────
@@ -157,6 +166,7 @@ export interface PersonDTO {
   cognitiveType: CognitiveType
   status: PersonStatus
   isTransferable: boolean
+  memoryEnabled: boolean     // Phase E2: 是否启用跨会话情节记忆
   identity: PersonIdentity   // 身份标识
   soul: PersonSOUL           // 灵魂性格
   skills: Skill[]            // 能力层
@@ -193,6 +203,12 @@ export interface CognitionInput {
 
   // RULE 模式（E4+）
   ruleEngine?: string
+
+  // Phase E2: 个人 Embedding 配置（可选，覆盖系统默认）
+  embeddingProvider?: string  // 'openai' | 'custom'
+  embeddingModel?: string     // e.g. 'text-embedding-3-small'
+  embeddingToken?: string     // Embedding API Key（留空则保持不变）
+  embeddingBaseUrl?: string   // 自定义 endpoint（Ollama 等）
 }
 
 export interface CreatePersonDTO {
@@ -208,6 +224,7 @@ export interface UpdatePersonDTO {
   soul?: Partial<PersonSOUL>
   skills?: Array<Omit<Skill, 'id' | 'acquiredAt' | 'updatedAt'>>
   cognition?: CognitionInput
+  memoryEnabled?: boolean    // Phase E2: 启用/禁用情节记忆
 }
 
 // ─── 通信 DTO ─────────────────────────────────────────────────────────────────

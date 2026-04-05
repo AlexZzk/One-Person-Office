@@ -139,6 +139,19 @@ export const useChatsStore = defineStore('chats', () => {
     return session
   }
 
+  async function closeSession(chatId: string, sessionId: string) {
+    await chatsApi.closeSession(chatId, sessionId)
+    // Update local state: mark session as closed
+    if (activeChat.value?.id === chatId) {
+      activeChat.value = {
+        ...activeChat.value,
+        sessions: activeChat.value.sessions.map(s =>
+          s.id === sessionId ? { ...s, status: 'closed', closedAt: new Date() } : s,
+        ),
+      }
+    }
+  }
+
   // ── Messages ───────────────────────────────────────────────────────────────
 
   async function sendMessage(dto: SendChatMessageDTO): Promise<ChatMessageResult | undefined> {
@@ -193,7 +206,7 @@ export const useChatsStore = defineStore('chats', () => {
     openChat, loadMessages, switchSession,
     createChat, renameGroupChat,
     addParticipant, removeParticipant,
-    createSession,
+    createSession, closeSession,
     sendMessage,
   }
 })

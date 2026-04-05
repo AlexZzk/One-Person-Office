@@ -183,6 +183,66 @@
           </template>
         </div>
       </div>
+
+      <!-- ④ Embedding 配置（Phase E2 记忆功能） -->
+      <div class="watch-section" style="margin-top: var(--space-4)">
+        <button class="watch-toggle" type="button" @click="embeddingExpanded = !embeddingExpanded">
+          <el-icon class="toggle-arrow" :class="{ rotated: embeddingExpanded }"><ArrowRight /></el-icon>
+          <span>Embedding 配置（记忆功能）</span>
+          <el-tag v-if="hasEmbeddingConfig" size="small" type="success" style="margin-left: 8px">已配置</el-tag>
+          <el-tag v-else size="small" type="info" style="margin-left: 8px">使用系统默认</el-tag>
+        </button>
+
+        <div v-if="embeddingExpanded" class="watch-body">
+          <div class="watch-desc">
+            <p>
+              Embedding 用于将对话摘要转化为向量，实现<strong>跨会话情节记忆</strong>。
+              配置后，关闭话题时系统会自动生成记忆并在下次对话中检索相关经历。
+            </p>
+            <p>
+              未配置时使用系统默认（.env 中的 EMBEDDING_* 设置）。
+              个人配置优先级高于系统默认。
+            </p>
+          </div>
+
+          <el-form-item label="Embedding 提供商">
+            <div class="provider-tabs">
+              <button
+                v-for="p in embeddingProviders"
+                :key="p.value"
+                class="provider-tab"
+                :class="{ active: form.embeddingProvider === p.value }"
+                @click="form.embeddingProvider = p.value"
+                type="button"
+              >
+                <span class="provider-icon">{{ p.icon }}</span>
+                {{ p.label }}
+              </button>
+            </div>
+          </el-form-item>
+
+          <el-form-item label="Embedding 模型">
+            <el-input
+              v-model="form.embeddingModel"
+              :placeholder="form.embeddingProvider === 'openai' ? 'text-embedding-3-small' : 'nomic-embed-text'"
+            />
+          </el-form-item>
+
+          <el-form-item label="API Key">
+            <el-input
+              v-model="form.embeddingToken"
+              type="password"
+              show-password
+              :placeholder="hasExistingEmbeddingToken ? '••••••••••••（已保存，修改请重新输入）' : 'API Key'"
+            />
+          </el-form-item>
+
+          <el-form-item v-if="form.embeddingProvider === 'custom'" label="API 地址 (Base URL)">
+            <el-input v-model="form.embeddingBaseUrl" placeholder="http://localhost:11434/v1" />
+            <div class="field-hint">Ollama 示例：http://localhost:11434/v1</div>
+          </el-form-item>
+        </div>
+      </div>
     </el-form>
 
     <template #footer>
@@ -216,20 +276,28 @@ const visible = computed({
   set: (v) => emit('update:modelValue', v),
 })
 
-const saving        = ref(false)
-const removing      = ref(false)
-const watchExpanded = ref(false)
-const watchMode     = ref<'inherit' | 'custom'>('inherit')
+const saving            = ref(false)
+const removing          = ref(false)
+const watchExpanded     = ref(false)
+const watchMode         = ref<'inherit' | 'custom'>('inherit')
+const embeddingExpanded = ref(false)
 
-const hasCognition        = computed(() => !!props.person.cognition)
-const hasExistingToken    = computed(() => props.person.cognition?.llm?.hasCredential === true)
-const hasExistingWatchToken = computed(() => props.person.cognition?.watchLLM?.hasCredential === true)
-const hasWatchConfig      = computed(() => !!props.person.cognition?.watchLLM)
+const hasCognition            = computed(() => !!props.person.cognition)
+const hasExistingToken        = computed(() => props.person.cognition?.llm?.hasCredential === true)
+const hasExistingWatchToken   = computed(() => props.person.cognition?.watchLLM?.hasCredential === true)
+const hasExistingEmbeddingToken = computed(() => props.person.cognition?.embedding?.hasCredential === true)
+const hasWatchConfig          = computed(() => !!props.person.cognition?.watchLLM)
+const hasEmbeddingConfig      = computed(() => !!props.person.cognition?.embedding)
 
 const providers = [
   { value: 'anthropic', label: 'Claude',   icon: '🔮' },
   { value: 'openai',    label: 'OpenAI',   icon: '⚡' },
   { value: 'custom',    label: '自定义',   icon: '🔧' },
+]
+
+const embeddingProviders = [
+  { value: 'openai',  label: 'OpenAI',   icon: '⚡' },
+  { value: 'custom',  label: '自定义',   icon: '🔧' },
 ]
 
 const form = ref({
@@ -246,6 +314,11 @@ const form = ref({
   watchModel: '',
   watchToken: '',
   watchBaseUrl: '',
+  // Phase E2: Embedding
+  embeddingProvider: 'openai',
+  embeddingModel: '',
+  embeddingToken: '',
+  embeddingBaseUrl: '',
 })
 
 const standardModelPlaceholder = computed(() =>
@@ -278,6 +351,7 @@ function loadCurrent() {
       customBaseUrl: '', customModelAlias: '',
       customSkipSsl: false, customBypassProxy: false, customNoProxy: '',
       watchProvider: 'anthropic', watchModel: '', watchToken: '', watchBaseUrl: '',
+      embeddingProvider: 'openai', embeddingModel: '', embeddingToken: '', embeddingBaseUrl: '',
     }
   }
 
@@ -290,6 +364,14 @@ function loadCurrent() {
     form.value.watchBaseUrl  = cog.watchLLM.customBaseUrl || ''
   } else {
     watchMode.value = 'inherit'
+  }
+
+  if (cog?.embedding) {
+    embeddingExpanded.value       = true
+    form.value.embeddingProvider  = cog.embedding.provider || 'openai'
+    form.value.embeddingModel     = cog.embedding.model || ''
+    form.value.embeddingToken     = ''
+    form.value.embeddingBaseUrl   = cog.embedding.baseUrl || ''
   }
 }
 
@@ -326,6 +408,16 @@ async function handleSave() {
       payload.watchProvider = ''
       payload.watchModel    = ''
       payload.watchBaseUrl  = ''
+    }
+
+    // Phase E2: Embedding 配置
+    if (form.value.embeddingModel) {
+      payload.embeddingProvider = form.value.embeddingProvider
+      payload.embeddingModel    = form.value.embeddingModel
+      if (form.value.embeddingToken) payload.embeddingToken = form.value.embeddingToken
+      if (form.value.embeddingProvider === 'custom') {
+        payload.embeddingBaseUrl = form.value.embeddingBaseUrl
+      }
     }
 
     await personsApi.setCognition(props.person.id, payload)

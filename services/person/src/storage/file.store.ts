@@ -23,6 +23,7 @@ import type {
   CreateChatInput,
   CreateChatMessageInput,
   CreateCompanyInput,
+  CreateEpisodicMemoryInput,
   CreatePersonInput,
   DbChat,
   DbChatMessage,
@@ -35,6 +36,7 @@ import type {
   DbCompanyWithMembers,
   DbConversation,
   DbConversationWithMessages,
+  DbEpisodicMemory,
   DbMessage,
   DbPersonWithRelations,
   DbSkill,
@@ -44,18 +46,19 @@ import type {
 } from './types'
 
 interface StoreData {
-  persons:          Record<string, any>
-  cognitions:       Record<string, any>  // keyed by personId
-  skills:           Record<string, any>  // keyed by skill.id
-  todos:            Record<string, any>  // keyed by todo.id
-  conversations:    Record<string, any>  // keyed by conversation.id
-  messages:         Record<string, any>  // keyed by message.id
-  companies:        Record<string, any>  // keyed by company.id
-  companyMembers:   Record<string, any>  // keyed by member.id
-  chats:            Record<string, any>  // keyed by chat.id
-  chatParticipants: Record<string, any>  // keyed by participant.id
-  chatSessions:     Record<string, any>  // keyed by session.id
-  chatMessages:     Record<string, any>  // keyed by message.id
+  persons:           Record<string, any>
+  cognitions:        Record<string, any>  // keyed by personId
+  skills:            Record<string, any>  // keyed by skill.id
+  todos:             Record<string, any>  // keyed by todo.id
+  conversations:     Record<string, any>  // keyed by conversation.id
+  messages:          Record<string, any>  // keyed by message.id
+  companies:         Record<string, any>  // keyed by company.id
+  companyMembers:    Record<string, any>  // keyed by member.id
+  chats:             Record<string, any>  // keyed by chat.id
+  chatParticipants:  Record<string, any>  // keyed by participant.id
+  chatSessions:      Record<string, any>  // keyed by session.id
+  chatMessages:      Record<string, any>  // keyed by message.id
+  episodicMemories:  Record<string, any>  // keyed by memory.id (Phase E2, no vector)
 }
 
 // Revive ISO date strings back to Date objects when parsing JSON
@@ -78,7 +81,7 @@ export class FileStore extends IStore {
   }
 
   private load(): StoreData {
-    const defaults: StoreData = { persons: {}, cognitions: {}, skills: {}, todos: {}, conversations: {}, messages: {}, companies: {}, companyMembers: {}, chats: {}, chatParticipants: {}, chatSessions: {}, chatMessages: {} }
+    const defaults: StoreData = { persons: {}, cognitions: {}, skills: {}, todos: {}, conversations: {}, messages: {}, companies: {}, companyMembers: {}, chats: {}, chatParticipants: {}, chatSessions: {}, chatMessages: {}, episodicMemories: {} }
     if (existsSync(this.path)) {
       try {
         const parsed = JSON.parse(readFileSync(this.path, 'utf8'), dateReviver) as Partial<StoreData>
@@ -111,7 +114,9 @@ export class FileStore extends IStore {
       communicationStyle: input.communicationStyle ?? null, activityStatus: 'idle',
       currentActivity: null, isOnline: false, lastSeenAt: null,
       locationX: null, locationY: null, locationRoomId: null,
-      episodicMemoryNs: null, semanticMemoryNs: null, createdAt: now, updatedAt: now,
+      episodicMemoryNs: null, semanticMemoryNs: null,
+      memoryEnabled: false,
+      createdAt: now, updatedAt: now,
     }
     this.data.persons[id] = person
 
@@ -158,6 +163,8 @@ export class FileStore extends IStore {
     cognition?: { create: CognitionCreateInput; update: CognitionUpdateInput },
   ): Promise<DbPersonWithRelations> {
     const p = this.data.persons[id]
+    // Ensure memoryEnabled defaults to false if not already set (backward compat)
+    if (p.memoryEnabled === undefined) p.memoryEnabled = false
     Object.assign(p, { ...data, updatedAt: this.now() })
 
     if (cognition) {
@@ -586,6 +593,11 @@ export class FileStore extends IStore {
       watchProvider: src.watchProvider ?? null, watchModel: src.watchModel ?? null,
       watchToken: src.watchToken ?? null, watchBaseUrl: src.watchBaseUrl ?? null,
       ruleConfig: src.ruleConfig ?? null,
+      // Phase E2: Embedding config
+      embeddingProvider: src.embeddingProvider ?? null,
+      embeddingModel: src.embeddingModel ?? null,
+      embeddingToken: src.embeddingToken ?? null,
+      embeddingBaseUrl: src.embeddingBaseUrl ?? null,
     }
   }
 
@@ -595,10 +607,53 @@ export class FileStore extends IStore {
       'mode', 'modelSource', 'llmProvider', 'llmModel', 'llmToken', 'ruleConfig',
       'customBaseUrl', 'customModelAlias', 'customSkipSsl', 'customBypassProxy', 'customNoProxy',
       'watchProvider', 'watchModel', 'watchToken', 'watchBaseUrl',
+      // Phase E2
+      'embeddingProvider', 'embeddingModel', 'embeddingToken', 'embeddingBaseUrl',
     ]
     for (const k of keys) {
       if (update[k] !== undefined) fields[k] = update[k]
     }
     return fields
+  }
+
+  // ── Episodic Memory stubs (Phase E2) ───────────────────────────────────────
+  // FileStore has no vector engine; memory features gracefully degrade.
+
+  async isVectorAvailable(): Promise<boolean> {
+    return false
+  }
+
+  async createEpisodicMemory(input: CreateEpisodicMemoryInput): Promise<DbEpisodicMemory> {
+    const record: DbEpisodicMemory = {
+      id: this.id(),
+      personId: input.personId,
+      sourceType: input.sourceType,
+      sourceId: input.sourceId,
+      chatId: input.chatId ?? null,
+      summary: input.summary,
+      importance: input.importance ?? 0.5,
+      accessCount: 0,
+      accessedAt: null,
+      createdAt: this.now(),
+    }
+    this.data.episodicMemories[record.id] = record
+    this.save()
+    return record
+  }
+
+  async searchEpisodicMemoriesByVector(
+    _personId: string,
+    _embedding: number[],
+    _topK = 5,
+  ): Promise<DbEpisodicMemory[]> {
+    // No vector engine in FileStore; return empty
+    return []
+  }
+
+  async findEpisodicMemories(personId: string, limit = 20): Promise<DbEpisodicMemory[]> {
+    return Object.values(this.data.episodicMemories)
+      .filter((m: any) => m.personId === personId)
+      .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .slice(0, limit) as DbEpisodicMemory[]
   }
 }

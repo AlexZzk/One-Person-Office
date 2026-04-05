@@ -1,5 +1,5 @@
 import client from './client'
-import type { PersonDTO, CreatePersonDTO } from '@claw/shared'
+import type { PersonDTO, CreatePersonDTO, UpdatePersonDTO } from '@claw/shared'
 
 // ─── Person CRUD ─────────────────────────────────────────────────────────────
 
@@ -15,7 +15,7 @@ export function createPerson(dto: CreatePersonDTO) {
   return client.post<PersonDTO>('/persons', dto).then((r) => r.data)
 }
 
-export function updatePerson(id: string, dto: Partial<CreatePersonDTO>) {
+export function updatePerson(id: string, dto: UpdatePersonDTO) {
   return client.patch<PersonDTO>(`/persons/${id}`, dto).then((r) => r.data)
 }
 

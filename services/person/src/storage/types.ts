@@ -23,6 +23,7 @@ export type DbPerson = {
   locationRoomId: string | null
   episodicMemoryNs: string | null
   semanticMemoryNs: string | null
+  memoryEnabled: boolean       // Phase E2: whether episodic memory is active
   createdAt: Date
   updatedAt: Date
 }
@@ -46,7 +47,29 @@ export type DbCognition = {
   watchToken: string | null
   watchBaseUrl: string | null
   ruleConfig: string | null
+
+  // Phase E2：个人 Embedding 配置（可选，覆盖系统默认）
+  embeddingProvider: string | null  // "openai" | "custom"; null = use system env
+  embeddingModel: string | null
+  embeddingToken: string | null
+  embeddingBaseUrl: string | null
+
   personId: string
+}
+
+// Phase E2: Episodic Memory
+export type DbEpisodicMemory = {
+  id: string
+  personId: string
+  sourceType: string     // "chat_session" | "reflection"
+  sourceId: string       // ChatSession.id or ReflectionRecord.id
+  chatId: string | null
+  summary: string        // LLM-generated human-readable summary
+  // embedding is stored as vector in DB; not returned in normal queries
+  importance: number     // 0-1
+  accessCount: number
+  accessedAt: Date | null
+  createdAt: Date
 }
 
 export type DbSkill = {
@@ -248,6 +271,7 @@ export interface UpdatePersonInput {
   personality?: string
   values?: string
   communicationStyle?: string
+  memoryEnabled?: boolean
 }
 
 export interface CognitionCreateInput {
@@ -267,6 +291,11 @@ export interface CognitionCreateInput {
   watchModel?: string
   watchToken?: string
   watchBaseUrl?: string
+  // Phase E2: Embedding config
+  embeddingProvider?: string
+  embeddingModel?: string
+  embeddingToken?: string
+  embeddingBaseUrl?: string
 }
 
 export interface CognitionUpdateInput {
@@ -285,4 +314,20 @@ export interface CognitionUpdateInput {
   watchModel?: string
   watchToken?: string
   watchBaseUrl?: string
+  // Phase E2: Embedding config
+  embeddingProvider?: string
+  embeddingModel?: string
+  embeddingToken?: string
+  embeddingBaseUrl?: string
+}
+
+// Phase E2: Episodic Memory creation input
+export interface CreateEpisodicMemoryInput {
+  personId: string
+  sourceType: string       // "chat_session" | "reflection"
+  sourceId: string         // ChatSession.id or ReflectionRecord.id
+  chatId?: string | null
+  summary: string
+  embedding?: number[]     // vector (optional; stored via raw SQL if provided)
+  importance?: number      // 0-1, default 0.5
 }

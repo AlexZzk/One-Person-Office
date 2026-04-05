@@ -25,6 +25,16 @@ export function toSkillDto(s: DbSkill) {
 export function toCognitionDto(c: DbCognition): CognitionDto {
   const modelSource = (c.modelSource ?? 'personal') as 'company' | 'personal'
 
+  // Phase E2: Embedding config (only if at least provider+model configured)
+  const embeddingConfig = c.embeddingProvider && c.embeddingModel
+    ? {
+        provider: c.embeddingProvider,
+        model: c.embeddingModel,
+        hasCredential: !!c.embeddingToken,
+        ...(c.embeddingBaseUrl && { baseUrl: c.embeddingBaseUrl }),
+      }
+    : undefined
+
   if (c.mode === 'LLM') {
     const result: CognitionDto = {
       mode: 'LLM',
@@ -39,6 +49,7 @@ export function toCognitionDto(c: DbCognition): CognitionDto {
         bypassProxy: c.customBypassProxy,
         ...(c.customNoProxy && { noProxy: c.customNoProxy }),
       },
+      ...(embeddingConfig && { embedding: embeddingConfig }),
     }
     if (c.watchProvider) {
       result.watchLLM = {
@@ -55,6 +66,7 @@ export function toCognitionDto(c: DbCognition): CognitionDto {
     mode: 'RULE',
     modelSource,
     rule: { ruleEngine: c.ruleConfig ?? '' },
+    ...(embeddingConfig && { embedding: embeddingConfig }),
   }
 }
 
@@ -64,6 +76,7 @@ export function toPersonDto(person: DbPersonWithRelations): PersonDTO {
     cognitiveType: person.cognitiveType as CognitiveType,
     status: person.status as PersonStatus,
     isTransferable: person.isTransferable,
+    memoryEnabled: person.memoryEnabled ?? false,
 
     identity: {
       name: person.name,
