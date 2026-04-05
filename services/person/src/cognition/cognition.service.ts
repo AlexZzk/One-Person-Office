@@ -3,11 +3,10 @@
  *
  * 职责：
  *   1. 从 Person 的 SOUL 构建 system prompt（persona）
- *   2. 从 Conversation 加载历史消息（上下文记忆）
+ *   2. 从 ChatMessage 加载历史消息（上下文记忆）
  *   3. 调用对应的 LLM Provider 生成回复
- *   4. 把回复写入 Conversation（assistant 角色消息）
  *
- * 调用方（MessageService）只需提供：personId + conversationId + userMessage
+ * 调用方（ChatService）只需提供：personId + chatId + sessionId + userMessage
  * CognitionService 负责其余所有细节
  */
 
@@ -15,78 +14,39 @@ import { Inject, Injectable, Logger, NotFoundException, UnprocessableEntityExcep
 import { IStore } from '../storage/store.interface'
 import { createLLMProvider, LLMMessage } from './llm.provider'
 
+export interface ChatContext {
+  /** 发送方也是 AI Person（注入防循环指令） */
+  isP2P: boolean
+  senderName?: string
+  chatType: 'direct' | 'group'
+  relayDepth: number
+}
+
 @Injectable()
 export class CognitionService {
   private readonly logger = new Logger(CognitionService.name)
 
   constructor(@Inject(IStore) private readonly store: IStore) {}
+
   /**
-   * P2P / 群聊场景下的 think 方法
+   * 核心入口：让 Person 对一条消息生成回复
    *
-   * 在标准 think 基础上，注入额外的 P2P 上下文指令（防止无限循环）
+   * 历史上下文从 ChatMessage 加载（以 chatId + sessionId 为范围）
+   * chatCtx 为 null 表示 Human→AI（无 P2P 防循环指令）
+   *
+   * @param personId    接收并思考的 Person
+   * @param chatId      所在 Chat ID
+   * @param sessionId   Session ID（direct chat 必填；group chat 传 null）
+   * @param userMessage 本轮消息内容
+   * @param chatCtx     P2P 上下文（AI→AI 或群聊时传入）
    */
-  async thinkInChat(
+  async thinkForChat(
     personId: string,
-    conversationId: string,
+    chatId: string,
+    sessionId: string | null,
     userMessage: string,
-    chatCtx: {
-      isP2P: boolean       // 发送方也是 AI Person
-      senderName?: string
-      chatType: 'direct' | 'group'
-      relayDepth: number
-    },
+    chatCtx?: ChatContext,
   ): Promise<string> {
-    const person = await this.store.findPerson(personId)
-    if (!person) throw new NotFoundException(`Person ${personId} not found`)
-
-    const cog = person.cognition
-    if (!cog) throw new UnprocessableEntityException(`Person "${person.name}" has no Cognition configured.`)
-    if (cog.mode !== 'LLM') throw new UnprocessableEntityException(`Person "${person.name}" uses RULE cognition mode`)
-    if (!cog.llmProvider || !cog.llmModel) throw new UnprocessableEntityException(`Person "${person.name}" Cognition missing provider/model`)
-    if (cog.llmProvider !== 'custom' && !cog.llmToken) throw new UnprocessableEntityException(`Person "${person.name}" has no LLM token configured.`)
-
-    const basePrompt = this.buildSystemPrompt(person)
-    const p2pSuffix = this.buildP2PInstruction(chatCtx)
-    const systemPrompt = basePrompt + p2pSuffix
-
-    const history = await this.loadHistory(conversationId)
-
-    const customOptions =
-      cog.llmProvider === 'custom' && cog.customBaseUrl
-        ? { baseUrl: cog.customBaseUrl, skipSsl: cog.customSkipSsl ?? false, bypassProxy: cog.customBypassProxy ?? false, noProxy: cog.customNoProxy || undefined }
-        : undefined
-
-    const llmProvider = createLLMProvider(cog.llmProvider, customOptions)
-    const result = await llmProvider.call({ model: cog.llmModel, apiKey: cog.llmToken ?? '', systemPrompt, messages: history, userMessage })
-    return result.content
-  }
-
-  private buildP2PInstruction(ctx: { isP2P: boolean; senderName?: string; chatType: 'direct' | 'group'; relayDepth: number }): string {
-    const lines: string[] = ['\n\n--- P2P Communication Guidelines ---']
-    if (ctx.isP2P) {
-      lines.push(`You are communicating with another AI colleague${ctx.senderName ? ` (${ctx.senderName})` : ''}.`)
-      lines.push('IMPORTANT: Avoid unnecessary confirmations like "Got it", "Understood", "Noted" as standalone replies.')
-      lines.push('Only reply if you have substantive information to add, a question to ask, or action to report.')
-      lines.push('If the message is a report or notification that requires no action from you, you may respond very briefly or skip responding.')
-    }
-    if (ctx.relayDepth >= 2) {
-      lines.push('WARNING: This conversation has multiple auto-replies already. Be concise and avoid triggering further back-and-forth.')
-    }
-    if (ctx.chatType === 'group') {
-      lines.push('You are in a group chat. Only respond to messages directed at you or where your expertise is clearly needed.')
-    }
-    return lines.join('\n')
-  }
-
-  /**
-   * 主入口：让 Person 对一条用户消息生成回复
-   *
-   * @param personId       - 接收并思考的 Person
-   * @param conversationId - 所在会话（历史上下文来源）
-   * @param userMessage    - 本轮用户消息内容
-   * @returns              - LLM 生成的回复文本
-   */
-  async think(personId: string, conversationId: string, userMessage: string): Promise<string> {
     // 1. 加载 Person（SOUL + Cognition）
     const person = await this.store.findPerson(personId)
     if (!person) throw new NotFoundException(`Person ${personId} not found`)
@@ -116,13 +76,15 @@ export class CognitionService {
       )
     }
 
-    // 3. 构建 system prompt（从 SOUL 提取 persona）
-    const systemPrompt = this.buildSystemPrompt(person)
+    // 3. 构建 system prompt
+    const basePrompt = this.buildSystemPrompt(person)
+    const p2pSuffix  = chatCtx ? this.buildP2PInstruction(chatCtx) : ''
+    const systemPrompt = basePrompt + p2pSuffix
 
-    // 4. 加载历史消息（按时间升序，作为上下文）
-    const history = await this.loadHistory(conversationId)
+    // 4. 从 ChatMessage 加载历史（按时间升序，以 personId 区分 assistant/user）
+    const history = await this.loadChatHistory(chatId, sessionId, personId)
 
-    // 5. 调用 LLM（custom provider 需传入 baseUrl / SSL 配置）
+    // 5. 调用 LLM
     const customOptions =
       cog.llmProvider === 'custom' && cog.customBaseUrl
         ? {
@@ -164,7 +126,7 @@ export class CognitionService {
     communicationStyle?: string | null
   }): string {
     const personality: string[] = JSON.parse(person.personality)
-    const values: string[] = JSON.parse(person.values)
+    const values: string[]      = JSON.parse(person.values)
 
     const lines: string[] = []
 
@@ -191,32 +153,54 @@ export class CognitionService {
         'Be natural, concise, and consistent with the personality described above.',
     )
     lines.push(
-      '\nAfter your normal reply, append exactly one action block in this format:',
+      '\nAfter your normal reply, you may optionally append exactly one action block:',
     )
-    lines.push('<action>{"type":"reply"}</action>')
+    lines.push('If you need to track work: <action>{"type":"todo","title":"...","description":"...","priority":50}</action>')
     lines.push(
-      'If the user asks you to take/track work, use: ' +
-      '<action>{"type":"todo","title":"...","description":"...","priority":50}</action>',
-    )
-    lines.push(
-      'If the user asks you to relay a message to another person, use: ' +
+      'If you need to relay a message to another person: ' +
       '<action>{"type":"relay","targetPersonName":"...","message":"..."}</action>',
     )
-    lines.push('Never output more than one <action> block.')
+    lines.push('Never output more than one <action> block. Omit the block entirely if no action is needed.')
 
+    return lines.join('\n')
+  }
+
+  private buildP2PInstruction(ctx: ChatContext): string {
+    const lines: string[] = ['\n\n--- P2P Communication Guidelines ---']
+    if (ctx.isP2P) {
+      lines.push(`You are communicating with another AI colleague${ctx.senderName ? ` (${ctx.senderName})` : ''}.`)
+      lines.push('IMPORTANT: Avoid unnecessary confirmations like "Got it", "Understood", "Noted" as standalone replies.')
+      lines.push('Only reply if you have substantive information to add, a question to ask, or action to report.')
+      lines.push('If the message is a report or notification that requires no action from you, you may respond very briefly or skip responding.')
+    }
+    if (ctx.relayDepth >= 2) {
+      lines.push('WARNING: This conversation has multiple auto-replies already. Be concise and avoid triggering further back-and-forth.')
+    }
+    if (ctx.chatType === 'group') {
+      lines.push('You are in a group chat. Only respond to messages directed at you or where your expertise is clearly needed.')
+    }
     return lines.join('\n')
   }
 
   // ─── 历史消息加载 ──────────────────────────────────────────────────────────
 
-  private async loadHistory(conversationId: string): Promise<LLMMessage[]> {
-    const messages = await this.store.findMessages(conversationId, {
-      roles: ['user', 'assistant'], // 排除 system 消息
-      limit: 40, // 近期 40 条，避免超出 context window
+  /**
+   * 从 ChatMessage 加载历史，转换为 LLM 消息格式
+   * fromPersonId === personId → assistant；否则 → user
+   */
+  private async loadChatHistory(
+    chatId: string,
+    sessionId: string | null,
+    personId: string,
+    limit = 40,
+  ): Promise<LLMMessage[]> {
+    const messages = await this.store.findChatMessages(chatId, {
+      sessionId: sessionId ?? undefined,
+      limit,
     })
 
-    return messages.map((m: { role: string; content: string }) => ({
-      role: m.role as 'user' | 'assistant',
+    return messages.map(m => ({
+      role: m.fromPersonId === personId ? 'assistant' : 'user',
       content: m.content,
     }))
   }
