@@ -268,6 +268,45 @@
           </div>
         </div>
 
+        <!-- ── 工具 tab ─────────────────────────────────────────────── -->
+        <div v-else-if="activeTab === 'tools'" class="tab-tools">
+          <div class="tools-tab-header">
+            <span class="section-label" style="margin-bottom:0">已授权工具</span>
+            <el-button size="small" type="primary" @click="showToolGrant = true">授权工具</el-button>
+          </div>
+          <div v-if="loadingTools" class="tab-loading">加载中…</div>
+          <div v-else-if="!personTools.length" class="tools-empty">
+            <el-empty description="暂无工具授权" :image-size="56">
+              <el-button size="small" type="primary" @click="showToolGrant = true">立即授权</el-button>
+            </el-empty>
+          </div>
+          <div v-else class="person-tool-list">
+            <div v-for="tool in personTools" :key="tool.id" class="person-tool-card">
+              <div class="ptc-left">
+                <el-tag :type="toolTypeColor(tool.type)" size="small">{{ toolTypeLabel(tool.type) }}</el-tag>
+                <div class="ptc-info">
+                  <span class="ptc-name">{{ tool.name }}</span>
+                  <span class="ptc-handler">{{ tool.handler }}</span>
+                </div>
+                <el-tag
+                  v-if="hasToolConfigSchema(tool)"
+                  size="small"
+                  :type="hasToolAuthConfig(tool) ? 'success' : 'warning'"
+                  class="ptc-config-tag"
+                >{{ hasToolAuthConfig(tool) ? '已配置' : '需配置' }}</el-tag>
+              </div>
+              <div class="ptc-actions">
+                <el-button
+                  v-if="hasToolConfigSchema(tool)"
+                  text size="small"
+                  @click="editToolAuthConfig(tool)"
+                >配置</el-button>
+                <el-button text type="danger" size="small" @click="handleRevokePersonTool(tool.id)">撤销</el-button>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <!-- ── 配置 tab ─────────────────────────────────────────────── -->
         <div v-else-if="activeTab === 'settings'" class="tab-settings">
           <EditPersonForm :person="person" @updated="refreshPerson" />
@@ -302,6 +341,66 @@
     />
     <CreatePersonDialog v-model="showCreate" @created="onCreated" />
 
+    <!-- ── Tool grant dialog ────────────────────────────────────── -->
+    <el-dialog v-model="showToolGrant" title="授权工具" width="480px" append-to-body>
+      <div v-if="loadingAllTools" class="tab-loading">加载中…</div>
+      <div v-else-if="!availableToolsForGrant.length" class="tab-loading">暂无可授权的工具</div>
+      <div v-else class="grant-tool-list">
+        <div v-for="tool in availableToolsForGrant" :key="tool.id" class="grant-tool-item">
+          <div class="gti-left">
+            <el-tag :type="toolTypeColor(tool.type)" size="small">{{ toolTypeLabel(tool.type) }}</el-tag>
+            <div class="gti-meta">
+              <span class="gti-name">{{ tool.name }}</span>
+              <span class="gti-desc">{{ tool.description }}</span>
+            </div>
+          </div>
+          <el-button
+            size="small"
+            :type="isToolGranted(tool.id) ? 'danger' : 'primary'"
+            @click="toggleToolGrantAction(tool)"
+          >{{ isToolGranted(tool.id) ? '撤销' : '授权' }}</el-button>
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="showToolGrant = false">关闭</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- ── Tool config dialog ───────────────────────────────────── -->
+    <el-dialog
+      v-model="showToolConfig"
+      :title="`配置工具：${configuringTool?.name ?? ''}`"
+      width="480px"
+      append-to-body
+      :close-on-click-modal="false"
+    >
+      <div v-if="configuringTool" class="tool-config-form">
+        <p class="tool-config-desc">{{ configuringTool.description }}</p>
+        <el-form label-position="top">
+          <el-form-item
+            v-for="field in toolConfigFields"
+            :key="field.name"
+            :label="field.label"
+            :required="field.required"
+          >
+            <div class="field-hint">{{ field.description }}</div>
+            <el-input
+              v-model="configFormValues[field.name]"
+              :type="field.secret ? 'password' : 'text'"
+              :show-password="field.secret"
+              :placeholder="field.default !== undefined ? `默认: ${field.default}` : ''"
+            />
+          </el-form-item>
+        </el-form>
+      </div>
+      <template #footer>
+        <el-button @click="showToolConfig = false">取消</el-button>
+        <el-button type="primary" :loading="savingConfig" @click="submitToolConfig">
+          {{ configGrantMode ? '授权并保存' : '保存配置' }}
+        </el-button>
+      </template>
+    </el-dialog>
+
   </div><!-- /persons-split -->
 </template>
 
@@ -309,7 +408,7 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Plus, Search, ArrowLeft, Delete, Edit, Setting, ChatDotRound } from '@element-plus/icons-vue'
-import { ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import PersonCard from '@/components/person/PersonCard.vue'
 import PersonAvatar from '@/components/person/PersonAvatar.vue'
 import CreatePersonDialog from '@/components/person/CreatePersonDialog.vue'
@@ -319,7 +418,8 @@ import EditPersonForm from '@/components/person/EditPersonForm.vue'
 import TodoList from '@/components/person/TodoList.vue'
 import { usePersonsStore } from '@/stores/persons'
 import { cogTypeLabel } from '@/utils/misc'
-import type { PersonDTO, Skill } from '@claw/shared'
+import { listPersonTools, listTools, grantToolToPerson, revokeToolFromPerson } from '@/api/tools'
+import type { PersonDTO, Skill, ToolDTO, PersonToolDTO } from '@claw/shared'
 
 const route  = useRoute()
 const router = useRouter()
@@ -385,9 +485,146 @@ const person = computed(() => store.current)
 const detailTabs = [
   { key: 'info',     label: '资料',   icon: '📋' },
   { key: 'skills',   label: '技能',   icon: '⚡' },
+  { key: 'tools',    label: '工具',   icon: '🔧' },
   { key: 'settings', label: '配置',   icon: '⚙️' },
   { key: 'todos',    label: '待办',   icon: '✅' },
 ]
+
+// ── Tool tab state ────────────────────────────────────────────────────────────
+const personTools       = ref<PersonToolDTO[]>([])
+const allToolsForGrant  = ref<ToolDTO[]>([])
+const loadingTools      = ref(false)
+const loadingAllTools   = ref(false)
+const showToolGrant     = ref(false)
+const showToolConfig    = ref(false)
+const configuringTool   = ref<ToolDTO | null>(null)
+const configFormValues  = ref<Record<string, string>>({})
+const savingConfig      = ref(false)
+const configGrantMode   = ref(false)
+
+const availableToolsForGrant = computed(() => allToolsForGrant.value.filter(t => t.enabled))
+
+const toolConfigFields = computed(() => {
+  if (!configuringTool.value) return []
+  const schema = configuringTool.value.configSchema as any
+  const props = schema?.properties ?? {}
+  const required: string[] = schema?.required ?? []
+  return Object.entries(props).map(([name, def]: [string, any]) => ({
+    name,
+    label: def.label ?? name,
+    description: def.description ?? '',
+    required: required.includes(name),
+    secret: def.secret ?? false,
+    default: def.default,
+  }))
+})
+
+function isToolGranted(toolId: string) {
+  return personTools.value.some(t => t.id === toolId)
+}
+function hasToolConfigSchema(tool: ToolDTO) {
+  return Object.keys((tool.configSchema as any)?.properties ?? {}).length > 0
+}
+function hasToolAuthConfig(tool: PersonToolDTO) {
+  return Object.keys(tool.authConfig ?? {}).length > 0
+}
+function toolTypeLabel(t: string) {
+  const map: Record<string, string> = {
+    execute: '执行', search: '搜索', api: 'API',
+    storage: '存储', database: '数据库', communication: '通信', custom: '自定义',
+  }
+  return map[t] ?? t
+}
+function toolTypeColor(t: string): '' | 'success' | 'warning' | 'info' | 'danger' {
+  const m: Record<string, '' | 'success' | 'warning' | 'info' | 'danger'> = {
+    execute: 'danger', search: 'success', api: '',
+    storage: 'warning', database: 'info', communication: 'success', custom: 'info',
+  }
+  return m[t] ?? 'info'
+}
+
+function openToolConfigDialog(tool: ToolDTO, grantMode: boolean, existing: Record<string, unknown> = {}) {
+  configuringTool.value = tool
+  configGrantMode.value = grantMode
+  const fields = (tool.configSchema as any)?.properties ?? {}
+  configFormValues.value = Object.fromEntries(
+    Object.keys(fields).map(k => [k, String(existing[k] ?? '')]),
+  )
+  showToolConfig.value = true
+}
+
+function editToolAuthConfig(tool: PersonToolDTO) {
+  openToolConfigDialog(tool, false, tool.authConfig ?? {})
+}
+
+async function loadPersonToolsTab() {
+  if (!selectedId.value) return
+  loadingTools.value = true
+  try {
+    personTools.value = await listPersonTools(selectedId.value)
+  } catch {
+    personTools.value = []
+  } finally {
+    loadingTools.value = false
+  }
+}
+
+async function loadAllToolsForGrantDialog() {
+  loadingAllTools.value = true
+  try {
+    allToolsForGrant.value = await listTools()
+  } catch {
+    allToolsForGrant.value = []
+  } finally {
+    loadingAllTools.value = false
+  }
+}
+
+async function toggleToolGrantAction(tool: ToolDTO) {
+  if (!selectedId.value) return
+  try {
+    if (isToolGranted(tool.id)) {
+      await revokeToolFromPerson(selectedId.value, tool.id)
+      personTools.value = personTools.value.filter(t => t.id !== tool.id)
+    } else if (hasToolConfigSchema(tool)) {
+      openToolConfigDialog(tool, true)
+    } else {
+      await grantToolToPerson(selectedId.value, tool.id)
+      personTools.value = [...personTools.value, { ...tool, authConfig: {} } as PersonToolDTO]
+    }
+  } catch (e: any) {
+    ElMessage.error(e.message)
+  }
+}
+
+async function submitToolConfig() {
+  if (!configuringTool.value || !selectedId.value) return
+  savingConfig.value = true
+  try {
+    const config: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(configFormValues.value)) {
+      if (v !== '') config[k] = v
+    }
+    await grantToolToPerson(selectedId.value, configuringTool.value.id, config)
+    await loadPersonToolsTab()
+    showToolConfig.value = false
+    ElMessage.success(configGrantMode.value ? '授权成功' : '配置已保存')
+  } catch (e: any) {
+    ElMessage.error(e.message)
+  } finally {
+    savingConfig.value = false
+  }
+}
+
+async function handleRevokePersonTool(toolId: string) {
+  if (!selectedId.value) return
+  try {
+    await revokeToolFromPerson(selectedId.value, toolId)
+    personTools.value = personTools.value.filter(t => t.id !== toolId)
+  } catch (e: any) {
+    ElMessage.error(e.message)
+  }
+}
 
 // ── Computed person metadata ─────────────────────────────────────────────────
 const statusTagType = computed(() =>
@@ -470,6 +707,7 @@ function formatDate(date: Date | string) {
 watch(selectedId, async (id) => {
   if (!id) return
   detailLoading.value = true
+  personTools.value = []
   try {
     await store.fetchOne(id)
     activeTab.value = 'info'
@@ -477,6 +715,14 @@ watch(selectedId, async (id) => {
     detailLoading.value = false
   }
 }, { immediate: true })
+
+watch(activeTab, (tab) => {
+  if (tab === 'tools') loadPersonToolsTab()
+})
+
+watch(showToolGrant, (v) => {
+  if (v) loadAllToolsForGrantDialog()
+})
 
 onMounted(() => store.fetchAll())
 </script>
@@ -900,4 +1146,65 @@ onMounted(() => store.fetchAll())
 
 /* ── Tab: 待办 ───────────────────────────────────────────────────────────── */
 .tab-todos { height: 100%; }
+
+/* ── Tab: 工具 ───────────────────────────────────────────────────────────── */
+.tab-tools { max-width: 680px; }
+.tools-tab-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-5);
+}
+.tab-loading {
+  font-size: 13px;
+  color: var(--color-text-tertiary);
+  padding: var(--space-4) 0;
+}
+.tools-empty { padding: var(--space-6) 0; text-align: center; }
+.person-tool-list { display: flex; flex-direction: column; gap: var(--space-3); }
+.person-tool-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-surface);
+  gap: var(--space-3);
+}
+.ptc-left { display: flex; align-items: center; gap: var(--space-2); flex: 1; flex-wrap: wrap; }
+.ptc-info { display: flex; flex-direction: column; gap: 1px; }
+.ptc-name { font-size: 13px; font-weight: 500; color: var(--color-text-primary); }
+.ptc-handler { font-size: 11px; color: var(--color-text-tertiary); font-family: monospace; }
+.ptc-config-tag { font-size: 10px !important; }
+.ptc-actions { display: flex; gap: 2px; flex-shrink: 0; }
+
+/* Grant dialog */
+.grant-tool-list { display: flex; flex-direction: column; gap: var(--space-2); max-height: 420px; overflow-y: auto; }
+.grant-tool-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  gap: var(--space-3);
+}
+.gti-left { display: flex; align-items: flex-start; gap: var(--space-2); flex: 1; }
+.gti-meta { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+.gti-name { font-size: 13px; font-weight: 500; }
+.gti-desc { font-size: 11px; color: var(--color-text-tertiary); line-height: 1.4; }
+
+/* Config dialog */
+.tool-config-form { display: flex; flex-direction: column; gap: var(--space-3); }
+.tool-config-desc {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  background: var(--color-bg-subtle, #f5f5f5);
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  margin: 0;
+  line-height: 1.6;
+}
+.field-hint { font-size: 11px; color: var(--color-text-tertiary); margin-bottom: 4px; line-height: 1.4; }
 </style>
