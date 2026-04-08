@@ -339,13 +339,22 @@ export class ChatService {
       const { reply: cleanReply, action } = this.extractAction(rawReply)
       if (!cleanReply) return null
 
+      // 群聊回复：确保内容以 @发送者姓名 开头，让消息读者清晰知道回复对象
+      let finalContent = cleanReply
+      if (chatType === 'group' && sender?.name) {
+        const expectedPrefix = `@${sender.name}`
+        if (!cleanReply.trimStart().startsWith('@')) {
+          finalContent = `${expectedPrefix}，${cleanReply}`
+        }
+      }
+
       // 将 AI 回复写入 ChatMessage
       await this.store.createChatMessage({
         chatId,
         sessionId,
         fromPersonId: recipientId,
         toPersonId: senderPersonId,
-        content: cleanReply,
+        content: finalContent,
         intent: 'CHAT',
         relayDepth: currentDepth + 1,
       })
@@ -376,7 +385,7 @@ export class ChatService {
       // 处理 action：relay（在同一 Chat 系统内转发）
       if (action?.type === 'relay' && action.targetPersonName && action.message && currentDepth + 1 < MAX_RELAY_DEPTH) {
         this.logger.log(`[CHAT] relay requested target="${action.targetPersonName}" from=${recipientId}`)
-        await this.relayToPerson(recipientId, action.targetPersonName, action.message, currentDepth + 1)
+        await this.relayToPerson(recipientId, action.targetPersonName, action.message, currentDepth + 1, chatId, chatType)
       }
 
       return cleanReply
@@ -394,6 +403,8 @@ export class ChatService {
     targetPersonName: string,
     content: string,
     relayDepth: number,
+    sourceChatId?: string,
+    sourceChatType?: 'direct' | 'group',
   ) {
     const persons = await this.store.findPersons()
     const target =
@@ -401,7 +412,7 @@ export class ChatService {
       persons.find(p => p.name.includes(targetPersonName) || targetPersonName.includes(p.name))
     if (!target || target.id === fromPersonId) return
 
-    // 确保两人之间存在 Direct Chat
+    // 确保两人之间存在 Direct Chat（用于通知目标 AI）
     let chat = await this.store.findDirectChat(fromPersonId, target.id)
     if (!chat) {
       const created = await this.store.createChat({
@@ -441,12 +452,23 @@ export class ChatService {
     await this.store.touchChat(chat.id)
     this.logger.log(`[RELAY] P2P relay from=${fromPersonId} to=${target.id} chat=${chat.id} depth=${relayDepth}`)
 
-    // 触发目标 AI 自动回复（遵守 relayDepth 限制）
     if (target.cognitiveType !== 'HUMAN' && relayDepth < MAX_RELAY_DEPTH) {
       const targetPerson = await this.store.findPerson(target.id)
-      if (targetPerson?.cognition) {
-        await this.generateAIReply(chat.id, sessionId, target.id, fromPersonId, content, relayDepth, 'direct')
+      if (!targetPerson?.cognition) return
+
+      // 如果来源是群聊，且目标 AI 是群成员，则让目标 AI 直接在群里回复
+      if (sourceChatType === 'group' && sourceChatId) {
+        const groupChat = await this.store.findChat(sourceChatId)
+        const isGroupMember = groupChat?.participants.some(p => p.personId === target.id)
+        if (isGroupMember) {
+          this.logger.log(`[RELAY] target=${target.name} is group member → posting to group chat=${sourceChatId}`)
+          await this.generateAIReply(sourceChatId, null, target.id, fromPersonId, content, relayDepth, 'group')
+          return
+        }
       }
+
+      // 默认：在 P2P 直聊中触发回复
+      await this.generateAIReply(chat.id, sessionId, target.id, fromPersonId, content, relayDepth, 'direct')
     }
   }
 
