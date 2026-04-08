@@ -204,40 +204,92 @@
         <div v-if="activeProfileTab === 'tools'" class="profile-section">
           <div class="tools-header-row">
             <span class="info-block-title">已授权工具</span>
-            <el-button text size="small" :icon="Tools" @click="showToolGrant = true">授权</el-button>
+            <el-button text size="small" :icon="Tools" @click="showToolGrant = true">授权工具</el-button>
           </div>
           <div v-if="loadingTools" class="info-empty">加载中...</div>
-          <div v-else-if="!personTools.length" class="info-empty">暂无工具，点击「授权」为 Person 开放工具能力</div>
+          <div v-else-if="!personTools.length" class="info-empty">暂无工具，点击「授权工具」为 Person 开放工具能力</div>
           <div v-else class="person-tool-list">
             <div v-for="tool in personTools" :key="tool.id" class="person-tool-item">
               <div class="person-tool-info">
                 <el-tag :type="toolTypeColor(tool.type)" size="small">{{ toolTypeLabel(tool.type) }}</el-tag>
                 <span class="person-tool-name">{{ tool.name }}</span>
+                <el-tag
+                  v-if="hasConfigSchema(tool)"
+                  size="small"
+                  :type="hasAuthConfig(tool) ? 'success' : 'warning'"
+                  class="config-status-tag"
+                >{{ hasAuthConfig(tool) ? '已配置' : '需配置' }}</el-tag>
               </div>
-              <el-button text type="danger" size="small" @click="handleRevokeTool(tool.id)">撤销</el-button>
+              <div class="person-tool-actions">
+                <el-button
+                  v-if="hasConfigSchema(tool)"
+                  text
+                  size="small"
+                  @click="editToolConfig(tool)"
+                >配置</el-button>
+                <el-button text type="danger" size="small" @click="handleRevokeTool(tool.id)">撤销</el-button>
+              </div>
             </div>
           </div>
         </div>
 
         <!-- Tool grant dialog -->
-        <el-dialog v-model="showToolGrant" title="授权工具" width="400px" append-to-body>
+        <el-dialog v-model="showToolGrant" title="授权工具" width="440px" append-to-body>
           <div v-if="loadingAllTools" class="info-empty">加载中...</div>
           <div v-else-if="!availableTools.length" class="info-empty">没有可授权的工具</div>
           <div v-else class="grant-tool-list">
             <div v-for="tool in availableTools" :key="tool.id" class="grant-tool-item">
               <div class="grant-tool-info">
                 <el-tag :type="toolTypeColor(tool.type)" size="small">{{ toolTypeLabel(tool.type) }}</el-tag>
-                <span class="grant-tool-name">{{ tool.name }}</span>
+                <div class="grant-tool-meta">
+                  <span class="grant-tool-name">{{ tool.name }}</span>
+                  <span class="grant-tool-desc">{{ tool.description }}</span>
+                </div>
               </div>
               <el-button
                 size="small"
                 :type="isGranted(tool.id) ? 'danger' : 'primary'"
-                @click="toggleToolGrant(tool.id)"
+                @click="toggleToolGrant(tool)"
               >{{ isGranted(tool.id) ? '撤销' : '授权' }}</el-button>
             </div>
           </div>
           <template #footer>
             <el-button @click="showToolGrant = false">关闭</el-button>
+          </template>
+        </el-dialog>
+
+        <!-- Tool config dialog -->
+        <el-dialog
+          v-model="showConfigForm"
+          :title="`配置工具：${configuringTool?.name}`"
+          width="480px"
+          append-to-body
+          :close-on-click-modal="false"
+        >
+          <div v-if="configuringTool" class="tool-config-form">
+            <div class="config-intro">{{ configuringTool.description }}</div>
+            <el-form label-position="top" class="config-fields">
+              <el-form-item
+                v-for="field in configFields"
+                :key="field.name"
+                :label="field.label || field.name"
+                :required="field.required"
+              >
+                <div class="config-field-desc">{{ field.description }}</div>
+                <el-input
+                  v-model="configFormValues[field.name]"
+                  :type="field.secret ? 'password' : 'text'"
+                  :show-password="field.secret"
+                  :placeholder="field.default !== undefined ? `默认: ${field.default}` : ''"
+                />
+              </el-form-item>
+            </el-form>
+          </div>
+          <template #footer>
+            <el-button @click="showConfigForm = false">取消</el-button>
+            <el-button type="primary" :loading="savingConfig" @click="submitConfig">
+              {{ configGrantMode ? '授权并保存' : '保存配置' }}
+            </el-button>
           </template>
         </el-dialog>
 
@@ -289,7 +341,7 @@ import { usePersonsStore } from '@/stores/persons'
 import { cogTypeLabel } from '@/utils/misc'
 import { getReflections } from '@/api/persons'
 import { listPersonTools, listTools, grantToolToPerson, revokeToolFromPerson } from '@/api/tools'
-import type { ToolDTO } from '@claw/shared'
+import type { ToolDTO, PersonToolDTO } from '@claw/shared'
 
 const route  = useRoute()
 const router = useRouter()
@@ -303,11 +355,16 @@ const togglingMemory      = ref(false)
 const togglingReflection  = ref(false)
 const reflections         = ref<any[]>([])
 const loadingReflections  = ref(false)
-const personTools         = ref<ToolDTO[]>([])
+const personTools         = ref<PersonToolDTO[]>([])
 const allTools            = ref<ToolDTO[]>([])
 const loadingTools        = ref(false)
 const loadingAllTools     = ref(false)
 const showToolGrant       = ref(false)
+const showConfigForm      = ref(false)
+const configuringTool     = ref<ToolDTO | null>(null)
+const configFormValues    = ref<Record<string, string>>({})
+const savingConfig        = ref(false)
+const configGrantMode     = ref(false)  // true = grant+config, false = edit config only
 
 const person = computed(() => store.current)
 
@@ -414,8 +471,48 @@ const availableTools = computed(() =>
   allTools.value.filter(t => t.enabled),
 )
 
+const configFields = computed(() => {
+  if (!configuringTool.value) return []
+  const schema = configuringTool.value.configSchema as any
+  const props = schema?.properties ?? {}
+  const required = schema?.required ?? []
+  return Object.entries(props).map(([name, def]: [string, any]) => ({
+    name,
+    label: def.label ?? name,
+    description: def.description ?? '',
+    type: def.type ?? 'string',
+    required: required.includes(name),
+    secret: def.secret ?? false,
+    default: def.default,
+  }))
+})
+
 function isGranted(toolId: string) {
   return personTools.value.some(t => t.id === toolId)
+}
+
+function hasConfigSchema(tool: ToolDTO) {
+  const props = (tool.configSchema as any)?.properties ?? {}
+  return Object.keys(props).length > 0
+}
+
+function hasAuthConfig(tool: PersonToolDTO) {
+  return Object.keys(tool.authConfig ?? {}).length > 0
+}
+
+function openConfigDialog(tool: ToolDTO, grantMode: boolean, existingConfig: Record<string, unknown> = {}) {
+  configuringTool.value = tool
+  configGrantMode.value = grantMode
+  // Pre-fill with existing config (redact passwords visually via input type=password)
+  const fields = (tool.configSchema as any)?.properties ?? {}
+  configFormValues.value = Object.fromEntries(
+    Object.keys(fields).map(k => [k, String(existingConfig[k] ?? '')]),
+  )
+  showConfigForm.value = true
+}
+
+function editToolConfig(tool: PersonToolDTO) {
+  openConfigDialog(tool, false, tool.authConfig ?? {})
 }
 
 async function loadPersonTools() {
@@ -441,19 +538,42 @@ async function loadAllToolsForGrant() {
   }
 }
 
-async function toggleToolGrant(toolId: string) {
+async function toggleToolGrant(tool: ToolDTO) {
   if (!person.value) return
   try {
-    if (isGranted(toolId)) {
-      await revokeToolFromPerson(person.value.id, toolId)
-      personTools.value = personTools.value.filter(t => t.id !== toolId)
+    if (isGranted(tool.id)) {
+      await revokeToolFromPerson(person.value.id, tool.id)
+      personTools.value = personTools.value.filter(t => t.id !== tool.id)
+    } else if (hasConfigSchema(tool)) {
+      // Tool needs config — open form before granting
+      openConfigDialog(tool, true)
     } else {
-      await grantToolToPerson(person.value.id, toolId)
-      const tool = allTools.value.find(t => t.id === toolId)
-      if (tool) personTools.value.push(tool)
+      await grantToolToPerson(person.value.id, tool.id)
+      personTools.value = [...personTools.value, { ...tool, authConfig: {} } as PersonToolDTO]
     }
   } catch (e: any) {
     ElMessage.error(e.message)
+  }
+}
+
+async function submitConfig() {
+  if (!configuringTool.value || !person.value) return
+  savingConfig.value = true
+  try {
+    // Only pass non-empty values
+    const config: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(configFormValues.value)) {
+      if (v !== '') config[k] = v
+    }
+    await grantToolToPerson(person.value.id, configuringTool.value.id, config)
+    // Refresh person tools to get updated authConfig
+    await loadPersonTools()
+    showConfigForm.value = false
+    ElMessage.success(configGrantMode.value ? '授权成功' : '配置已保存')
+  } catch (e: any) {
+    ElMessage.error(e.message)
+  } finally {
+    savingConfig.value = false
   }
 }
 
@@ -708,18 +828,44 @@ onMounted(async () => {
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: 6px;
+  gap: var(--space-2);
 }
-.person-tool-info { display: flex; align-items: center; gap: var(--space-2); }
+.person-tool-info { display: flex; align-items: center; gap: var(--space-2); flex: 1; flex-wrap: wrap; }
 .person-tool-name { font-size: 12px; font-weight: 500; }
-.grant-tool-list { display: flex; flex-direction: column; gap: var(--space-2); }
+.person-tool-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.config-status-tag { font-size: 10px !important; }
+
+/* Grant dialog */
+.grant-tool-list { display: flex; flex-direction: column; gap: var(--space-2); max-height: 400px; overflow-y: auto; }
 .grant-tool-item {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: 6px;
+  gap: var(--space-2);
 }
-.grant-tool-info { display: flex; align-items: center; gap: var(--space-2); }
-.grant-tool-name { font-size: 12px; }
+.grant-tool-info { display: flex; align-items: flex-start; gap: var(--space-2); flex: 1; }
+.grant-tool-meta { display: flex; flex-direction: column; gap: 2px; }
+.grant-tool-name { font-size: 12px; font-weight: 500; }
+.grant-tool-desc { font-size: 11px; color: var(--color-text-tertiary); line-height: 1.4; }
+
+/* Config form dialog */
+.tool-config-form { display: flex; flex-direction: column; gap: var(--space-4); }
+.config-intro {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  line-height: 1.6;
+  padding: var(--space-3);
+  background: var(--color-bg-subtle, #f5f5f5);
+  border-radius: 6px;
+}
+.config-fields { margin-top: var(--space-2); }
+.config-field-desc {
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+  margin-bottom: var(--space-1);
+  line-height: 1.4;
+}
 </style>

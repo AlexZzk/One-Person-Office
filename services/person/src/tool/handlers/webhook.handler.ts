@@ -21,7 +21,7 @@ export class WebhookHandler implements IToolHandler {
     private readonly timeout: number = 30000,
   ) {}
 
-  async execute(input: Record<string, unknown>): Promise<ToolOutput> {
+  async execute(input: Record<string, unknown>, config: Record<string, unknown> = {}): Promise<ToolOutput> {
     this.logger.log(`[webhook] calling ${this.handlerUrl} for tool "${this.toolName}"`)
     const startedAt = Date.now()
 
@@ -32,7 +32,7 @@ export class WebhookHandler implements IToolHandler {
       const response = await fetch(this.handlerUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ input }),
+        body: JSON.stringify({ input, config }),
         signal: controller.signal,
       })
       clearTimeout(timer)

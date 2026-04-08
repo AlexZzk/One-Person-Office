@@ -6,7 +6,6 @@
         <h2 class="header-title">工具库</h2>
         <span class="header-count">{{ tools.length }} 个工具</span>
       </div>
-      <el-button type="primary" :icon="Plus" @click="showCreate = true">添加工具</el-button>
     </div>
 
     <!-- Content -->
@@ -18,7 +17,7 @@
         </div>
         <div v-else-if="!tools.length" class="tool-list-empty">
           <el-empty description="暂无工具" :image-size="64">
-            <el-button type="primary" @click="showCreate = true">添加第一个工具</el-button>
+            <div class="empty-hint">工具通过 tools/ 目录中的 manifest.json 自动注册，重启服务后生效。</div>
           </el-empty>
         </div>
         <div
@@ -45,8 +44,9 @@
         </div>
       </div>
 
-      <!-- Right: detail + execute -->
+      <!-- Right: detail -->
       <div class="tool-detail" v-if="selected">
+        <!-- Title / Meta -->
         <div class="detail-section">
           <div class="detail-title">{{ selected.name }}</div>
           <div class="detail-meta">
@@ -66,15 +66,37 @@
           <div v-if="selected.handlerUrl" class="handler-url">URL: {{ selected.handlerUrl }}</div>
         </div>
 
+        <!-- Config Schema (per-person credentials) -->
+        <div class="detail-block" v-if="configProps.length">
+          <div class="detail-block-label">授权配置（Per-Person）</div>
+          <div class="schema-desc">授权给 Person 时需填写以下配置项：</div>
+          <div class="schema-props">
+            <div v-for="prop in configProps" :key="prop.name" class="schema-prop config-prop">
+              <div class="prop-row">
+                <span class="prop-name">{{ prop.name }}</span>
+                <span class="prop-type">{{ prop.type }}</span>
+                <span v-if="prop.required" class="prop-required">必填</span>
+                <el-tag v-if="prop.secret" size="small" type="warning" class="prop-secret">密钥</el-tag>
+              </div>
+              <div class="prop-label" v-if="prop.label">{{ prop.label }}</div>
+              <div class="prop-desc">{{ prop.description }}</div>
+              <div class="prop-default" v-if="prop.default !== undefined">默认值：{{ prop.default }}</div>
+            </div>
+          </div>
+        </div>
+
         <!-- Input Schema -->
         <div class="detail-block">
-          <div class="detail-block-label">输入参数</div>
+          <div class="detail-block-label">输入参数（inputSchema）</div>
           <div class="schema-props" v-if="inputProps.length">
             <div v-for="prop in inputProps" :key="prop.name" class="schema-prop">
-              <span class="prop-name">{{ prop.name }}</span>
-              <span class="prop-type">{{ prop.type }}</span>
-              <span v-if="prop.required" class="prop-required">必填</span>
+              <div class="prop-row">
+                <span class="prop-name">{{ prop.name }}</span>
+                <span class="prop-type">{{ prop.type }}</span>
+                <span v-if="prop.required" class="prop-required">必填</span>
+              </div>
               <div class="prop-desc">{{ prop.description }}</div>
+              <div class="prop-default" v-if="prop.default !== undefined">默认值：{{ prop.default }}</div>
             </div>
           </div>
           <div v-else class="detail-empty">无输入参数</div>
@@ -111,100 +133,61 @@
           </div>
         </div>
 
-        <!-- Actions -->
+        <!-- Actions (non-builtin only) -->
         <div class="detail-actions" v-if="!selected.builtIn">
           <el-button type="danger" text :icon="Delete" @click="handleDelete(selected)">删除工具</el-button>
         </div>
       </div>
       <div class="tool-detail tool-detail-empty" v-else>
-        <el-empty description="选择一个工具查看详情" :image-size="80" />
+        <el-empty description="选择一个工具查看详情" :image-size="80">
+          <div class="empty-guide">
+            <div class="guide-title">如何添加新工具</div>
+            <ol class="guide-steps">
+              <li>在 <code>tools/&lt;name&gt;/manifest.json</code> 中声明工具元信息</li>
+              <li>在 <code>services/person/src/tool/handlers/</code> 实现 <code>IToolHandler</code></li>
+              <li>在 <code>ToolRegistryService</code> 中注册 handler</li>
+              <li>重启服务，工具自动同步到数据库</li>
+            </ol>
+          </div>
+        </el-empty>
       </div>
     </div>
-
-    <!-- Create dialog -->
-    <el-dialog v-model="showCreate" title="添加工具" width="520px" :close-on-click-modal="false">
-      <el-form :model="createForm" label-width="90px" label-position="left">
-        <el-form-item label="工具名称">
-          <el-input v-model="createForm.name" placeholder="我的工具" />
-        </el-form-item>
-        <el-form-item label="类型">
-          <el-select v-model="createForm.type" style="width: 100%">
-            <el-option v-for="t in toolTypes" :key="t.value" :label="t.label" :value="t.value" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="描述">
-          <el-input v-model="createForm.description" type="textarea" :rows="2" />
-        </el-form-item>
-        <el-form-item label="Handler 类型">
-          <el-radio-group v-model="createForm.handlerType">
-            <el-radio value="builtin">内置</el-radio>
-            <el-radio value="webhook">Webhook</el-radio>
-          </el-radio-group>
-        </el-form-item>
-        <el-form-item label="Handler ID" v-if="createForm.handlerType === 'builtin'">
-          <el-input v-model="createForm.handler" placeholder="shell-runner" />
-        </el-form-item>
-        <el-form-item label="Webhook URL" v-if="createForm.handlerType === 'webhook'">
-          <el-input v-model="createForm.handler" placeholder="http://my-service:8000/execute" />
-          <div class="form-hint">填写后系统将 POST 到此地址执行工具</div>
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="showCreate = false">取消</el-button>
-        <el-button type="primary" :loading="creating" @click="handleCreate">创建</el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { Plus, Delete } from '@element-plus/icons-vue'
+import { Delete } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { ToolDTO } from '@claw/shared'
-import { listTools, createTool, updateTool, deleteTool, executeTool } from '@/api/tools'
+import { listTools, updateTool, deleteTool, executeTool } from '@/api/tools'
 
 const loading  = ref(false)
 const tools    = ref<ToolDTO[]>([])
 const selectedId = ref<string | null>(null)
-const showCreate = ref(false)
-const creating   = ref(false)
 const executing  = ref(false)
 const executeInput  = ref('{}')
 const executeResult = ref<{ success: boolean; body: string; duration?: number } | null>(null)
 
 const selected = computed(() => tools.value.find(t => t.id === selectedId.value) ?? null)
 
-const createForm = ref({
-  name: '',
-  type: 'execute' as string,
-  description: '',
-  handler: '',
-  handlerType: 'builtin' as 'builtin' | 'webhook',
-})
-
-const toolTypes = [
-  { value: 'execute',       label: '执行（execute）' },
-  { value: 'search',        label: '搜索（search）' },
-  { value: 'api',           label: 'API 调用（api）' },
-  { value: 'storage',       label: '文件存储（storage）' },
-  { value: 'database',      label: '数据库（database）' },
-  { value: 'communication', label: '通信（communication）' },
-  { value: 'custom',        label: '自定义（custom）' },
-]
-
-const inputProps = computed(() => {
-  if (!selected.value) return []
-  const schema = selected.value.inputSchema as any
+function schemaToProps(schema: any) {
   const props = schema?.properties ?? {}
   const required = schema?.required ?? []
   return Object.entries(props).map(([name, def]: [string, any]) => ({
     name,
-    type: def.type ?? 'any',
+    type: def.type ?? (def.enum ? 'enum' : 'any'),
+    label: def.label,
     description: def.description ?? '',
     required: required.includes(name),
+    secret: def.secret ?? false,
+    default: def.default,
+    enum: def.enum,
   }))
-})
+}
+
+const inputProps = computed(() => selected.value ? schemaToProps(selected.value.inputSchema) : [])
+const configProps = computed(() => selected.value ? schemaToProps(selected.value.configSchema) : [])
 
 function typeLabel(t: string) {
   const map: Record<string, string> = {
@@ -224,8 +207,8 @@ function typeColor(t: string): '' | 'success' | 'warning' | 'info' | 'danger' {
 
 function selectTool(tool: ToolDTO) {
   selectedId.value = tool.id
-  executeInput.value = JSON.stringify(tool.inputSchema?.example ?? {}, null, 2)
-  if (executeInput.value === '{}') executeInput.value = '{}'
+  const example = (tool.inputSchema as any)?.example
+  executeInput.value = example ? JSON.stringify(example, null, 2) : '{}'
   executeResult.value = null
 }
 
@@ -245,37 +228,6 @@ async function toggleEnabled(tool: ToolDTO, enabled: boolean) {
     if (idx >= 0) tools.value[idx] = updated
   } catch (e: any) {
     ElMessage.error(e.message)
-  }
-}
-
-async function handleCreate() {
-  if (!createForm.value.name || !createForm.value.handler) {
-    ElMessage.warning('请填写工具名称和 Handler')
-    return
-  }
-  creating.value = true
-  try {
-    const handlerType = createForm.value.handlerType
-    const dto: any = {
-      name: createForm.value.name,
-      type: createForm.value.type,
-      description: createForm.value.description,
-      handler: createForm.value.handler,
-      handlerType,
-    }
-    if (handlerType === 'webhook') {
-      dto.handlerUrl = createForm.value.handler
-      dto.handler = 'webhook'
-    }
-    const created = await createTool(dto)
-    tools.value.unshift(created)
-    showCreate.value = false
-    createForm.value = { name: '', type: 'execute', description: '', handler: '', handlerType: 'builtin' }
-    ElMessage.success('工具已创建')
-  } catch (e: any) {
-    ElMessage.error(e.message)
-  } finally {
-    creating.value = false
   }
 }
 
@@ -356,9 +308,8 @@ onMounted(load)
   flex-direction: column;
   gap: var(--space-2);
 }
-.tool-list-loading, .tool-list-empty {
-  padding: var(--space-4);
-}
+.tool-list-loading, .tool-list-empty { padding: var(--space-4); }
+.empty-hint { font-size: 11px; color: var(--color-text-tertiary); text-align: center; line-height: 1.5; }
 .tool-card {
   padding: var(--space-3);
   border: 1px solid var(--color-border);
@@ -387,6 +338,12 @@ onMounted(load)
   align-items: center;
   justify-content: center;
 }
+.empty-guide { text-align: left; margin-top: var(--space-4); max-width: 360px; }
+.guide-title { font-size: 13px; font-weight: 600; margin-bottom: var(--space-2); color: var(--color-text-primary); }
+.guide-steps { margin: 0; padding-left: 20px; }
+.guide-steps li { font-size: 12px; color: var(--color-text-secondary); margin-bottom: var(--space-2); line-height: 1.5; }
+.guide-steps code { background: var(--color-bg-subtle, #f5f5f5); padding: 1px 4px; border-radius: 3px; font-size: 11px; }
+
 .detail-section { margin-bottom: var(--space-5); }
 .detail-title { font-size: 18px; font-weight: 700; margin-bottom: var(--space-2); }
 .detail-meta { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-3); }
@@ -402,6 +359,7 @@ onMounted(load)
   color: var(--color-text-tertiary);
   margin-bottom: var(--space-2);
 }
+.schema-desc { font-size: 11px; color: var(--color-text-secondary); margin-bottom: var(--space-2); }
 .handler-code {
   display: inline-block;
   background: var(--color-bg-subtle, #f5f5f5);
@@ -420,10 +378,15 @@ onMounted(load)
   border-radius: 6px;
   background: var(--color-bg-subtle, #fafafa);
 }
+.config-prop { border-color: #f59e0b33; background: #fefce8; }
+.prop-row { display: flex; align-items: center; gap: var(--space-2); margin-bottom: 2px; flex-wrap: wrap; }
 .prop-name { font-size: 12px; font-weight: 600; font-family: monospace; color: var(--color-primary); }
-.prop-type { font-size: 11px; color: var(--color-text-tertiary); margin-left: var(--space-2); }
-.prop-required { font-size: 10px; color: #ef4444; margin-left: var(--space-2); }
-.prop-desc { font-size: 11px; color: var(--color-text-secondary); margin-top: 2px; }
+.prop-type { font-size: 11px; color: var(--color-text-tertiary); }
+.prop-required { font-size: 10px; color: #ef4444; }
+.prop-secret { font-size: 10px !important; }
+.prop-label { font-size: 12px; font-weight: 500; color: var(--color-text-primary); margin-bottom: 2px; }
+.prop-desc { font-size: 11px; color: var(--color-text-secondary); }
+.prop-default { font-size: 11px; color: var(--color-text-tertiary); margin-top: 2px; }
 .detail-empty { font-size: 12px; color: var(--color-text-tertiary); }
 
 .execute-input :deep(textarea) { font-family: monospace; font-size: 12px; }
@@ -454,5 +417,4 @@ onMounted(load)
   word-break: break-all;
 }
 .detail-actions { border-top: 1px solid var(--color-border); padding-top: var(--space-4); }
-.form-hint { font-size: 11px; color: var(--color-text-tertiary); margin-top: 4px; }
 </style>
