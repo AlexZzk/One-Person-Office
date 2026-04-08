@@ -47,6 +47,10 @@ export function createSession(chatId: string, dto: CreateChatSessionDTO) {
   return client.post<ChatSessionDTO>(`/chats/${chatId}/sessions`, dto).then(r => r.data)
 }
 
+export function closeSession(chatId: string, sessionId: string) {
+  return client.post(`/chats/${chatId}/sessions/${sessionId}/close`).then(r => r.data)
+}
+
 // ── Messages ──────────────────────────────────────────────────────────────────
 
 export function sendChatMessage(chatId: string, dto: SendChatMessageDTO) {

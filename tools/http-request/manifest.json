@@ -1,0 +1,52 @@
+{
+  "id": "http-request",
+  "name": "HTTP 请求",
+  "type": "api",
+  "description": "向任意 HTTP/HTTPS 地址发送请求，支持 GET/POST/PUT/DELETE 等方法。适用于调用外部 API、触发 Webhook、抓取网页数据等场景。",
+  "version": "1.0.0",
+  "handler": "http-request",
+  "handlerType": "builtin",
+  "inputSchema": {
+    "type": "object",
+    "required": ["url"],
+    "properties": {
+      "url": {
+        "type": "string",
+        "description": "目标 URL（必须包含协议 http:// 或 https://）"
+      },
+      "method": {
+        "type": "string",
+        "enum": ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"],
+        "description": "HTTP 方法，默认 GET",
+        "default": "GET"
+      },
+      "headers": {
+        "type": "object",
+        "description": "请求头（会合并到默认头之上）",
+        "additionalProperties": { "type": "string" }
+      },
+      "body": {
+        "description": "请求体（POST/PUT/PATCH 时使用），可以是对象或字符串"
+      },
+      "timeout": {
+        "type": "number",
+        "description": "超时时间（毫秒），默认 15000",
+        "default": 15000
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "success": { "type": "boolean" },
+      "status": { "type": "number" },
+      "statusText": { "type": "string" },
+      "headers": { "type": "object" },
+      "body": { "description": "响应体（JSON 对象或文本字符串）" },
+      "duration": { "type": "number" }
+    }
+  },
+  "config": {
+    "timeout": 15000
+  }
+}

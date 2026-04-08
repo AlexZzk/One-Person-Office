@@ -34,7 +34,7 @@
           </div>
         </div>
 
-        <!-- Tabs: 资料 / 技能 / 编辑 -->
+        <!-- Tabs: 资料 / 技能 / 反思 / 编辑 -->
         <div class="profile-tabs">
           <button
             v-for="tab in profileTabs"
@@ -96,6 +96,51 @@
             </div>
           </div>
 
+          <!-- Phase E2 + E3: Growth system -->
+          <div v-if="person.cognitiveType !== 'HUMAN'" class="info-block">
+            <div class="info-block-title">成长系统</div>
+
+            <!-- E3: Reflection -->
+            <div class="info-item">
+              <div class="info-label flex-row-gap">
+                自动反思
+                <el-tooltip content="会话结束后，自动生成反思摘要，提取经验洞察并更新技能熟练度。需要配置大脑 LLM。" placement="top">
+                  <el-icon class="hint-icon"><QuestionFilled /></el-icon>
+                </el-tooltip>
+              </div>
+              <el-switch
+                :model-value="person.reflectionEnabled"
+                @change="(v: boolean) => toggleReflection(v)"
+                :loading="togglingReflection"
+                active-text="开启"
+                inactive-text="关闭"
+              />
+            </div>
+            <div v-if="person.reflectionEnabled && !person.cognition?.llm?.hasCredential" class="info-hint warn">
+              需先配置大脑 LLM Token 才能进行反思。
+            </div>
+
+            <!-- E2: Memory retrieval -->
+            <div class="info-item" style="margin-top: var(--space-3);">
+              <div class="info-label flex-row-gap">
+                情节记忆
+                <el-tooltip content="对话时自动检索相关历史经历注入上下文。需要配置 Embedding（在「大脑配置」中）。" placement="top">
+                  <el-icon class="hint-icon"><QuestionFilled /></el-icon>
+                </el-tooltip>
+              </div>
+              <el-switch
+                :model-value="person.memoryEnabled"
+                @change="(v: boolean) => toggleMemory(v)"
+                :loading="togglingMemory"
+                active-text="开启"
+                inactive-text="关闭"
+              />
+            </div>
+            <div v-if="person.memoryEnabled && !person.cognition?.embedding" class="info-hint warn">
+              需先配置 Embedding 才能检索记忆（在「大脑配置」中）。
+            </div>
+          </div>
+
           <div class="info-block">
             <div class="info-block-title">状态</div>
             <div class="info-item">
@@ -128,6 +173,73 @@
             </div>
           </div>
         </div>
+
+        <!-- Tab: 反思 -->
+        <div v-if="activeProfileTab === 'reflection'" class="profile-section">
+          <div v-if="loadingReflections" class="info-empty">加载中...</div>
+          <div v-else-if="!reflections.length" class="info-empty">暂无反思记录</div>
+          <div v-else class="reflection-list">
+            <div v-for="r in reflections" :key="r.id" class="reflection-card">
+              <div class="reflection-date">{{ formatDate(r.createdAt) }}</div>
+              <div class="reflection-summary">{{ r.summary }}</div>
+              <div v-if="r.insights?.length" class="reflection-insights">
+                <div class="reflection-section-label">洞察</div>
+                <ul>
+                  <li v-for="(insight, i) in r.insights" :key="i">{{ insight }}</li>
+                </ul>
+              </div>
+              <div v-if="r.skillDeltas?.length" class="reflection-skills">
+                <div class="reflection-section-label">技能成长</div>
+                <div v-for="d in r.skillDeltas" :key="d.skillId" class="skill-delta">
+                  <span class="skill-delta-name">{{ d.skillName }}</span>
+                  <span class="skill-delta-val">+{{ d.delta.toFixed(1) }}</span>
+                  <span class="skill-delta-range">{{ d.oldProficiency }} → {{ d.newProficiency }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab: 工具 -->
+        <div v-if="activeProfileTab === 'tools'" class="profile-section">
+          <div class="tools-header-row">
+            <span class="info-block-title">已授权工具</span>
+            <el-button text size="small" :icon="Tools" @click="showToolGrant = true">授权</el-button>
+          </div>
+          <div v-if="loadingTools" class="info-empty">加载中...</div>
+          <div v-else-if="!personTools.length" class="info-empty">暂无工具，点击「授权」为 Person 开放工具能力</div>
+          <div v-else class="person-tool-list">
+            <div v-for="tool in personTools" :key="tool.id" class="person-tool-item">
+              <div class="person-tool-info">
+                <el-tag :type="toolTypeColor(tool.type)" size="small">{{ toolTypeLabel(tool.type) }}</el-tag>
+                <span class="person-tool-name">{{ tool.name }}</span>
+              </div>
+              <el-button text type="danger" size="small" @click="handleRevokeTool(tool.id)">撤销</el-button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tool grant dialog -->
+        <el-dialog v-model="showToolGrant" title="授权工具" width="400px" append-to-body>
+          <div v-if="loadingAllTools" class="info-empty">加载中...</div>
+          <div v-else-if="!availableTools.length" class="info-empty">没有可授权的工具</div>
+          <div v-else class="grant-tool-list">
+            <div v-for="tool in availableTools" :key="tool.id" class="grant-tool-item">
+              <div class="grant-tool-info">
+                <el-tag :type="toolTypeColor(tool.type)" size="small">{{ toolTypeLabel(tool.type) }}</el-tag>
+                <span class="grant-tool-name">{{ tool.name }}</span>
+              </div>
+              <el-button
+                size="small"
+                :type="isGranted(tool.id) ? 'danger' : 'primary'"
+                @click="toggleToolGrant(tool.id)"
+              >{{ isGranted(tool.id) ? '撤销' : '授权' }}</el-button>
+            </div>
+          </div>
+          <template #footer>
+            <el-button @click="showToolGrant = false">关闭</el-button>
+          </template>
+        </el-dialog>
 
         <!-- Tab: 编辑 -->
         <div v-if="activeProfileTab === 'settings'" class="profile-section">
@@ -164,10 +276,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, Delete, Edit, Plus, ChatDotRound } from '@element-plus/icons-vue'
-import { ElMessageBox } from 'element-plus'
+import { ArrowLeft, Delete, Edit, Plus, ChatDotRound, QuestionFilled, Tools } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import PersonAvatar from '@/components/person/PersonAvatar.vue'
 import CognitionEditDialog from '@/components/person/CognitionEditDialog.vue'
 import EditPersonForm from '@/components/person/EditPersonForm.vue'
@@ -175,22 +287,36 @@ import AddSkillDialog from '@/components/person/AddSkillDialog.vue'
 import TodoList from '@/components/person/TodoList.vue'
 import { usePersonsStore } from '@/stores/persons'
 import { cogTypeLabel } from '@/utils/misc'
+import { getReflections } from '@/api/persons'
+import { listPersonTools, listTools, grantToolToPerson, revokeToolFromPerson } from '@/api/tools'
+import type { ToolDTO } from '@claw/shared'
 
 const route  = useRoute()
 const router = useRouter()
 const store  = usePersonsStore()
 
-const loading           = ref(false)
-const activeProfileTab  = ref('info')
-const showCognitionEdit = ref(false)
-const showAddSkill      = ref(false)
+const loading             = ref(false)
+const activeProfileTab    = ref('info')
+const showCognitionEdit   = ref(false)
+const showAddSkill        = ref(false)
+const togglingMemory      = ref(false)
+const togglingReflection  = ref(false)
+const reflections         = ref<any[]>([])
+const loadingReflections  = ref(false)
+const personTools         = ref<ToolDTO[]>([])
+const allTools            = ref<ToolDTO[]>([])
+const loadingTools        = ref(false)
+const loadingAllTools     = ref(false)
+const showToolGrant       = ref(false)
 
 const person = computed(() => store.current)
 
 const profileTabs = [
-  { key: 'info',     label: '资料' },
-  { key: 'skills',   label: '技能' },
-  { key: 'settings', label: '编辑' },
+  { key: 'info',       label: '资料' },
+  { key: 'skills',     label: '技能' },
+  { key: 'tools',      label: '工具' },
+  { key: 'reflection', label: '反思' },
+  { key: 'settings',   label: '编辑' },
 ]
 
 const statusTagType = computed(() =>
@@ -213,12 +339,49 @@ function proficiencyColor(p: number) {
   return '#EF4444'
 }
 
+function formatDate(d: string | Date) {
+  return new Date(d).toLocaleString('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
 function startChat() {
   router.push({ path: '/chat', query: { personId: route.params.id as string } })
 }
 
 async function refreshPerson() {
   await store.fetchOne(route.params.id as string)
+}
+
+async function toggleMemory(enabled: boolean) {
+  if (!person.value) return
+  togglingMemory.value = true
+  try {
+    await store.update(person.value.id, { memoryEnabled: enabled })
+  } finally {
+    togglingMemory.value = false
+  }
+}
+
+async function toggleReflection(enabled: boolean) {
+  if (!person.value) return
+  togglingReflection.value = true
+  try {
+    await store.update(person.value.id, { reflectionEnabled: enabled })
+  } finally {
+    togglingReflection.value = false
+  }
+}
+
+async function loadReflectionHistory() {
+  if (!person.value) return
+  loadingReflections.value = true
+  try {
+    const data = await getReflections(person.value.id, 20)
+    reflections.value = data
+  } catch {
+    reflections.value = []
+  } finally {
+    loadingReflections.value = false
+  }
 }
 
 async function handleDelete() {
@@ -230,6 +393,84 @@ async function handleDelete() {
   await store.remove(route.params.id as string)
   router.push('/persons')
 }
+
+function toolTypeLabel(t: string) {
+  const map: Record<string, string> = {
+    execute: '执行', search: '搜索', api: 'API',
+    storage: '存储', database: '数据库', communication: '通信', custom: '自定义',
+  }
+  return map[t] ?? t
+}
+
+function toolTypeColor(t: string): '' | 'success' | 'warning' | 'info' | 'danger' {
+  const m: Record<string, any> = {
+    execute: 'danger', search: 'success', api: '',
+    storage: 'warning', database: 'info', communication: 'success', custom: 'info',
+  }
+  return m[t] ?? 'info'
+}
+
+const availableTools = computed(() =>
+  allTools.value.filter(t => t.enabled),
+)
+
+function isGranted(toolId: string) {
+  return personTools.value.some(t => t.id === toolId)
+}
+
+async function loadPersonTools() {
+  if (!person.value) return
+  loadingTools.value = true
+  try {
+    personTools.value = await listPersonTools(person.value.id)
+  } catch {
+    personTools.value = []
+  } finally {
+    loadingTools.value = false
+  }
+}
+
+async function loadAllToolsForGrant() {
+  loadingAllTools.value = true
+  try {
+    allTools.value = await listTools()
+  } catch {
+    allTools.value = []
+  } finally {
+    loadingAllTools.value = false
+  }
+}
+
+async function toggleToolGrant(toolId: string) {
+  if (!person.value) return
+  try {
+    if (isGranted(toolId)) {
+      await revokeToolFromPerson(person.value.id, toolId)
+      personTools.value = personTools.value.filter(t => t.id !== toolId)
+    } else {
+      await grantToolToPerson(person.value.id, toolId)
+      const tool = allTools.value.find(t => t.id === toolId)
+      if (tool) personTools.value.push(tool)
+    }
+  } catch (e: any) {
+    ElMessage.error(e.message)
+  }
+}
+
+async function handleRevokeTool(toolId: string) {
+  if (!person.value) return
+  await revokeToolFromPerson(person.value.id, toolId)
+  personTools.value = personTools.value.filter(t => t.id !== toolId)
+}
+
+watch(activeProfileTab, (tab) => {
+  if (tab === 'reflection') loadReflectionHistory()
+  if (tab === 'tools') loadPersonTools()
+})
+
+watch(showToolGrant, (v) => {
+  if (v) loadAllToolsForGrant()
+})
 
 onMounted(async () => {
   loading.value = true
@@ -350,6 +591,7 @@ onMounted(async () => {
   justify-content: space-between;
 }
 .flex-between { display: flex; justify-content: space-between; align-items: center; }
+.flex-row-gap { display: flex; align-items: center; gap: 4px; }
 .info-item { margin-bottom: var(--space-3); }
 .info-label { font-size: 11px; color: var(--color-text-tertiary); margin-bottom: 2px; }
 .info-value { font-size: 13px; color: var(--color-text-primary); line-height: 1.5; }
@@ -367,6 +609,23 @@ onMounted(async () => {
   align-items: center;
   gap: var(--space-2);
 }
+.hint-icon {
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+  cursor: help;
+}
+.info-hint {
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+  margin-top: 2px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: var(--color-bg-subtle, #f5f5f5);
+}
+.info-hint.warn {
+  color: #92400e;
+  background: #fef3c7;
+}
 
 /* Skills */
 .skills-header {
@@ -381,6 +640,25 @@ onMounted(async () => {
 .skill-name { font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .skill-type { font-size: 10px !important; }
 .skill-pct  { font-size: 11px; color: var(--color-text-secondary); width: 28px; text-align: right; }
+
+/* Reflections */
+.reflection-list { display: flex; flex-direction: column; gap: var(--space-4); }
+.reflection-card {
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-bg-subtle, #fafafa);
+}
+.reflection-date { font-size: 11px; color: var(--color-text-tertiary); margin-bottom: var(--space-2); }
+.reflection-summary { font-size: 12px; color: var(--color-text-secondary); line-height: 1.6; margin-bottom: var(--space-2); }
+.reflection-section-label { font-size: 10px; font-weight: 600; text-transform: uppercase; color: var(--color-text-tertiary); margin-bottom: 4px; }
+.reflection-insights ul { margin: 0; padding-left: 16px; }
+.reflection-insights li { font-size: 12px; color: var(--color-text-primary); line-height: 1.6; margin-bottom: 2px; }
+.reflection-skills { margin-top: var(--space-2); }
+.skill-delta { display: flex; align-items: center; gap: var(--space-2); margin-bottom: 2px; }
+.skill-delta-name { font-size: 12px; flex: 1; }
+.skill-delta-val { font-size: 12px; color: #22C55E; font-weight: 600; }
+.skill-delta-range { font-size: 11px; color: var(--color-text-tertiary); }
 
 /* Right: Todos */
 .detail-main {
@@ -414,4 +692,34 @@ onMounted(async () => {
   align-items: center;
   justify-content: center;
 }
+
+/* Tools tab */
+.tools-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+}
+.person-tool-list { display: flex; flex-direction: column; gap: var(--space-2); }
+.person-tool-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+}
+.person-tool-info { display: flex; align-items: center; gap: var(--space-2); }
+.person-tool-name { font-size: 12px; font-weight: 500; }
+.grant-tool-list { display: flex; flex-direction: column; gap: var(--space-2); }
+.grant-tool-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+}
+.grant-tool-info { display: flex; align-items: center; gap: var(--space-2); }
+.grant-tool-name { font-size: 12px; }
 </style>

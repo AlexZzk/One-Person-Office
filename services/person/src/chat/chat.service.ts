@@ -1,18 +1,19 @@
 /**
- * ChatService — Person-to-Person & 群聊核心逻辑
+ * ChatService — 统一消息通信核心
+ *
+ * 所有通信均通过 Chat 系统（Person-to-Person / 群聊 / Human↔AI）
  *
  * 设计要点：
  *
  *   1. Direct Chat（两人）
  *      - A 和 B 之间只存在一个 Chat（findDirectChat 保证唯一）
  *      - 不同话题 / 项目通过 ChatSession 隔离
- *      - B 向 A 回复时在同一 Chat 的对应 Session 内进行
+ *      - 任何类型的人（AI / HUMAN / ROBOT）均可作为发送方或接收方
  *
  *   2. Group Chat（多人）
  *      - 无 ChatSession，每条消息直接挂在 Chat 下
  *      - 群名称 = 项目名称
- *      - 主管（HUMAN）自动加入创建时的参与者列表（由调用方负责）
- *      - 消息必须有指向性：toPersonId 或 mentionedIds，否则视为广播
+ *      - 消息定向：toPersonId 或 mentionedIds，否则为广播
  *
  *   3. AI 自动回复触发规则
  *      - intent 为 NOTIFY / RESULT_REPORT / FEEDBACK / SYSTEM_NOTICE：不触发
@@ -20,14 +21,21 @@
  *      - direct chat：对方是 AI Person 时触发回复
  *      - group chat：toPersonId 指定的 AI 触发；或 mentionedIds 中的 AI 触发
  *
- *   4. System Prompt 增强（P2P 场景）
- *      - 当发送方也是 AI Person 时，在 system prompt 中注入额外指令：
- *        避免无意义的"已收到"确认，避免无限往返
+ *   4. Action 处理（AI 回复中的指令块）
+ *      - todo  → 为该 AI Person 创建 TodoItem
+ *      - relay → 通过 Chat 系统转发给目标 Person
+ *      - relay 也受 relayDepth 限制，避免无限转发
+ *
+ *   5. P2P 上下文注入
+ *      - 当发送方也是 AI Person 时，注入额外指令：避免无意义确认、防止往返循环
  */
 
 import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common'
 import { IStore } from '../storage/store.interface'
 import { CognitionService } from '../cognition/cognition.service'
+import { MemoryService } from '../memory/memory.service'
+import { ReflectionService } from '../reflection/reflection.service'
+import { ToolService } from '../tool/tool.service'
 import type { CreateChatDto, CreateChatSessionDto } from './dto/create-chat.dto'
 import type { SendChatMessageDto } from './dto/send-chat-message.dto'
 import { mapChat } from './chat.mapper'
@@ -42,7 +50,7 @@ export interface ChatMessageResult {
   chatId: string
   sessionId: string | null
   fromPersonId: string
-  /** AI 自动生成的回复（直接聊天时有值） */
+  /** AI 自动生成的回复 */
   replies?: Array<{ personId: string; personName: string; content: string }>
 }
 
@@ -53,6 +61,9 @@ export class ChatService {
   constructor(
     @Inject(IStore) private readonly store: IStore,
     private readonly cognitionService: CognitionService,
+    private readonly memoryService: MemoryService,
+    private readonly reflectionService: ReflectionService,
+    private readonly toolService: ToolService,
   ) {}
 
   // ── Chat 管理 ──────────────────────────────────────────────────────────────
@@ -66,7 +77,6 @@ export class ChatService {
       const [a, b] = dto.participantIds
       const existing = await this.store.findDirectChat(a, b)
       if (existing) {
-        // 已存在则直接返回详情
         const chat = await this.store.findChat(existing.id)
         return mapChat(chat!)
       }
@@ -95,7 +105,6 @@ export class ChatService {
       this.logger.log(`[CHAT] created direct chat id=${created.id} A=${personAId} B=${personBId}`)
       return mapChat(created)
     }
-    // Chat 已存在，确保 topic 对应的 Session 存在
     const fullChat = await this.store.findChat(chat.id)!
     return mapChat(fullChat!)
   }
@@ -128,7 +137,6 @@ export class ChatService {
 
   async addParticipant(chatId: string, personId: string) {
     await this.getChat(chatId)
-    // 幂等：已存在则跳过
     const existing = await this.store.findChatParticipant(chatId, personId)
     if (existing) return existing
     const p = await this.store.addChatParticipant(chatId, personId)
@@ -153,16 +161,56 @@ export class ChatService {
     return this.store.findChatSessions(chatId)
   }
 
+  /**
+   * 关闭 Session（用户主动操作，标志项目完成）
+   *
+   * 关闭后触发情节记忆写入：
+   *   对 Chat 内所有 memoryEnabled=true 的 AI Person 生成并存储本次 Session 摘要
+   */
+  async closeSession(chatId: string, sessionId: string): Promise<void> {
+    const chat = await this.store.findChat(chatId)
+    if (!chat) throw new NotFoundException(`Chat ${chatId} not found`)
+
+    const sessions = await this.store.findChatSessions(chatId)
+    const session = sessions.find(s => s.id === sessionId)
+    if (!session) throw new NotFoundException(`Session ${sessionId} not found in chat ${chatId}`)
+    if (session.status === 'closed') return  // Already closed, idempotent
+
+    // Mark session as closed
+    await this.store.closeChatSession(sessionId)
+    this.logger.log(`[CHAT] session closed id=${sessionId} chat=${chatId}`)
+
+    // 对每个 AI 参与者触发反思和/或记忆写入（异步，不阻塞响应）
+    const participantIds = chat.participants.map(p => p.personId)
+    for (const personId of participantIds) {
+      const person = await this.store.findPerson(personId)
+      if (!person) continue
+      if (person.cognitiveType === 'HUMAN') continue
+
+      if (person.reflectionEnabled) {
+        // E3：反思 → 技能成长 + insights 写入记忆（如 memoryEnabled）
+        this.reflectionService.reflect(personId, 'session', sessionId, chatId).catch(err => {
+          this.logger.warn(`[Reflection] background reflect failed person=${personId}: ${err?.message}`)
+        })
+      } else if (person.memoryEnabled) {
+        // E2 降级：无反思则直接写原始摘要（仅当 memoryEnabled）
+        this.memoryService.summarizeAndStore(personId, chatId, sessionId).catch(err => {
+          this.logger.warn(`[Memory] background summarize failed person=${personId}: ${err?.message}`)
+        })
+      }
+    }
+  }
+
   // ── 消息发送 ───────────────────────────────────────────────────────────────
 
   /**
-   * 发送消息到 Chat
+   * 发送消息到 Chat（统一入口）
    *
    * 流程：
    * 1. 校验 Chat & 发送方参与资格
    * 2. 确定 sessionId（direct 聊天）
    * 3. 持久化消息
-   * 4. 触发接收方 AI 自动回复
+   * 4. 触发接收方 AI 自动回复（含 action 处理：todo / relay）
    * 5. 更新 Chat 时间戳
    */
   async sendMessage(chatId: string, dto: SendChatMessageDto): Promise<ChatMessageResult> {
@@ -183,14 +231,18 @@ export class ChatService {
       if (dto.sessionId) {
         sessionId = dto.sessionId
       } else {
-        // 取最新 active session
         const sessions = await this.store.findChatSessions(chatId)
-        const active = sessions.filter(s => s.status === 'active').sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0]
+        const active = sessions
+          .filter(s => s.status === 'active')
+          .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0]
         if (active) {
           sessionId = active.id
         } else {
-          // 创建默认 session
-          const s = await this.store.createChatSession({ chatId, topic: 'default', createdByPersonId: dto.fromPersonId })
+          const s = await this.store.createChatSession({
+            chatId,
+            topic: 'default',
+            createdByPersonId: dto.fromPersonId,
+          })
           sessionId = s.id
         }
       }
@@ -207,7 +259,9 @@ export class ChatService {
       mentionedIds: dto.mentionedIds ?? [],
       relayDepth,
     })
-    this.logger.log(`[CHAT] message saved id=${msg.id} chat=${chatId} from=${dto.fromPersonId} intent=${intent} depth=${relayDepth}`)
+    this.logger.log(
+      `[CHAT] message saved id=${msg.id} chat=${chatId} from=${dto.fromPersonId} intent=${intent} depth=${relayDepth}`,
+    )
 
     await this.store.touchChat(chatId)
 
@@ -223,10 +277,18 @@ export class ChatService {
         if (recipientId === dto.fromPersonId) continue
         const person = await this.store.findPerson(recipientId)
         if (!person) continue
-        if (person.cognitiveType === 'HUMAN') continue  // 真人不自动回复
-        if (!person.cognition) continue                  // 无 Cognition 则跳过
+        if (person.cognitiveType === 'HUMAN') continue
+        if (!person.cognition) continue
 
-        const reply = await this.generateAIReply(chatId, sessionId, recipientId, dto.fromPersonId, dto.content, relayDepth, chat.type as 'direct' | 'group')
+        const reply = await this.generateAIReply(
+          chatId,
+          sessionId,
+          recipientId,
+          dto.fromPersonId,
+          dto.content,
+          relayDepth,
+          chat.type as 'direct' | 'group',
+        )
         if (reply) {
           replies.push({ personId: recipientId, personName: person.name, content: reply })
         }
@@ -248,41 +310,19 @@ export class ChatService {
     chatType: 'direct' | 'group',
   ): Promise<string | null> {
     try {
-      // 为 P2P 场景构建临时 conversationId（使用 chatId+sessionId 作为上下文键）
-      // CognitionService 使用 conversationId 加载历史，我们复用旧的 Conversation 体系
-      // 这里创建一个虚拟 sessionId，让历史消息能被正确加载
-      const virtualSessionId = sessionId ? `chat:${chatId}:session:${sessionId}` : `chat:${chatId}`
-
-      // 确保 Conversation 记录存在（CognitionService 需要）
-      let conv = await this.store.findConversation(recipientId, virtualSessionId)
-      if (!conv) {
-        conv = await this.store.createConversation({
-          personId: recipientId,
-          sessionId: virtualSessionId,
-          type: 'direct',
-          status: 'active',
-        })
-      }
-
-      // 将最新消息写入该 Conversation（作为历史上下文）
-      await this.store.createMessage({
-        conversationId: conv.id,
-        role: 'user',
-        content: userMessage,
-        intent: 'CHAT',
-        senderPersonId,
-        deliveryMode: 'sync',
-      })
-
-      // 判断发送方是否也是 AI（注入防循环指令）
       const sender = await this.store.findPersonBasic(senderPersonId)
       const senderPerson = await this.store.findPerson(senderPersonId)
       const senderIsAI = senderPerson?.cognitiveType !== 'HUMAN'
+      const recipient = await this.store.findPersonBasic(recipientId)
 
-      // 生成回复（CognitionService 会构建 system prompt + 调 LLM）
-      const rawReply = await this.cognitionService.thinkInChat(
+      // 获取 Person 授权的工具描述（注入系统 Prompt，Phase T1）
+      const toolDescriptions = await this.toolService.getToolDescriptionsForPerson(recipientId).catch(() => [])
+
+      // 调用 LLM（历史直接从 ChatMessage 加载，无需虚拟 Conversation）
+      const rawReply = await this.cognitionService.thinkForChat(
         recipientId,
-        conv.id,
+        chatId,
+        sessionId,
         userMessage,
         {
           isP2P: senderIsAI,
@@ -290,23 +330,14 @@ export class ChatService {
           chatType,
           relayDepth: currentDepth,
         },
+        toolDescriptions.length > 0 ? toolDescriptions : undefined,
       )
 
       if (!rawReply) return null
 
-      // 去掉 action block（P2P 场景不执行 action，只取回复文本）
-      const cleanReply = rawReply.replace(/<action>[\s\S]*?<\/action>/gi, '').trim()
+      // 解析 action block
+      const { reply: cleanReply, action } = this.extractAction(rawReply)
       if (!cleanReply) return null
-
-      // 将 AI 回复写入 Conversation 历史
-      await this.store.createMessage({
-        conversationId: conv.id,
-        role: 'assistant',
-        content: cleanReply,
-        deliveryMode: 'sync',
-      })
-
-      await this.store.touchConversation(conv.id)
 
       // 将 AI 回复写入 ChatMessage
       await this.store.createChatMessage({
@@ -321,7 +352,33 @@ export class ChatService {
 
       await this.store.touchChat(chatId)
 
-      this.logger.log(`[CHAT] AI reply from=${recipientId} depth=${currentDepth + 1} len=${cleanReply.length}`)
+      this.logger.log(
+        `[CHAT] AI reply from=${recipient?.name ?? recipientId} depth=${currentDepth + 1} len=${cleanReply.length} action=${action?.type ?? 'none'}`,
+      )
+
+      // 处理 action：todo
+      if (action?.type === 'todo' && action.title) {
+        const todo = await this.store.createTodo({
+          personId: recipientId,
+          title: action.title,
+          description: action.description,
+          priority: action.priority ?? 50,
+          status: 'pending',
+          sourceType: 'SELF',
+          sourceId: chatId,
+          sourcePersonId: senderPersonId,
+          interruptable: true,
+          dueAt: null,
+        })
+        this.logger.log(`[CHAT] todo created id=${todo.id} title="${action.title}" for person=${recipientId}`)
+      }
+
+      // 处理 action：relay（在同一 Chat 系统内转发）
+      if (action?.type === 'relay' && action.targetPersonName && action.message && currentDepth + 1 < MAX_RELAY_DEPTH) {
+        this.logger.log(`[CHAT] relay requested target="${action.targetPersonName}" from=${recipientId}`)
+        await this.relayToPerson(recipientId, action.targetPersonName, action.message, currentDepth + 1)
+      }
+
       return cleanReply
     } catch (err: any) {
       this.logger.warn(`[CHAT] AI reply failed for person=${recipientId}: ${err?.message}`)
@@ -329,7 +386,72 @@ export class ChatService {
     }
   }
 
-  /** 确定需要收到并回复此消息的 Person ID 列表 */
+  // ── Relay ──────────────────────────────────────────────────────────────────
+
+  /** AI 主动将消息转发给另一个 Person（通过 Chat 系统） */
+  private async relayToPerson(
+    fromPersonId: string,
+    targetPersonName: string,
+    content: string,
+    relayDepth: number,
+  ) {
+    const persons = await this.store.findPersons()
+    const target =
+      persons.find(p => p.name === targetPersonName) ??
+      persons.find(p => p.name.includes(targetPersonName) || targetPersonName.includes(p.name))
+    if (!target || target.id === fromPersonId) return
+
+    // 确保两人之间存在 Direct Chat
+    let chat = await this.store.findDirectChat(fromPersonId, target.id)
+    if (!chat) {
+      const created = await this.store.createChat({
+        type: 'direct',
+        participantIds: [fromPersonId, target.id],
+        initialSessionTopic: 'default',
+        createdByPersonId: fromPersonId,
+      })
+      chat = created
+    }
+
+    // 确定 active session
+    const sessions = await this.store.findChatSessions(chat.id)
+    let sessionId: string | null = null
+    if (sessions.length > 0) {
+      const active = sessions.find(s => s.status === 'active') ?? sessions[sessions.length - 1]
+      sessionId = active.id
+    } else {
+      const newSession = await this.store.createChatSession({
+        chatId: chat.id,
+        topic: 'default',
+        createdByPersonId: fromPersonId,
+      })
+      sessionId = newSession.id
+    }
+
+    await this.store.createChatMessage({
+      chatId: chat.id,
+      sessionId,
+      fromPersonId,
+      toPersonId: target.id,
+      content,
+      intent: 'NOTIFY',
+      relayDepth,
+    })
+
+    await this.store.touchChat(chat.id)
+    this.logger.log(`[RELAY] P2P relay from=${fromPersonId} to=${target.id} chat=${chat.id} depth=${relayDepth}`)
+
+    // 触发目标 AI 自动回复（遵守 relayDepth 限制）
+    if (target.cognitiveType !== 'HUMAN' && relayDepth < MAX_RELAY_DEPTH) {
+      const targetPerson = await this.store.findPerson(target.id)
+      if (targetPerson?.cognition) {
+        await this.generateAIReply(chat.id, sessionId, target.id, fromPersonId, content, relayDepth, 'direct')
+      }
+    }
+  }
+
+  // ── 确定接收方 ─────────────────────────────────────────────────────────────
+
   private resolveRecipients(
     chat: { id: string; type: string; participants: Array<{ personId: string }> },
     dto: SendChatMessageDto,
@@ -337,33 +459,70 @@ export class ChatService {
     const allParticipants = chat.participants.map(p => p.personId)
 
     if (chat.type === 'direct') {
-      // direct chat：发给对方（唯一的另一方）
       return allParticipants.filter(id => id !== dto.fromPersonId)
     }
 
-    // group chat：按指向性确定接收者
     const recipients = new Set<string>()
 
     if (dto.toPersonId) {
-      // 定向发送：只有 toPersonId 回复
       recipients.add(dto.toPersonId)
     }
 
     if (dto.mentionedIds?.length) {
-      // @提及的人也要回复
       for (const id of dto.mentionedIds) recipients.add(id)
     }
 
     if (recipients.size === 0) {
-      // 广播：所有参与者（AI）都可能回复
-      // 注意：广播时只有 toPersonId === null 的情况，真实场景应该由 AI 自行判断是否相关
-      // 这里简化处理：不自动触发广播回复（避免所有人都回）
-      // 调用方若希望广播，应显式传 mentionedIds 或多次调用
       this.logger.log(`[CHAT] group broadcast (no specific recipient) - skipping auto-reply`)
       return []
     }
 
     return Array.from(recipients)
+  }
+
+  // ── Action Block 解析 ──────────────────────────────────────────────────────
+
+  private extractAction(rawReply: string): {
+    reply: string
+    action?: {
+      type: 'todo' | 'relay'
+      title?: string
+      description?: string
+      priority?: number
+      targetPersonName?: string
+      message?: string
+    }
+  } {
+    const match = rawReply.match(/<action>([\s\S]*?)<\/action>/i)
+    if (!match) return { reply: rawReply.trim() }
+
+    const cleanedReply = rawReply.replace(match[0], '').trim()
+    try {
+      const parsed = JSON.parse(match[1]) as {
+        type?: string
+        title?: string
+        description?: string
+        priority?: number
+        targetPersonName?: string
+        message?: string
+      }
+      if (parsed.type === 'todo' || parsed.type === 'relay') {
+        return {
+          reply: cleanedReply || rawReply.trim(),
+          action: {
+            type: parsed.type,
+            title: parsed.title,
+            description: parsed.description,
+            priority: parsed.priority,
+            targetPersonName: parsed.targetPersonName,
+            message: parsed.message,
+          },
+        }
+      }
+      return { reply: cleanedReply || rawReply.trim() }
+    } catch {
+      return { reply: cleanedReply || rawReply.trim() }
+    }
   }
 
   // ── 查询 ───────────────────────────────────────────────────────────────────

@@ -1,6 +1,7 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common'
 import { IStore } from '../storage/store.interface'
 import { toCognitionDto, toPersonDto, toSkillDto } from './person.mapper'
+import { ReflectionService } from '../reflection/reflection.service'
 import type { CreatePersonDto } from './dto/create-person.dto'
 import type {
   AddSkillDto,
@@ -11,7 +12,10 @@ import type {
 
 @Injectable()
 export class PersonService {
-  constructor(@Inject(IStore) private readonly store: IStore) {}
+  constructor(
+    @Inject(IStore) private readonly store: IStore,
+    private readonly reflectionService: ReflectionService,
+  ) {}
 
   // ─── CRUD ─────────────────────────────────────────────────────────────────
 
@@ -57,6 +61,8 @@ export class PersonService {
         ...(dto.soul?.personality !== undefined && { personality: JSON.stringify(dto.soul.personality) }),
         ...(dto.soul?.values !== undefined && { values: JSON.stringify(dto.soul.values) }),
         ...(dto.soul?.communicationStyle !== undefined && { communicationStyle: dto.soul.communicationStyle }),
+        ...(dto.memoryEnabled !== undefined && { memoryEnabled: dto.memoryEnabled }),
+        ...(dto.reflectionEnabled !== undefined && { reflectionEnabled: dto.reflectionEnabled }),
       },
       dto.cognition
         ? {
@@ -105,6 +111,10 @@ export class PersonService {
         watchModel: dto.watchModel,
         watchToken: dto.watchToken,
         watchBaseUrl: dto.watchBaseUrl,
+        embeddingProvider: dto.embeddingProvider,
+        embeddingModel: dto.embeddingModel,
+        embeddingToken: dto.embeddingToken,
+        embeddingBaseUrl: dto.embeddingBaseUrl,
       },
       {
         mode: dto.mode,
@@ -122,6 +132,10 @@ export class PersonService {
         watchModel: dto.watchModel,
         watchToken: dto.watchToken,
         watchBaseUrl: dto.watchBaseUrl,
+        embeddingProvider: dto.embeddingProvider,
+        embeddingModel: dto.embeddingModel,
+        embeddingToken: dto.embeddingToken,
+        embeddingBaseUrl: dto.embeddingBaseUrl,
       },
     )
     return toCognitionDto(cognition)
@@ -167,6 +181,13 @@ export class PersonService {
   async getTodos(personId: string, status?: string) {
     await this.assertExists(personId)
     return this.store.findTodos(personId, status)
+  }
+
+  // ─── Reflections (Phase E3) ───────────────────────────────────────────────
+
+  async getReflections(personId: string, limit = 20) {
+    await this.assertExists(personId)
+    return this.reflectionService.listReflections(personId, limit)
   }
 
   // ─── Internal helpers ─────────────────────────────────────────────────────

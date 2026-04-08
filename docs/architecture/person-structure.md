@@ -107,10 +107,13 @@ System Prompt Persona =
 - 任务结束后清空
 - 存储：Redis（TTL 与任务生命周期绑定）
 
-#### 情节记忆（Episodic Memory）
+#### 情节记忆（Episodic Memory）✅ Phase E2 已实现
 - 经历过的事件：完成的任务、参与的对话、协作的经历
+- **触发时机**：用户主动关闭 Session（话题）时，LLM 自动生成摘要并向量化存储
 - 长期积累，不主动清除
 - 存储：PostgreSQL（结构化元信息）+ pgvector（语义向量，用于检索）
+- 开关：`Person.memoryEnabled`（默认 false，需用户主动启用）
+- 配置：需要 Embedding 服务，可在 Cognition 中配置个人 Embedding 覆盖系统默认
 
 #### 知识记忆（Semantic Memory）
 - 在工作中积累的领域知识

@@ -43,6 +43,11 @@ const router = createRouter({
           component: () => import('@/views/CompanyDetailView.vue'),
         },
         {
+          path: 'tools',
+          name: 'Tools',
+          component: () => import('@/views/ToolsView.vue'),
+        },
+        {
           path: 'settings',
           name: 'Settings',
           component: () => import('@/views/SettingsView.vue'),

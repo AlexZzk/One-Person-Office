@@ -7,7 +7,9 @@ import type {
   CreateChatInput,
   CreateChatMessageInput,
   CreateCompanyInput,
+  CreateEpisodicMemoryInput,
   CreatePersonInput,
+  CreateReflectionRecordInput,
   DbChat,
   DbChatMessage,
   DbChatParticipant,
@@ -19,8 +21,10 @@ import type {
   DbCompanyWithMembers,
   DbConversation,
   DbConversationWithMessages,
+  DbEpisodicMemory,
   DbMessage,
   DbPersonWithRelations,
+  DbReflectionRecord,
   DbSkill,
   DbTodo,
   UpdateCompanyInput,
@@ -110,6 +114,8 @@ export class PrismaStore extends IStore {
         ...(data.personality !== undefined && { personality: data.personality }),
         ...(data.values !== undefined && { values: data.values }),
         ...(data.communicationStyle !== undefined && { communicationStyle: data.communicationStyle }),
+        ...(data.memoryEnabled !== undefined && { memoryEnabled: data.memoryEnabled }),
+        ...(data.reflectionEnabled !== undefined && { reflectionEnabled: data.reflectionEnabled }),
         ...(cognition && {
           cognition: {
             upsert: {
@@ -492,6 +498,116 @@ export class PrismaStore extends IStore {
       ...(src.watchModel !== undefined && { watchModel: src.watchModel }),
       ...(src.watchToken !== undefined && { watchToken: src.watchToken }),
       ...(src.watchBaseUrl !== undefined && { watchBaseUrl: src.watchBaseUrl }),
+      // Phase E2: Embedding config
+      ...(src.embeddingProvider !== undefined && { embeddingProvider: src.embeddingProvider }),
+      ...(src.embeddingModel !== undefined && { embeddingModel: src.embeddingModel }),
+      ...(src.embeddingToken !== undefined && { embeddingToken: src.embeddingToken }),
+      ...(src.embeddingBaseUrl !== undefined && { embeddingBaseUrl: src.embeddingBaseUrl }),
     }
+  }
+
+  // ── Episodic Memory (Phase E2) ─────────────────────────────────────────────
+
+  private _vectorAvailable: boolean | null = null
+
+  async isVectorAvailable(): Promise<boolean> {
+    if (this._vectorAvailable !== null) return this._vectorAvailable
+    try {
+      await this.db.$queryRaw`SELECT 1 FROM episodic_memories LIMIT 1`
+      this._vectorAvailable = true
+    } catch {
+      this._vectorAvailable = false
+    }
+    return this._vectorAvailable
+  }
+
+  async createEpisodicMemory(input: CreateEpisodicMemoryInput): Promise<DbEpisodicMemory> {
+    // Create without embedding first (Prisma ORM handles ID generation)
+    const record = await this.db.episodicMemory.create({
+      data: {
+        personId: input.personId,
+        sourceType: input.sourceType,
+        sourceId: input.sourceId,
+        chatId: input.chatId ?? null,
+        summary: input.summary,
+        importance: input.importance ?? 0.5,
+      },
+    })
+
+    // If embedding vector provided, set it via raw SQL (Unsupported type)
+    if (input.embedding?.length) {
+      const vectorStr = `[${input.embedding.join(',')}]`
+      await this.db.$executeRaw`
+        UPDATE episodic_memories SET embedding = ${vectorStr}::vector WHERE id = ${record.id}
+      `
+    }
+
+    return record as unknown as DbEpisodicMemory
+  }
+
+  async searchEpisodicMemoriesByVector(
+    personId: string,
+    embedding: number[],
+    topK = 5,
+  ): Promise<DbEpisodicMemory[]> {
+    const available = await this.isVectorAvailable()
+    if (!available) return []
+
+    const vectorStr = `[${embedding.join(',')}]`
+    const results = await this.db.$queryRaw`
+      SELECT
+        id,
+        person_id      AS "personId",
+        source_type    AS "sourceType",
+        source_id      AS "sourceId",
+        chat_id        AS "chatId",
+        summary,
+        importance,
+        access_count   AS "accessCount",
+        accessed_at    AS "accessedAt",
+        created_at     AS "createdAt"
+      FROM episodic_memories
+      WHERE person_id = ${personId}
+        AND embedding IS NOT NULL
+      ORDER BY embedding <=> ${vectorStr}::vector
+      LIMIT ${topK}
+    `
+    return results as unknown as DbEpisodicMemory[]
+  }
+
+  async findEpisodicMemories(personId: string, limit = 20): Promise<DbEpisodicMemory[]> {
+    const records = await this.db.episodicMemory.findMany({
+      where: { personId },
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+    })
+    return records as unknown as DbEpisodicMemory[]
+  }
+
+  // ── Reflection (Phase E3) ──────────────────────────────────────────────────
+
+  async createReflectionRecord(input: CreateReflectionRecordInput): Promise<DbReflectionRecord> {
+    const record = await this.db.reflectionRecord.create({
+      data: {
+        personId:    input.personId,
+        sourceType:  input.sourceType,
+        sourceId:    input.sourceId,
+        chatId:      input.chatId ?? null,
+        summary:     input.summary,
+        insights:    JSON.stringify(input.insights),
+        skillDeltas: JSON.stringify(input.skillDeltas),
+        rawOutput:   input.rawOutput ?? null,
+      },
+    })
+    return record as unknown as DbReflectionRecord
+  }
+
+  async findReflectionRecords(personId: string, limit = 20): Promise<DbReflectionRecord[]> {
+    const records = await this.db.reflectionRecord.findMany({
+      where: { personId },
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+    })
+    return records as unknown as DbReflectionRecord[]
   }
 }

@@ -5,7 +5,9 @@ import type {
   CreateChatInput,
   CreateChatMessageInput,
   CreateCompanyInput,
+  CreateEpisodicMemoryInput,
   CreatePersonInput,
+  CreateReflectionRecordInput,
   DbChat,
   DbChatMessage,
   DbChatParticipant,
@@ -17,8 +19,10 @@ import type {
   DbCompanyWithMembers,
   DbConversation,
   DbConversationWithMessages,
+  DbEpisodicMemory,
   DbMessage,
   DbPersonWithRelations,
+  DbReflectionRecord,
   DbSkill,
   DbTodo,
   UpdateCompanyInput,
@@ -129,4 +133,38 @@ export abstract class IStore {
   abstract findChatMessages(chatId: string, opts?: { sessionId?: string; limit?: number; offset?: number }): Promise<DbChatMessage[]>
   abstract countChatMessages(chatId: string, sessionId?: string): Promise<number>
   abstract touchChat(id: string): Promise<void>
+
+  // ── Episodic Memory (Phase E2) ─────────────────────────────────────────────
+
+  /**
+   * Check whether pgvector is available (PostgreSQL + pgvector extension).
+   * FileStore always returns false. PrismaStore returns false if pgvector not installed.
+   * Result is cached after first call.
+   */
+  abstract isVectorAvailable(): Promise<boolean>
+
+  /** Store a new episodic memory. Embedding is set via raw SQL if provided. */
+  abstract createEpisodicMemory(input: CreateEpisodicMemoryInput): Promise<DbEpisodicMemory>
+
+  /**
+   * Vector similarity search — returns top-K memories for personId
+   * ordered by cosine distance to the query embedding.
+   * Returns [] when pgvector is not available.
+   */
+  abstract searchEpisodicMemoriesByVector(
+    personId: string,
+    embedding: number[],
+    topK?: number,
+  ): Promise<DbEpisodicMemory[]>
+
+  /** List recent episodic memories for a person (no vector search). */
+  abstract findEpisodicMemories(personId: string, limit?: number): Promise<DbEpisodicMemory[]>
+
+  // ── Reflection (Phase E3) ──────────────────────────────────────────────────
+
+  /** Persist a reflection record (summary + insights + skill deltas). */
+  abstract createReflectionRecord(input: CreateReflectionRecordInput): Promise<DbReflectionRecord>
+
+  /** List reflection records for a person, newest first. */
+  abstract findReflectionRecords(personId: string, limit?: number): Promise<DbReflectionRecord[]>
 }

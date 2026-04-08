@@ -26,6 +26,7 @@
         <el-dropdown v-if="chat.type === 'direct'" trigger="click" @command="onSwitchSession">
           <el-button size="small" text>
             {{ activeSession ? activeSession.topic : '选择话题' }}
+            <el-tag v-if="activeSession?.status === 'closed'" size="small" type="info" style="margin-left:4px">已关闭</el-tag>
             <el-icon class="el-icon--right"><ArrowDown /></el-icon>
           </el-button>
           <template #dropdown>
@@ -41,6 +42,13 @@
               </el-dropdown-item>
               <el-dropdown-item divided command="__new__">
                 <el-icon><Plus /></el-icon> 新建话题
+              </el-dropdown-item>
+              <el-dropdown-item
+                v-if="activeSession && activeSession.status !== 'closed'"
+                command="__close__"
+                divided
+              >
+                <el-icon><CircleClose /></el-icon> 关闭当前话题（项目完成）
               </el-dropdown-item>
             </el-dropdown-menu>
           </template>
@@ -200,7 +208,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted } from 'vue'
 import {
-  ChatDotRound, UserFilled, ArrowDown, Plus, Promotion, Loading, Warning,
+  ChatDotRound, UserFilled, ArrowDown, Plus, Promotion, Loading, Warning, CircleClose,
 } from '@element-plus/icons-vue'
 import PersonAvatar from '@/components/person/PersonAvatar.vue'
 import { useChatsStore } from '@/stores/chats'
@@ -298,14 +306,33 @@ async function loadMessages() {
 }
 
 // ── Actions ────────────────────────────────────────────────────────────────
-function onSwitchSession(command: string) {
+async function onSwitchSession(command: string) {
   if (command === '__new__') {
     newSessionTopic.value = ''
     showNewSession.value = true
     return
   }
+  if (command === '__close__') {
+    await handleCloseSession()
+    return
+  }
   const s = sessions.value.find(x => x.id === command)
   if (s) { activeSession.value = s; loadMessages() }
+}
+
+async function handleCloseSession() {
+  if (!activeSession.value || activeSession.value.status === 'closed') return
+  try {
+    await chatsApi.closeSession(props.chat.id, activeSession.value.id)
+    // Update local state
+    const idx = sessions.value.findIndex(s => s.id === activeSession.value!.id)
+    if (idx >= 0) {
+      sessions.value[idx] = { ...sessions.value[idx], status: 'closed', closedAt: new Date() }
+      activeSession.value = sessions.value[idx]
+    }
+  } catch (err: any) {
+    console.error('[ChatPanel] closeSession failed:', err?.message)
+  }
 }
 
 async function handleCreateSession() {

@@ -109,6 +109,23 @@ export class UpdateCognitionDto {
   @IsOptional()
   @IsString()
   ruleEngine?: string
+
+  // Phase E2：个人 Embedding 配置（可选，覆盖系统默认）
+  @IsOptional()
+  @IsString()
+  embeddingProvider?: string  // 'openai' | 'custom'
+
+  @IsOptional()
+  @IsString()
+  embeddingModel?: string     // e.g. 'text-embedding-3-small'
+
+  @IsOptional()
+  @IsString()
+  embeddingToken?: string     // Embedding API Key
+
+  @IsOptional()
+  @IsString()
+  embeddingBaseUrl?: string   // Custom embedding endpoint (Ollama 等)
 }
 
 export class UpdatePersonDto {
@@ -126,6 +143,16 @@ export class UpdatePersonDto {
   @ValidateNested()
   @Type(() => UpdateCognitionDto)
   cognition?: UpdateCognitionDto
+
+  /** Phase E2: 是否启用跨会话情节记忆检索（需要 pgvector）*/
+  @IsOptional()
+  @IsBoolean()
+  memoryEnabled?: boolean
+
+  /** Phase E3: 是否在 Session 关闭后自动进行反思（需要 LLM 配置）*/
+  @IsOptional()
+  @IsBoolean()
+  reflectionEnabled?: boolean
 }
 
 // ─── Skill 管理 DTO ───────────────────────────────────────────────────────────

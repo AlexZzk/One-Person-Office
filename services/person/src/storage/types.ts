@@ -23,6 +23,8 @@ export type DbPerson = {
   locationRoomId: string | null
   episodicMemoryNs: string | null
   semanticMemoryNs: string | null
+  memoryEnabled: boolean        // Phase E2: 是否启用跨会话记忆检索
+  reflectionEnabled: boolean    // Phase E3: 是否在 Session 结束后自动反思
   createdAt: Date
   updatedAt: Date
 }
@@ -46,7 +48,64 @@ export type DbCognition = {
   watchToken: string | null
   watchBaseUrl: string | null
   ruleConfig: string | null
+
+  // Phase E2：个人 Embedding 配置（可选，覆盖系统默认）
+  embeddingProvider: string | null  // "openai" | "custom"; null = use system env
+  embeddingModel: string | null
+  embeddingToken: string | null
+  embeddingBaseUrl: string | null
+
   personId: string
+}
+
+// Phase E3: Reflection
+// SkillDelta: 一次反思对某个技能的影响
+export type SkillDelta = {
+  skillId: string
+  skillName: string
+  oldProficiency: number
+  newProficiency: number
+  delta: number        // newProficiency - oldProficiency (可为 0)
+  reason: string       // LLM 给出的理由
+}
+
+export type DbReflectionRecord = {
+  id: string
+  personId: string
+  sourceType: string    // "session" | "todo"
+  sourceId: string      // ChatSession.id 或 TodoItem.id
+  chatId: string | null
+  summary: string       // 发生了什么
+  insights: string      // JSON: string[]
+  skillDeltas: string   // JSON: SkillDelta[]
+  rawOutput: string | null
+  createdAt: Date
+}
+
+export interface CreateReflectionRecordInput {
+  personId: string
+  sourceType: string
+  sourceId: string
+  chatId?: string | null
+  summary: string
+  insights: string[]
+  skillDeltas: SkillDelta[]
+  rawOutput?: string
+}
+
+// Phase E2: Episodic Memory
+export type DbEpisodicMemory = {
+  id: string
+  personId: string
+  sourceType: string     // "chat_session" | "reflection"
+  sourceId: string       // ChatSession.id or ReflectionRecord.id
+  chatId: string | null
+  summary: string        // LLM-generated human-readable summary
+  // embedding is stored as vector in DB; not returned in normal queries
+  importance: number     // 0-1
+  accessCount: number
+  accessedAt: Date | null
+  createdAt: Date
 }
 
 export type DbSkill = {
@@ -248,6 +307,8 @@ export interface UpdatePersonInput {
   personality?: string
   values?: string
   communicationStyle?: string
+  memoryEnabled?: boolean
+  reflectionEnabled?: boolean
 }
 
 export interface CognitionCreateInput {
@@ -267,6 +328,11 @@ export interface CognitionCreateInput {
   watchModel?: string
   watchToken?: string
   watchBaseUrl?: string
+  // Phase E2: Embedding config
+  embeddingProvider?: string
+  embeddingModel?: string
+  embeddingToken?: string
+  embeddingBaseUrl?: string
 }
 
 export interface CognitionUpdateInput {
@@ -285,4 +351,20 @@ export interface CognitionUpdateInput {
   watchModel?: string
   watchToken?: string
   watchBaseUrl?: string
+  // Phase E2: Embedding config
+  embeddingProvider?: string
+  embeddingModel?: string
+  embeddingToken?: string
+  embeddingBaseUrl?: string
+}
+
+// Phase E2: Episodic Memory creation input
+export interface CreateEpisodicMemoryInput {
+  personId: string
+  sourceType: string       // "chat_session" | "reflection"
+  sourceId: string         // ChatSession.id or ReflectionRecord.id
+  chatId?: string | null
+  summary: string
+  embedding?: number[]     // vector (optional; stored via raw SQL if provided)
+  importance?: number      // 0-1, default 0.5
 }
