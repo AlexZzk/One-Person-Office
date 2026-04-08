@@ -35,6 +35,7 @@ import { IStore } from '../storage/store.interface'
 import { CognitionService } from '../cognition/cognition.service'
 import { MemoryService } from '../memory/memory.service'
 import { ReflectionService } from '../reflection/reflection.service'
+import { ToolService } from '../tool/tool.service'
 import type { CreateChatDto, CreateChatSessionDto } from './dto/create-chat.dto'
 import type { SendChatMessageDto } from './dto/send-chat-message.dto'
 import { mapChat } from './chat.mapper'
@@ -62,6 +63,7 @@ export class ChatService {
     private readonly cognitionService: CognitionService,
     private readonly memoryService: MemoryService,
     private readonly reflectionService: ReflectionService,
+    private readonly toolService: ToolService,
   ) {}
 
   // ── Chat 管理 ──────────────────────────────────────────────────────────────
@@ -313,6 +315,9 @@ export class ChatService {
       const senderIsAI = senderPerson?.cognitiveType !== 'HUMAN'
       const recipient = await this.store.findPersonBasic(recipientId)
 
+      // 获取 Person 授权的工具描述（注入系统 Prompt，Phase T1）
+      const toolDescriptions = await this.toolService.getToolDescriptionsForPerson(recipientId).catch(() => [])
+
       // 调用 LLM（历史直接从 ChatMessage 加载，无需虚拟 Conversation）
       const rawReply = await this.cognitionService.thinkForChat(
         recipientId,
@@ -325,6 +330,7 @@ export class ChatService {
           chatType,
           relayDepth: currentDepth,
         },
+        toolDescriptions.length > 0 ? toolDescriptions : undefined,
       )
 
       if (!rawReply) return null

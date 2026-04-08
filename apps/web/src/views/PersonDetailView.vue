@@ -200,6 +200,47 @@
           </div>
         </div>
 
+        <!-- Tab: 工具 -->
+        <div v-if="activeProfileTab === 'tools'" class="profile-section">
+          <div class="tools-header-row">
+            <span class="info-block-title">已授权工具</span>
+            <el-button text size="small" :icon="Tools" @click="showToolGrant = true">授权</el-button>
+          </div>
+          <div v-if="loadingTools" class="info-empty">加载中...</div>
+          <div v-else-if="!personTools.length" class="info-empty">暂无工具，点击「授权」为 Person 开放工具能力</div>
+          <div v-else class="person-tool-list">
+            <div v-for="tool in personTools" :key="tool.id" class="person-tool-item">
+              <div class="person-tool-info">
+                <el-tag :type="toolTypeColor(tool.type)" size="small">{{ toolTypeLabel(tool.type) }}</el-tag>
+                <span class="person-tool-name">{{ tool.name }}</span>
+              </div>
+              <el-button text type="danger" size="small" @click="handleRevokeTool(tool.id)">撤销</el-button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tool grant dialog -->
+        <el-dialog v-model="showToolGrant" title="授权工具" width="400px" append-to-body>
+          <div v-if="loadingAllTools" class="info-empty">加载中...</div>
+          <div v-else-if="!availableTools.length" class="info-empty">没有可授权的工具</div>
+          <div v-else class="grant-tool-list">
+            <div v-for="tool in availableTools" :key="tool.id" class="grant-tool-item">
+              <div class="grant-tool-info">
+                <el-tag :type="toolTypeColor(tool.type)" size="small">{{ toolTypeLabel(tool.type) }}</el-tag>
+                <span class="grant-tool-name">{{ tool.name }}</span>
+              </div>
+              <el-button
+                size="small"
+                :type="isGranted(tool.id) ? 'danger' : 'primary'"
+                @click="toggleToolGrant(tool.id)"
+              >{{ isGranted(tool.id) ? '撤销' : '授权' }}</el-button>
+            </div>
+          </div>
+          <template #footer>
+            <el-button @click="showToolGrant = false">关闭</el-button>
+          </template>
+        </el-dialog>
+
         <!-- Tab: 编辑 -->
         <div v-if="activeProfileTab === 'settings'" class="profile-section">
           <EditPersonForm :person="person" @updated="refreshPerson" />
@@ -237,8 +278,8 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, Delete, Edit, Plus, ChatDotRound, QuestionFilled } from '@element-plus/icons-vue'
-import { ElMessageBox } from 'element-plus'
+import { ArrowLeft, Delete, Edit, Plus, ChatDotRound, QuestionFilled, Tools } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import PersonAvatar from '@/components/person/PersonAvatar.vue'
 import CognitionEditDialog from '@/components/person/CognitionEditDialog.vue'
 import EditPersonForm from '@/components/person/EditPersonForm.vue'
@@ -247,6 +288,8 @@ import TodoList from '@/components/person/TodoList.vue'
 import { usePersonsStore } from '@/stores/persons'
 import { cogTypeLabel } from '@/utils/misc'
 import { getReflections } from '@/api/persons'
+import { listPersonTools, listTools, grantToolToPerson, revokeToolFromPerson } from '@/api/tools'
+import type { ToolDTO } from '@claw/shared'
 
 const route  = useRoute()
 const router = useRouter()
@@ -260,12 +303,18 @@ const togglingMemory      = ref(false)
 const togglingReflection  = ref(false)
 const reflections         = ref<any[]>([])
 const loadingReflections  = ref(false)
+const personTools         = ref<ToolDTO[]>([])
+const allTools            = ref<ToolDTO[]>([])
+const loadingTools        = ref(false)
+const loadingAllTools     = ref(false)
+const showToolGrant       = ref(false)
 
 const person = computed(() => store.current)
 
 const profileTabs = [
   { key: 'info',       label: '资料' },
   { key: 'skills',     label: '技能' },
+  { key: 'tools',      label: '工具' },
   { key: 'reflection', label: '反思' },
   { key: 'settings',   label: '编辑' },
 ]
@@ -345,8 +394,82 @@ async function handleDelete() {
   router.push('/persons')
 }
 
+function toolTypeLabel(t: string) {
+  const map: Record<string, string> = {
+    execute: '执行', search: '搜索', api: 'API',
+    storage: '存储', database: '数据库', communication: '通信', custom: '自定义',
+  }
+  return map[t] ?? t
+}
+
+function toolTypeColor(t: string): '' | 'success' | 'warning' | 'info' | 'danger' {
+  const m: Record<string, any> = {
+    execute: 'danger', search: 'success', api: '',
+    storage: 'warning', database: 'info', communication: 'success', custom: 'info',
+  }
+  return m[t] ?? 'info'
+}
+
+const availableTools = computed(() =>
+  allTools.value.filter(t => t.enabled),
+)
+
+function isGranted(toolId: string) {
+  return personTools.value.some(t => t.id === toolId)
+}
+
+async function loadPersonTools() {
+  if (!person.value) return
+  loadingTools.value = true
+  try {
+    personTools.value = await listPersonTools(person.value.id)
+  } catch {
+    personTools.value = []
+  } finally {
+    loadingTools.value = false
+  }
+}
+
+async function loadAllToolsForGrant() {
+  loadingAllTools.value = true
+  try {
+    allTools.value = await listTools()
+  } catch {
+    allTools.value = []
+  } finally {
+    loadingAllTools.value = false
+  }
+}
+
+async function toggleToolGrant(toolId: string) {
+  if (!person.value) return
+  try {
+    if (isGranted(toolId)) {
+      await revokeToolFromPerson(person.value.id, toolId)
+      personTools.value = personTools.value.filter(t => t.id !== toolId)
+    } else {
+      await grantToolToPerson(person.value.id, toolId)
+      const tool = allTools.value.find(t => t.id === toolId)
+      if (tool) personTools.value.push(tool)
+    }
+  } catch (e: any) {
+    ElMessage.error(e.message)
+  }
+}
+
+async function handleRevokeTool(toolId: string) {
+  if (!person.value) return
+  await revokeToolFromPerson(person.value.id, toolId)
+  personTools.value = personTools.value.filter(t => t.id !== toolId)
+}
+
 watch(activeProfileTab, (tab) => {
   if (tab === 'reflection') loadReflectionHistory()
+  if (tab === 'tools') loadPersonTools()
+})
+
+watch(showToolGrant, (v) => {
+  if (v) loadAllToolsForGrant()
 })
 
 onMounted(async () => {
@@ -569,4 +692,34 @@ onMounted(async () => {
   align-items: center;
   justify-content: center;
 }
+
+/* Tools tab */
+.tools-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+}
+.person-tool-list { display: flex; flex-direction: column; gap: var(--space-2); }
+.person-tool-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+}
+.person-tool-info { display: flex; align-items: center; gap: var(--space-2); }
+.person-tool-name { font-size: 12px; font-weight: 500; }
+.grant-tool-list { display: flex; flex-direction: column; gap: var(--space-2); }
+.grant-tool-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+}
+.grant-tool-info { display: flex; align-items: center; gap: var(--space-2); }
+.grant-tool-name { font-size: 12px; }
 </style>

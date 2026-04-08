@@ -1,0 +1,47 @@
+{
+  "id": "shell-runner",
+  "name": "Shell 执行器",
+  "type": "execute",
+  "description": "执行 shell 命令并返回 stdout/stderr。适用于文件操作、脚本执行、系统信息查询等场景。注意：仅在受信任的环境中授权给 Person 使用。",
+  "version": "1.0.0",
+  "handler": "shell-runner",
+  "handlerType": "builtin",
+  "inputSchema": {
+    "type": "object",
+    "required": ["command"],
+    "properties": {
+      "command": {
+        "type": "string",
+        "description": "要执行的 shell 命令"
+      },
+      "cwd": {
+        "type": "string",
+        "description": "工作目录（默认为服务当前目录）"
+      },
+      "timeout": {
+        "type": "number",
+        "description": "超时时间（毫秒），默认 30000",
+        "default": 30000
+      },
+      "env": {
+        "type": "object",
+        "description": "额外的环境变量",
+        "additionalProperties": { "type": "string" }
+      }
+    }
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "success": { "type": "boolean" },
+      "stdout": { "type": "string" },
+      "stderr": { "type": "string" },
+      "exitCode": { "type": "number" },
+      "duration": { "type": "number" },
+      "command": { "type": "string" }
+    }
+  },
+  "config": {
+    "timeout": 30000
+  }
+}

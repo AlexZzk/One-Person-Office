@@ -17,10 +17,14 @@ import {
   UpdatePersonDto,
   UpdateSkillDto,
 } from './dto/update-person.dto'
+import { ToolService } from '../tool/tool.service'
 
 @Controller('persons')
 export class PersonController {
-  constructor(private readonly personService: PersonService) {}
+  constructor(
+    private readonly personService: PersonService,
+    private readonly toolService: ToolService,
+  ) {}
 
   // ─── Person CRUD ──────────────────────────────────────────────────────────
 
@@ -171,5 +175,36 @@ export class PersonController {
     @Query('limit') limit?: string,
   ) {
     return this.personService.getReflections(id, limit ? parseInt(limit, 10) : 20)
+  }
+
+  // ─── Tools (Phase T1) ────────────────────────────────────────────────────
+
+  /**
+   * 获取 Person 已授权的工具列表
+   * GET /persons/:id/tools
+   */
+  @Get(':id/tools')
+  getTools(@Param('id') id: string) {
+    return this.toolService.listPersonTools(id)
+  }
+
+  /**
+   * 授权工具给 Person
+   * POST /persons/:id/tools/:toolId
+   */
+  @Post(':id/tools/:toolId')
+  @HttpCode(204)
+  grantTool(@Param('id') id: string, @Param('toolId') toolId: string) {
+    return this.toolService.grantTool(id, toolId)
+  }
+
+  /**
+   * 撤销 Person 的工具授权
+   * DELETE /persons/:id/tools/:toolId
+   */
+  @Delete(':id/tools/:toolId')
+  @HttpCode(204)
+  revokeTool(@Param('id') id: string, @Param('toolId') toolId: string) {
+    return this.toolService.revokeTool(id, toolId)
   }
 }

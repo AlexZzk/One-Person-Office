@@ -82,6 +82,7 @@ model Person {
   companyMemberships CompanyMember[]
   chatParticipations ChatParticipant[]
   episodicMemories   EpisodicMemory[]         // Phase E2
+  toolAuthorizations PersonToolAuthorization[] // Phase T1
 
   @@map("persons")
 }
@@ -314,6 +315,75 @@ model ReflectionRecord {
 
   @@index([personId])
   @@map("reflection_records")
+}
+
+// =============================================================================
+// 工具模块 Phase T1
+// =============================================================================
+
+model Tool {
+  id           String   @id @default(cuid())
+  name         String
+  type         String   // "search"|"execute"|"storage"|"api"|"database"|"communication"|"custom"
+  description  String
+  version      String   @default("1.0.0")
+
+  // 处理器配置
+  handler      String   // 内置 handler id (e.g. "shell-runner") 或对应 webhook 的标识
+  handlerType  String   @default("builtin") // "builtin" | "webhook"
+  handlerUrl   String?  // handlerType=webhook 时填写
+
+  // Schema（JSON 字符串）
+  inputSchema  String   @default("{}")
+  outputSchema String   @default("{}")
+
+  // 额外配置（JSON：timeout, env[]）
+  config       String   @default("{}")
+
+  enabled      Boolean  @default(true)
+  builtIn      Boolean  @default(false) // true = 随系统内置，不可删除
+
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  authorizations PersonToolAuthorization[]
+  executions     ToolExecution[]
+
+  @@map("tools")
+}
+
+model PersonToolAuthorization {
+  id        String   @id @default(cuid())
+  personId  String
+  toolId    String
+  grantedAt DateTime @default(now())
+
+  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+  tool   Tool   @relation(fields: [toolId], references: [id], onDelete: Cascade)
+
+  @@unique([personId, toolId])
+  @@index([personId])
+  @@index([toolId])
+  @@map("person_tool_authorizations")
+}
+
+model ToolExecution {
+  id        String    @id @default(cuid())
+  toolId    String
+  personId  String?   // null = 直接调用（非 Person 触发）
+  input     String    @default("{}")  // JSON
+  output    String?                   // JSON ToolOutput
+  status    String    @default("pending") // "pending"|"running"|"success"|"error"
+  error     String?
+  duration  Int?      // ms
+  startedAt DateTime  @default(now())
+  endedAt   DateTime?
+
+  tool Tool @relation(fields: [toolId], references: [id], onDelete: Cascade)
+
+  @@index([toolId])
+  @@index([personId])
+  @@map("tool_executions")
 }
 
 // =============================================================================

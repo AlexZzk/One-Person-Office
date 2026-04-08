@@ -50,6 +50,7 @@ export class CognitionService {
     sessionId: string | null,
     userMessage: string,
     chatCtx?: ChatContext,
+    toolDescriptions?: string[],
   ): Promise<string> {
     // 1. 加载 Person（SOUL + Cognition）
     const person = await this.store.findPerson(personId)
@@ -81,7 +82,7 @@ export class CognitionService {
     }
 
     // 3. 构建 system prompt
-    const basePrompt = this.buildSystemPrompt(person)
+    const basePrompt = this.buildSystemPrompt(person, toolDescriptions)
     const p2pSuffix  = chatCtx ? this.buildP2PInstruction(chatCtx) : ''
 
     // 3a. 注入情节记忆（仅当 memoryEnabled 且 pgvector 可用时）
@@ -147,7 +148,7 @@ export class CognitionService {
     personality: string
     values: string
     communicationStyle?: string | null
-  }): string {
+  }, toolDescriptions?: string[]): string {
     const personality: string[] = JSON.parse(person.personality)
     const values: string[]      = JSON.parse(person.values)
 
@@ -184,6 +185,14 @@ export class CognitionService {
       '<action>{"type":"relay","targetPersonName":"...","message":"..."}</action>',
     )
     lines.push('Never output more than one <action> block. Omit the block entirely if no action is needed.')
+
+    // Phase T1: 注入工具能力声明
+    if (toolDescriptions && toolDescriptions.length > 0) {
+      lines.push('\n\n--- Available Tools ---')
+      lines.push('You have access to the following tools that can be executed on your behalf:')
+      toolDescriptions.forEach(desc => lines.push(`• ${desc}`))
+      lines.push('When you need to use a tool, mention it naturally in your response. Tool execution is handled by the system.')
+    }
 
     return lines.join('\n')
   }
