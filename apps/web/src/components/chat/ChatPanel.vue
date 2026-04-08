@@ -253,8 +253,12 @@ const chatTitle = computed(() => {
 })
 
 const canSend = computed(() => {
-  if (props.chat.type === 'group') return !!props.supervisorPersonId
-  return false // direct AI-to-AI chats are view-only for supervisor
+  if (!props.supervisorPersonId) return false
+  if (props.chat.type === 'group') return true
+  // Direct chat: allow if the current user (supervisorPersonId) is a participant
+  // This covers HUMAN → AI and HUMAN → HUMAN direct chats.
+  // Pure AI-to-AI chats have no HUMAN supervisorPersonId, so they remain view-only.
+  return props.chat.participants.some(p => p.personId === props.supervisorPersonId)
 })
 
 const personMap = computed(() => {

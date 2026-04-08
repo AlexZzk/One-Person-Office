@@ -42,9 +42,17 @@ export class ToolService implements OnModuleInit {
   // ── CRUD ──────────────────────────────────────────────────────────────────
 
   async listTools(): Promise<ToolDTO[]> {
-    if (!this.db) return []
-    const tools = await this.db.tool.findMany({ orderBy: { createdAt: 'asc' } })
-    return tools.map(this.toDTO)
+    if (!this.db) {
+      // Fallback: return tools from in-memory discovered manifests when DB is unavailable
+      return this.registry.getDiscoveredManifests().map(m => this.manifestToDTO(m))
+    }
+    try {
+      const tools = await this.db.tool.findMany({ orderBy: { createdAt: 'asc' } })
+      return tools.map((t: any) => this.toDTO(t))
+    } catch (err: any) {
+      this.logger.warn(`[ToolService] DB query failed, falling back to manifests: ${err.message}`)
+      return this.registry.getDiscoveredManifests().map(m => this.manifestToDTO(m))
+    }
   }
 
   async getTool(id: string): Promise<ToolDTO> {
@@ -251,6 +259,27 @@ export class ToolService implements OnModuleInit {
       builtIn: t.builtIn,
       createdAt: t.createdAt.toISOString(),
       updatedAt: t.updatedAt.toISOString(),
+    }
+  }
+
+  private manifestToDTO(m: any): ToolDTO {
+    return {
+      id: m.id,              // manifest id doubles as the DTO id in no-DB mode
+      name: m.name,
+      type: m.type as any,
+      description: m.description,
+      version: m.version ?? '1.0.0',
+      handler: m.handler ?? m.id,
+      handlerType: (m.handlerType ?? 'builtin') as any,
+      handlerUrl: m.handlerUrl,
+      inputSchema: m.inputSchema ?? {},
+      outputSchema: m.outputSchema ?? {},
+      configSchema: m.configSchema ?? {},
+      config: m.config ?? {},
+      enabled: true,
+      builtIn: true,
+      createdAt: new Date(0).toISOString(),
+      updatedAt: new Date(0).toISOString(),
     }
   }
 
