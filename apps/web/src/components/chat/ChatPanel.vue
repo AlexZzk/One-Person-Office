@@ -89,26 +89,21 @@
           v-for="msg in messages"
           :key="msg.id"
           class="message-row"
-          :class="{ 'is-mine': chat.type === 'group' && msg.fromPersonId === supervisorPersonId }"
+          :class="{ 'is-mine': msg.fromPersonId === supervisorPersonId }"
         >
           <PersonAvatar
-            v-if="!(chat.type === 'group' && msg.fromPersonId === supervisorPersonId)"
+            v-if="msg.fromPersonId !== supervisorPersonId"
             :name="senderName(msg.fromPersonId)"
             :type="senderType(msg.fromPersonId)"
             size="sm"
             class="msg-avatar"
           />
           <div class="msg-body">
-            <!-- sender row -->
-            <div class="msg-sender-row" v-if="!(chat.type === 'group' && msg.fromPersonId === supervisorPersonId)">
+            <!-- sender row (only for others' messages) -->
+            <div class="msg-sender-row" v-if="msg.fromPersonId !== supervisorPersonId">
               <span class="msg-sender">{{ senderName(msg.fromPersonId) }}</span>
-              <!-- group: show @recipient or @所有人 -->
-              <template v-if="chat.type === 'group'">
-                <span v-if="msg.toPersonId" class="msg-at">@{{ senderName(msg.toPersonId) }}</span>
-                <span v-else class="msg-at-all">@所有人</span>
-              </template>
             </div>
-            <div class="bubble" :class="{ mine: chat.type === 'group' && msg.fromPersonId === supervisorPersonId }">
+            <div class="bubble" :class="{ mine: msg.fromPersonId === supervisorPersonId }">
               {{ msg.content }}
             </div>
             <div class="msg-meta">
@@ -127,23 +122,19 @@
 
     <!-- Input area (only when supervisor can send) -->
     <div v-if="canSend" class="input-area">
-      <!-- @mention selector for group chats -->
-      <div v-if="chat.type === 'group'" class="mention-row">
-        <span class="mention-label">@</span>
-        <el-select
-          v-model="targetPersonId"
-          placeholder="所有人"
-          clearable
-          size="small"
-          style="width: 180px"
+      <!-- Inline @mention popup (group only) -->
+      <div
+        v-if="chat.type === 'group' && mentionQuery !== null && mentionList.length > 0"
+        class="mention-popup"
+      >
+        <div
+          v-for="option in mentionList"
+          :key="option.personId ?? '__all__'"
+          class="mention-option"
+          @mousedown.prevent="selectMentionOption(option)"
         >
-          <el-option
-            v-for="p in chat.participants.filter(p => p.personId !== supervisorPersonId)"
-            :key="p.personId"
-            :label="p.personName"
-            :value="p.personId"
-          />
-        </el-select>
+          <span class="mention-at">@</span>{{ option.personName }}
+        </div>
       </div>
 
       <div class="input-row">
@@ -151,10 +142,12 @@
           v-model="inputText"
           type="textarea"
           :rows="2"
-          placeholder="输入消息… (Enter 发送 · Shift+Enter 换行)"
+          :placeholder="chat.type === 'group' ? '输入消息… 输入 @ 可提及成员 · Enter 发送 · Shift+Enter 换行' : '输入消息… (Enter 发送 · Shift+Enter 换行)'"
           resize="none"
-          @keydown.enter.exact.prevent="handleSend"
+          @input="handleTextInput"
+          @keydown.enter.exact.prevent="handleEnterKey"
           @keydown.enter.shift.exact="() => {}"
+          @keydown.esc="closeMention"
         />
         <button
           class="send-btn"
@@ -242,12 +235,13 @@ const creatingSession  = ref(false)
 const showAddMember    = ref(false)
 const addMemberPersonId = ref<string | null>(null)
 
+// Inline @mention state (group chats only)
+const mentionQuery       = ref<string | null>(null)
+const mentionAnchorIndex = ref(-1)
+
 // ── Computed ───────────────────────────────────────────────────────────────
 const chatTitle = computed(() => {
   if (props.chat.type === 'group') return props.chat.name ?? '群聊'
-  // direct: show the other person's name
-  const other = props.chat.participants.find(p => p.personId !== props.supervisorPersonId)
-    ?? props.chat.participants[0]
   const names = props.chat.participants.map(p => p.personName).join(' & ')
   return names
 })
@@ -255,9 +249,6 @@ const chatTitle = computed(() => {
 const canSend = computed(() => {
   if (!props.supervisorPersonId) return false
   if (props.chat.type === 'group') return true
-  // Direct chat: allow if the current user (supervisorPersonId) is a participant
-  // This covers HUMAN → AI and HUMAN → HUMAN direct chats.
-  // Pure AI-to-AI chats have no HUMAN supervisorPersonId, so they remain view-only.
   return props.chat.participants.some(p => p.personId === props.supervisorPersonId)
 })
 
@@ -273,6 +264,20 @@ const availableToAdd = computed(() =>
   personsStore.list.filter(p => !props.chat.participants.some(cp => cp.personId === p.id))
 )
 
+/** Filtered list for inline @mention popup */
+const mentionList = computed(() => {
+  if (props.chat.type !== 'group' || mentionQuery.value === null) return []
+  const q = mentionQuery.value.toLowerCase()
+  const options: Array<{ personId: string | null; personName: string }> = [
+    { personId: null, personName: '所有人' },
+    ...props.chat.participants
+      .filter(p => p.personId !== props.supervisorPersonId)
+      .map(p => ({ personId: p.personId, personName: p.personName })),
+  ]
+  if (!q) return options
+  return options.filter(p => p.personName.toLowerCase().includes(q))
+})
+
 // ── Helpers ────────────────────────────────────────────────────────────────
 function senderName(id: string): string {
   return personMap.value.get(id)?.name ?? id.slice(-6)
@@ -280,9 +285,54 @@ function senderName(id: string): string {
 function senderType(id: string): string {
   return personMap.value.get(id)?.type ?? 'AI'
 }
-function parsedMentions(msg: ChatMessageDTO): string[] {
-  if (Array.isArray(msg.mentionedIds)) return msg.mentionedIds
-  try { return JSON.parse(msg.mentionedIds as unknown as string) } catch { return [] }
+
+// ── Inline @mention ────────────────────────────────────────────────────────
+function handleTextInput() {
+  if (props.chat.type !== 'group') return
+  const text = inputText.value
+  // Detect trailing @ followed by non-space characters (no @ inside)
+  const match = text.match(/@([^\s@]*)$/)
+  if (match) {
+    mentionQuery.value = match[1]
+    mentionAnchorIndex.value = match.index!
+  } else {
+    closeMention()
+  }
+}
+
+function closeMention() {
+  mentionQuery.value = null
+  mentionAnchorIndex.value = -1
+}
+
+function selectMentionOption(option: { personId: string | null; personName: string }) {
+  const atIdx = mentionAnchorIndex.value
+  if (atIdx >= 0) {
+    inputText.value = inputText.value.slice(0, atIdx) + `@${option.personName} `
+  }
+  targetPersonId.value = option.personId
+  closeMention()
+  nextTick(() => {
+    const el = document.querySelector('.el-textarea__inner') as HTMLTextAreaElement | null
+    if (el) {
+      el.focus()
+      const len = inputText.value.length
+      el.setSelectionRange(len, len)
+    }
+  })
+}
+
+function handleEnterKey() {
+  // If mention popup is open, select first option on Enter
+  if (mentionQuery.value !== null) {
+    if (mentionList.value.length > 0) {
+      selectMentionOption(mentionList.value[0])
+    } else {
+      closeMention()
+    }
+    return
+  }
+  handleSend()
 }
 
 // ── Data loading ───────────────────────────────────────────────────────────
@@ -328,7 +378,6 @@ async function handleCloseSession() {
   if (!activeSession.value || activeSession.value.status === 'closed') return
   try {
     await chatsApi.closeSession(props.chat.id, activeSession.value.id)
-    // Update local state
     const idx = sessions.value.findIndex(s => s.id === activeSession.value!.id)
     if (idx >= 0) {
       sessions.value[idx] = { ...sessions.value[idx], status: 'closed', closedAt: new Date() }
@@ -359,14 +408,25 @@ async function handleCreateSession() {
 async function handleSend() {
   const text = inputText.value.trim()
   if (!text || sending.value || !props.supervisorPersonId) return
+
+  // Validate targetPersonId is still referenced in the text content
+  let toPersonId = targetPersonId.value
+  if (toPersonId) {
+    const person = props.chat.participants.find(p => p.personId === toPersonId)
+    if (person && !text.includes(`@${person.personName}`)) {
+      toPersonId = null
+    }
+  }
+
   inputText.value = ''
+  targetPersonId.value = null
   sending.value = true
   try {
     await chatsApi.sendChatMessage(props.chat.id, {
       fromPersonId: props.supervisorPersonId,
       content: text,
       intent: 'CHAT',
-      toPersonId: targetPersonId.value ?? null,
+      toPersonId: toPersonId ?? null,
       mentionedIds: [],
       sessionId: activeSession.value?.id ?? null,
     })
@@ -395,6 +455,9 @@ watch(() => props.chat.id, async () => {
   sessions.value = []
   activeSession.value = null
   messages.value = []
+  mentionQuery.value = null
+  mentionAnchorIndex.value = -1
+  targetPersonId.value = null
   await loadSessions()
   await loadMessages()
 })
@@ -477,8 +540,6 @@ watch(() => props.chat.id, async () => {
   padding: 0 var(--space-1);
 }
 .msg-sender { font-weight: 600; color: var(--color-text-secondary); }
-.msg-at { color: var(--color-primary); font-weight: 500; }
-.msg-at-all { color: var(--color-text-tertiary); }
 
 .bubble {
   padding: var(--space-3) var(--space-4);
@@ -510,16 +571,43 @@ watch(() => props.chat.id, async () => {
 
 /* Input */
 .input-area {
+  position: relative;
   border-top: 1px solid var(--color-border);
   background: var(--color-bg-surface);
   padding: var(--space-3) var(--space-5);
   display: flex; flex-direction: column; gap: var(--space-2);
   flex-shrink: 0;
 }
-.mention-row {
-  display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap;
+
+/* Inline @mention popup */
+.mention-popup {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: var(--space-5);
+  right: var(--space-5);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+  max-height: 200px;
+  overflow-y: auto;
+  z-index: 100;
 }
-.mention-label { font-size: 12px; color: var(--color-text-tertiary); }
+.mention-option {
+  display: flex; align-items: center;
+  padding: var(--space-2) var(--space-3);
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--color-text-primary);
+  transition: background var(--transition-fast);
+}
+.mention-option:hover { background: var(--color-bg-hover); }
+.mention-at {
+  color: var(--color-primary);
+  font-weight: 600;
+  margin-right: 2px;
+}
+
 .input-row { display: flex; gap: var(--space-3); align-items: flex-end; }
 :deep(.el-textarea__inner) {
   border-radius: var(--radius-md); resize: none;

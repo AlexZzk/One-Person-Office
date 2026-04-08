@@ -210,6 +210,9 @@ export class CognitionService {
     }
     if (ctx.chatType === 'group') {
       lines.push('You are in a group chat. Only respond to messages directed at you or where your expertise is clearly needed.')
+      if (ctx.senderName) {
+        lines.push(`When replying, start your message with "@${ctx.senderName}，" to clearly indicate who you are addressing.`)
+      }
     }
     return lines.join('\n')
   }
