@@ -42,16 +42,24 @@ export class ToolService implements OnModuleInit {
   // ── CRUD ──────────────────────────────────────────────────────────────────
 
   async listTools(): Promise<ToolDTO[]> {
-    if (!this.db) {
-      // Fallback: return tools from in-memory discovered manifests when DB is unavailable
-      return this.registry.getDiscoveredManifests().map(m => this.manifestToDTO(m))
-    }
+    const manifests = this.registry.getDiscoveredManifests()
+
+    // Manifests are the ground truth — tool list always works without DB
+    const baseList = manifests.map(m => this.manifestToDTO(m))
+    if (!this.db || !baseList.length) return baseList
+
+    // When DB is available, enrich with persistent id + enabled override
     try {
-      const tools = await this.db.tool.findMany({ orderBy: { createdAt: 'asc' } })
-      return tools.map((t: any) => this.toDTO(t))
+      const dbTools = await this.db.tool.findMany()
+      const byHandler = new Map<string, any>(dbTools.map((t: any) => [t.handler, t]))
+      return baseList.map(dto => {
+        const db = byHandler.get(dto.handler)
+        if (!db) return dto
+        return { ...dto, id: db.id as string, enabled: db.enabled as boolean }
+      })
     } catch (err: any) {
-      this.logger.warn(`[ToolService] DB query failed, falling back to manifests: ${err.message}`)
-      return this.registry.getDiscoveredManifests().map(m => this.manifestToDTO(m))
+      this.logger.warn(`[ToolService] DB enrichment failed, using manifest data: ${err.message}`)
+      return baseList
     }
   }
 
