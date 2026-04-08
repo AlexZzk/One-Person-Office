@@ -336,6 +336,7 @@ model Tool {
   // Schema（JSON 字符串）
   inputSchema  String   @default("{}")
   outputSchema String   @default("{}")
+  configSchema String   @default("{}") // 授权给 Person 时需填写的配置项声明（账号、密钥等）
 
   // 额外配置（JSON：timeout, env[]）
   config       String   @default("{}")
@@ -356,6 +357,7 @@ model PersonToolAuthorization {
   id        String   @id @default(cuid())
   personId  String
   toolId    String
+  config    String   @default("{}") // JSON: Person 填写的工具配置（账号/密钥等，加密存储）
   grantedAt DateTime @default(now())
 
   person Person @relation(fields: [personId], references: [id], onDelete: Cascade)

@@ -15,6 +15,7 @@ export interface ToolDTO {
   handlerUrl?: string
   inputSchema: Record<string, unknown>
   outputSchema: Record<string, unknown>
+  configSchema: Record<string, unknown>  // declares per-person config fields
   config: Record<string, unknown>
   enabled: boolean
   builtIn: boolean
@@ -46,7 +47,16 @@ export interface UpdateToolDTO {
 
 export interface ExecuteToolDTO {
   input: Record<string, unknown>
-  personId?: string
+  personId?: string  // when set, loads person's auth config and passes to handler
+}
+
+export interface GrantToolDTO {
+  config?: Record<string, unknown>  // person's credentials/settings for this tool
+}
+
+/** ToolDTO extended with the person's stored auth config */
+export interface PersonToolDTO extends ToolDTO {
+  authConfig: Record<string, unknown>
 }
 
 export interface ToolExecutionDTO {

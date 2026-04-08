@@ -1,7 +1,7 @@
 import { Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common'
 import { ToolRegistryService } from './tool-registry.service'
 import { ToolRunnerService } from './tool-runner.service'
-import type { CreateToolDTO, UpdateToolDTO, ToolDTO, ToolExecutionDTO, ExecuteToolDTO } from '@claw/shared'
+import type { CreateToolDTO, UpdateToolDTO, ToolDTO, ToolExecutionDTO, ExecuteToolDTO, PersonToolDTO } from '@claw/shared'
 
 /**
  * ToolService — 工具模块业务逻辑
@@ -96,7 +96,21 @@ export class ToolService implements OnModuleInit {
   async executeTool(id: string, dto: ExecuteToolDTO): Promise<{ output: unknown; executionId: string | null; duration: number }> {
     const tool = await this.findOrFail(id)
     if (!tool.enabled) throw new Error(`Tool "${tool.name}" is disabled`)
-    const { output, executionId, duration } = await this.runner.run(tool, dto.input, dto.personId)
+
+    // Load person's stored auth config when personId is provided
+    let authConfig: Record<string, unknown> = {}
+    if (dto.personId && this.db) {
+      try {
+        const auth = await this.db.personToolAuthorization.findUnique({
+          where: { personId_toolId: { personId: dto.personId, toolId: id } },
+        })
+        if (auth?.config) authConfig = this.parseJson(auth.config)
+      } catch {
+        // ignore — proceed without auth config
+      }
+    }
+
+    const { output, executionId, duration } = await this.runner.run(tool, dto.input, dto.personId, authConfig)
     return { output, executionId, duration }
   }
 
@@ -123,22 +137,26 @@ export class ToolService implements OnModuleInit {
 
   // ── Person-Tool 授权 ───────────────────────────────────────────────────────
 
-  async listPersonTools(personId: string): Promise<ToolDTO[]> {
+  async listPersonTools(personId: string): Promise<PersonToolDTO[]> {
     if (!this.db) return []
     const auths = await this.db.personToolAuthorization.findMany({
       where: { personId },
       include: { tool: true },
     })
-    return auths.map((a: any) => this.toDTO(a.tool))
+    return auths.map((a: any) => ({
+      ...this.toDTO(a.tool),
+      authConfig: this.parseJson(a.config),
+    }))
   }
 
-  async grantTool(personId: string, toolId: string): Promise<void> {
+  async grantTool(personId: string, toolId: string, config?: Record<string, unknown>): Promise<void> {
     this.requireDb()
     await this.findOrFail(toolId)
+    const configJson = JSON.stringify(config ?? {})
     await this.db.personToolAuthorization.upsert({
       where: { personId_toolId: { personId, toolId } },
-      create: { personId, toolId },
-      update: {},
+      create: { personId, toolId, config: configJson },
+      update: { config: configJson },
     })
   }
 
@@ -189,6 +207,7 @@ export class ToolService implements OnModuleInit {
             handlerUrl: m.handlerUrl ?? null,
             inputSchema: JSON.stringify(m.inputSchema ?? {}),
             outputSchema: JSON.stringify(m.outputSchema ?? {}),
+            configSchema: JSON.stringify(m.configSchema ?? {}),
             config: JSON.stringify(m.config ?? {}),
             enabled: true,
             builtIn: true,
@@ -226,6 +245,7 @@ export class ToolService implements OnModuleInit {
       handlerUrl: t.handlerUrl ?? undefined,
       inputSchema: this.parseJson(t.inputSchema),
       outputSchema: this.parseJson(t.outputSchema),
+      configSchema: this.parseJson(t.configSchema ?? '{}'),
       config: this.parseJson(t.config),
       enabled: t.enabled,
       builtIn: t.builtIn,

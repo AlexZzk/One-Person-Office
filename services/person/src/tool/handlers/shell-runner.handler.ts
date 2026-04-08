@@ -25,7 +25,7 @@ export interface ShellInput {
 export class ShellRunnerHandler implements IToolHandler {
   private readonly logger = new Logger(ShellRunnerHandler.name)
 
-  async execute(input: Record<string, unknown>): Promise<ToolOutput> {
+  async execute(input: Record<string, unknown>, _config: Record<string, unknown> = {}): Promise<ToolOutput> {
     const { command, cwd, timeout = 30000, env } = input as unknown as ShellInput
 
     if (!command || typeof command !== 'string') {

@@ -18,6 +18,7 @@ import {
   UpdateSkillDto,
 } from './dto/update-person.dto'
 import { ToolService } from '../tool/tool.service'
+import type { GrantToolDTO } from '@claw/shared'
 
 @Controller('persons')
 export class PersonController {
@@ -189,13 +190,18 @@ export class PersonController {
   }
 
   /**
-   * 授权工具给 Person
+   * 授权工具给 Person（可选：同时保存 Person 的工具配置）
    * POST /persons/:id/tools/:toolId
+   * Body: { config?: Record<string, unknown> }
    */
   @Post(':id/tools/:toolId')
   @HttpCode(204)
-  grantTool(@Param('id') id: string, @Param('toolId') toolId: string) {
-    return this.toolService.grantTool(id, toolId)
+  grantTool(
+    @Param('id') id: string,
+    @Param('toolId') toolId: string,
+    @Body() dto: GrantToolDTO = {},
+  ) {
+    return this.toolService.grantTool(id, toolId, dto.config)
   }
 
   /**

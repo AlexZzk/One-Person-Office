@@ -3,6 +3,10 @@ import { join } from 'path'
 import { existsSync, readdirSync, readFileSync } from 'fs'
 import { ShellRunnerHandler } from './handlers/shell-runner.handler'
 import { HttpRequestHandler } from './handlers/http-request.handler'
+import { EmailHandler } from './handlers/email.handler'
+import { BrowserAutomationHandler } from './handlers/browser-automation.handler'
+import { PdfHandler } from './handlers/pdf.handler'
+import { OfficeHandler } from './handlers/office.handler'
 import { WebhookHandler } from './handlers/webhook.handler'
 import type { IToolHandler } from './interfaces/tool-handler.interface'
 
@@ -17,6 +21,7 @@ export interface ToolManifest {
   handlerUrl?: string
   inputSchema?: Record<string, unknown>
   outputSchema?: Record<string, unknown>
+  configSchema?: Record<string, unknown>  // declares per-person config fields
   config?: Record<string, unknown>
 }
 
@@ -45,13 +50,21 @@ export class ToolRegistryService implements OnModuleInit {
   constructor(
     private readonly shellHandler: ShellRunnerHandler,
     private readonly httpHandler: HttpRequestHandler,
+    private readonly emailHandler: EmailHandler,
+    private readonly browserHandler: BrowserAutomationHandler,
+    private readonly pdfHandler: PdfHandler,
+    private readonly officeHandler: OfficeHandler,
   ) {}
 
   onModuleInit() {
     // 注册内置 handler
     this.register('shell-runner', this.shellHandler)
     this.register('http-request', this.httpHandler)
-    this.logger.log('[ToolRegistry] registered built-in handlers: shell-runner, http-request')
+    this.register('email', this.emailHandler)
+    this.register('browser-automation', this.browserHandler)
+    this.register('pdf', this.pdfHandler)
+    this.register('office', this.officeHandler)
+    this.logger.log('[ToolRegistry] registered built-in handlers: shell-runner, http-request, email, browser-automation, pdf, office')
 
     // 扫描 tools/ 目录
     this.discoverManifests()

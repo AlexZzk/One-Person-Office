@@ -22,7 +22,7 @@ export interface HttpInput {
 export class HttpRequestHandler implements IToolHandler {
   private readonly logger = new Logger(HttpRequestHandler.name)
 
-  async execute(input: Record<string, unknown>): Promise<ToolOutput> {
+  async execute(input: Record<string, unknown>, _config: Record<string, unknown> = {}): Promise<ToolOutput> {
     const { url, method = 'GET', headers = {}, body, timeout = 15000 } = input as unknown as HttpInput
 
     if (!url || typeof url !== 'string') {

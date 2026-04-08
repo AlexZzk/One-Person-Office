@@ -1,5 +1,5 @@
 import client from './client'
-import type { ToolDTO, CreateToolDTO, UpdateToolDTO, ExecuteToolDTO, ToolExecutionDTO } from '@claw/shared'
+import type { ToolDTO, PersonToolDTO, CreateToolDTO, UpdateToolDTO, ExecuteToolDTO, ToolExecutionDTO } from '@claw/shared'
 
 export function listTools() {
   return client.get<ToolDTO[]>('/tools').then(r => r.data)
@@ -30,11 +30,11 @@ export function getToolExecutions(id: string, limit = 20) {
 }
 
 export function listPersonTools(personId: string) {
-  return client.get<ToolDTO[]>(`/persons/${personId}/tools`).then(r => r.data)
+  return client.get<PersonToolDTO[]>(`/persons/${personId}/tools`).then(r => r.data)
 }
 
-export function grantToolToPerson(personId: string, toolId: string) {
-  return client.post(`/persons/${personId}/tools/${toolId}`)
+export function grantToolToPerson(personId: string, toolId: string, config?: Record<string, unknown>) {
+  return client.post(`/persons/${personId}/tools/${toolId}`, { config })
 }
 
 export function revokeToolFromPerson(personId: string, toolId: string) {

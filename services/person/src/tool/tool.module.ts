@@ -1,6 +1,10 @@
 import { Logger, Module } from '@nestjs/common'
 import { ShellRunnerHandler } from './handlers/shell-runner.handler'
 import { HttpRequestHandler } from './handlers/http-request.handler'
+import { EmailHandler } from './handlers/email.handler'
+import { BrowserAutomationHandler } from './handlers/browser-automation.handler'
+import { PdfHandler } from './handlers/pdf.handler'
+import { OfficeHandler } from './handlers/office.handler'
 import { ToolRegistryService } from './tool-registry.service'
 import { ToolRunnerService } from './tool-runner.service'
 import { ToolService } from './tool.service'
@@ -20,6 +24,10 @@ import { ToolController } from './tool.controller'
   providers: [
     ShellRunnerHandler,
     HttpRequestHandler,
+    EmailHandler,
+    BrowserAutomationHandler,
+    PdfHandler,
+    OfficeHandler,
     ToolRegistryService,
     ToolRunnerService,
     ToolService,
