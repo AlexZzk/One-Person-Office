@@ -275,18 +275,18 @@ export class FileStore extends IStore {
   async createTodo(data: {
     personId: string; title: string; description?: string; priority: number;
     status: string; sourceType: string; sourceId?: string; sourcePersonId?: string | null;
-    interruptable: boolean; dueAt?: Date | null
+    interruptable: boolean; dueAt?: Date | null; waitingChatId?: string | null
   }): Promise<DbTodo> {
     const todo = {
       id: this.id(), description: null, sourceId: null, sourcePersonId: null, dueAt: null,
-      startedAt: null, completedAt: null, ...data, createdAt: this.now(),
+      startedAt: null, completedAt: null, waitingChatId: null, ...data, createdAt: this.now(),
     }
     this.data.todos[todo.id] = todo
     this.save()
     return todo
   }
 
-  async updateTodo(id: string, data: { status?: string; startedAt?: Date | null; completedAt?: Date | null }): Promise<DbTodo> {
+  async updateTodo(id: string, data: { status?: string; startedAt?: Date | null; completedAt?: Date | null; waitingChatId?: string | null }): Promise<DbTodo> {
     const todo = this.data.todos[id]
     if (!todo) throw new Error(`Todo ${id} not found`)
     Object.assign(todo, data)

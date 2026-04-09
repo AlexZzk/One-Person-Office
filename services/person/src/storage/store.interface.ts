@@ -82,11 +82,13 @@ export abstract class IStore {
     sourcePersonId?: string | null
     interruptable: boolean
     dueAt?: Date | null
+    waitingChatId?: string | null
   }): Promise<DbTodo>
   abstract updateTodo(id: string, data: {
     status?: string
     startedAt?: Date | null
     completedAt?: Date | null
+    waitingChatId?: string | null
   }): Promise<DbTodo>
 
   // ── Person Activity (Worker Engine) ───────────────────────────────────────

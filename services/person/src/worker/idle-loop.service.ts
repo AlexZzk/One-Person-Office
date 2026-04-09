@@ -50,11 +50,12 @@ export class IdleLoopService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * 一次调度循环：
-   *   1. 加载所有 ACTIVE AI/ROBOT Person（有 Cognition）
-   *   2. 筛选 activityStatus='idle' 的 Person
-   *   3. 对每个 idle Person，查找最高优先级 pending Todo
-   *   4. 原子锁定（markBusy + updateTodo startedAt）
-   *   5. 异步派发 ExecutorService.execute()（不 await，不阻塞循环）
+   *   1. 检查所有 waiting_reply Todo，若对应 chat 已有新回复则恢复为 pending
+   *   2. 加载所有 ACTIVE AI/ROBOT Person（有 Cognition）
+   *   3. 筛选 activityStatus='idle' 的 Person
+   *   4. 对每个 idle Person，查找最高优先级 pending Todo
+   *   5. 原子锁定（markBusy + updateTodo startedAt）
+   *   6. 异步派发 ExecutorService.execute()（不 await，不阻塞循环）
    */
   private async tick(): Promise<void> {
     if (this.running) {
@@ -64,6 +65,9 @@ export class IdleLoopService implements OnModuleInit, OnModuleDestroy {
     this.running = true
 
     try {
+      // ── Step 1: 检查 waiting_reply Todo，有新回复则恢复
+      await this.resumeWaitingTodos()
+
       const persons = await this.store.findPersons({ status: 'ACTIVE' })
       const idleAI = persons.filter(
         p => p.cognitiveType !== 'HUMAN' && p.cognition && p.activityStatus === 'idle',
@@ -81,6 +85,50 @@ export class IdleLoopService implements OnModuleInit, OnModuleDestroy {
       this.logger.warn(`[IdleLoop] tick error: ${err?.message}`)
     } finally {
       this.running = false
+    }
+  }
+
+  /**
+   * 检查所有处于 waiting_reply 状态的 Todo：
+   *   - 若 waitingChatId 的 chat 中存在 startedAt 之后由其他人发送的新消息
+   *   - 则将 todo 恢复为 pending（下次 tick 时 idle Person 可以继续执行）
+   */
+  private async resumeWaitingTodos(): Promise<void> {
+    try {
+      // 获取所有 ACTIVE AI Person
+      const persons = await this.store.findPersons({ status: 'ACTIVE' })
+      const aiPersons = persons.filter(p => p.cognitiveType !== 'HUMAN' && p.cognition)
+
+      for (const person of aiPersons) {
+        const waitingTodos = await this.store.findTodos(person.id, 'waiting_reply')
+        for (const todo of waitingTodos) {
+          if (!todo.waitingChatId || !todo.startedAt) continue
+
+          try {
+            // 查找 chat 中 startedAt 之后的消息（取最近 20 条，在内存中过滤）
+            const recentMsgs = await this.store.findChatMessages(todo.waitingChatId, { limit: 20 })
+            const suspendedAt = new Date(todo.startedAt)
+
+            // 找到由其他人（非 todo.personId 本人）发送的、时间在挂起之后的新消息
+            const newReply = recentMsgs.find(
+              m => m.fromPersonId !== todo.personId && new Date(m.createdAt) > suspendedAt,
+            )
+
+            if (newReply) {
+              // 有新回复 → 恢复 todo 为 pending，保留 waitingChatId 供执行器读取上下文
+              await this.store.updateTodo(todo.id, { status: 'pending' })
+              this.logger.log(
+                `[IdleLoop] resumed waiting_reply todo="${todo.title}" person=${person.name} ` +
+                `(reply from=${newReply.fromPersonId} at=${newReply.createdAt})`,
+              )
+            }
+          } catch (err: any) {
+            this.logger.warn(`[IdleLoop] resumeWaiting failed todo=${todo.id}: ${err?.message}`)
+          }
+        }
+      }
+    } catch (err: any) {
+      this.logger.warn(`[IdleLoop] resumeWaitingTodos error: ${err?.message}`)
     }
   }
 

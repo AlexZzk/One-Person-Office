@@ -416,6 +416,7 @@ model TodoItem {
   title       String
   description String?
   priority    Int      @default(50)
+  // status: "pending" | "in_progress" | "waiting_reply" | "done" | "deferred"
   status      String   @default("pending")
 
   sourceType     String
@@ -424,6 +425,9 @@ model TodoItem {
 
   interruptable Boolean   @default(true)
   dueAt         DateTime?
+
+  // ask_colleague 动作使用：任务挂起等待某个 Chat 中的回复时记录该 chatId
+  waitingChatId String?
 
   createdAt   DateTime  @default(now())
   startedAt   DateTime?

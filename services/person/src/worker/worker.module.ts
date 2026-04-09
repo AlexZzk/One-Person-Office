@@ -17,6 +17,7 @@ import { Module } from '@nestjs/common'
 import { StorageModule } from '../storage/storage.module'
 import { ToolModule } from '../tool/tool.module'
 import { MemoryModule } from '../memory/memory.module'
+import { ChatModule } from '../chat/chat.module'
 import { CognitionService } from '../cognition/cognition.service'
 import { PersonStateService } from './person-state.service'
 import { ExecutorService } from './executor.service'
@@ -27,6 +28,7 @@ import { IdleLoopService } from './idle-loop.service'
     StorageModule,
     ToolModule,
     MemoryModule,
+    ChatModule,  // 提供 ChatService（供 ExecutorService.ask_colleague 使用）
   ],
   providers: [
     CognitionService,

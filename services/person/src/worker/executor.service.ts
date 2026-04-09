@@ -16,6 +16,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common'
 import { IStore } from '../storage/store.interface'
 import { CognitionService, TaskExecutionContext } from '../cognition/cognition.service'
 import { ToolService } from '../tool/tool.service'
+import { ChatService } from '../chat/chat.service'
 import { PersonStateService } from './person-state.service'
 import type { DbPersonWithRelations, DbTodo } from '../storage/types'
 
@@ -23,10 +24,10 @@ const MAX_STEPS = 5
 const EXECUTION_TIMEOUT_MS = 5 * 60 * 1000  // 5 minutes
 
 export interface WorkerAction {
-  action: 'complete' | 'send_message' | 'use_tool' | 'create_subtodo' | 'defer'
+  action: 'complete' | 'send_message' | 'ask_colleague' | 'use_tool' | 'create_subtodo' | 'defer'
   // complete
   result?: string
-  // send_message
+  // send_message / ask_colleague
   targetPersonName?: string
   content?: string
   // use_tool
@@ -48,6 +49,7 @@ export class ExecutorService {
     @Inject(IStore) private readonly store: IStore,
     private readonly cognition: CognitionService,
     private readonly toolService: ToolService,
+    private readonly chatService: ChatService,
     private readonly personState: PersonStateService,
   ) {}
 
@@ -74,6 +76,9 @@ export class ExecutorService {
       ? (await this.store.findPersonBasic(todo.sourcePersonId))?.name
       : undefined
 
+    // ── 若 todo 从 waiting_reply 恢复，找出触发恢复的那条新回复
+    const resumedWithReply = await this.loadResumedReply(person.id, todo)
+
     // ── 超时保障
     const timeoutHandle = setTimeout(async () => {
       if (!completed) {
@@ -85,7 +90,13 @@ export class ExecutorService {
 
     try {
       for (let step = 1; step <= MAX_STEPS; step++) {
-        const ctx: TaskExecutionContext = { sourcePersonName, recentMessages, executionHistory }
+        // 仅第一步注入 resumedWithReply（后续步骤不重复注入，避免干扰）
+        const ctx: TaskExecutionContext = {
+          sourcePersonName,
+          recentMessages,
+          executionHistory,
+          resumedWithReply: step === 1 ? resumedWithReply : undefined,
+        }
 
         // ── LLM 思考
         let rawResponse: string
@@ -113,7 +124,7 @@ export class ExecutorService {
         executionHistory!.push({ step, thought: rawResponse.split('<execution>')[0].trim().slice(0, 300), action: action.action, result: stepResult })
 
         // 终止动作：退出循环
-        if (['complete', 'defer', 'create_subtodo'].includes(action.action)) {
+        if (['complete', 'defer', 'create_subtodo', 'ask_colleague'].includes(action.action)) {
           completed = true
           return
         }
@@ -151,6 +162,9 @@ export class ExecutorService {
 
       case 'send_message':
         return this.handleSendMessage(person, todo, action)
+
+      case 'ask_colleague':
+        return this.handleAskColleague(person, todo, action)
 
       case 'use_tool':
         return this.handleUseTool(person, todo, action)
@@ -229,6 +243,61 @@ export class ExecutorService {
 
     this.logger.log(`[Executor] send_message from=${person.name} to=${target.name}`)
     return `Message sent to ${target.name}`
+  }
+
+  /**
+   * ask_colleague: 向同事发送 CHAT 消息并挂起 Todo，等待对方回复。
+   *
+   * 与 send_message 的区别：
+   *   - 通过 ChatService.sendMessage 发送（intent=CHAT，relayDepth=0）
+   *   - 对方 AI 会正常触发自动回复
+   *   - Todo 状态改为 waiting_reply + 记录 waitingChatId
+   *   - IdleLoop 定期检测该 chat 是否有新回复，有则将 todo 恢复为 pending
+   */
+  private async handleAskColleague(person: DbPersonWithRelations, todo: DbTodo, action: WorkerAction): Promise<string | undefined> {
+    if (!action.targetPersonName || !action.content) {
+      this.logger.warn(`[Executor] ask_colleague missing targetPersonName or content`)
+      return undefined
+    }
+
+    const persons = await this.store.findPersons()
+    const target = persons.find(p => p.name === action.targetPersonName)
+      ?? persons.find(p => p.name.includes(action.targetPersonName!) || action.targetPersonName!.includes(p.name))
+
+    if (!target) {
+      this.logger.warn(`[Executor] ask_colleague: target "${action.targetPersonName}" not found`)
+      return `Person "${action.targetPersonName}" not found`
+    }
+
+    // 通过 ChatService 找到或创建 Direct Chat（保证 session 存在）
+    const chatResult = await this.chatService.findOrCreateDirectChat(
+      person.id,
+      target.id,
+      'default',
+      person.id,
+    )
+
+    // 记录挂起时间点（用于之后检测「此时间点之后」是否有新回复）
+    const suspendedAt = new Date()
+
+    // 通过 ChatService.sendMessage 发送，CHAT intent + relayDepth=0，触发对方 AI 自动回复
+    await this.chatService.sendMessage(chatResult.id, {
+      fromPersonId: person.id,
+      toPersonId: target.id,
+      content: action.content,
+      intent: 'CHAT',
+      _relayDepth: 0,
+    })
+
+    // 挂起 todo：记录等待的 chatId，IdleLoop 检测到新消息后恢复
+    await this.store.updateTodo(todo.id, {
+      status: 'waiting_reply',
+      waitingChatId: chatResult.id,
+      startedAt: suspendedAt,
+    })
+
+    this.logger.log(`[Executor] ask_colleague from=${person.name} to=${target.name} chat=${chatResult.id} todo=${todo.id} → waiting_reply`)
+    return `Asked ${target.name}, task suspended pending reply`
   }
 
   /** use_tool: 调用已授权工具（Step 6） */
@@ -348,6 +417,34 @@ export class ExecutorService {
       })
     } catch {
       return []
+    }
+  }
+
+  /**
+   * 若 todo 是从 waiting_reply 状态恢复的，找出触发恢复的回复消息。
+   * 返回 { fromPersonName, content } 供 LLM 上下文注入；否则返回 undefined。
+   */
+  private async loadResumedReply(
+    personId: string,
+    todo: DbTodo,
+  ): Promise<TaskExecutionContext['resumedWithReply']> {
+    if (!todo.waitingChatId || !todo.startedAt) return undefined
+
+    try {
+      const msgs = await this.store.findChatMessages(todo.waitingChatId, { limit: 20 })
+      const suspendedAt = new Date(todo.startedAt)
+      const reply = msgs.find(
+        m => m.fromPersonId !== personId && new Date(m.createdAt) > suspendedAt,
+      )
+      if (!reply) return undefined
+
+      const sender = await this.store.findPersonBasic(reply.fromPersonId)
+      return {
+        fromPersonName: sender?.name ?? reply.fromPersonId,
+        content: reply.content,
+      }
+    } catch {
+      return undefined
     }
   }
 
