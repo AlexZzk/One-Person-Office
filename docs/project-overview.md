@@ -201,3 +201,9 @@ Company ←──关联──► Tool     （可选，公司可无工具）
 | model_preference | 偏好的 AI 厂商和模型型号，属于 Person，随 Person 转移 |
 | 待激活状态 | Person 转移后 token 清空，需新拥有者配置凭证后方可恢复工作 |
 | 全局唯一 ID | 跨系统唯一标识实体，为 Web3 资产化预留 |
+
+---
+
+## 十、补充设计文档
+
+- [Workspace 协作流设计（Person -> Company Shared）](./architecture/workspace-flow.md)

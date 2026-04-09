@@ -17,6 +17,7 @@
 7. [Person 详情页](#7-person-详情页)
 8. [系统设置](#8-系统设置)
 9. [前端架构说明](#9-前端架构说明)
+10. [Company 页面重构规划](#10-company-页面重构规划)
 
 ---
 
@@ -510,3 +511,11 @@ await chat.loadHistory(personId, sessionId)  // 加载历史
 /persons/:id?tab=todos → 直接打开任务 Tab
 /settings             → SettingsView
 ```
+
+---
+
+## 10. Company 页面重构规划
+
+为承载 Workspace / MR 审核流程，系统采用“PR 独立一级菜单 + Company 页面聚焦管理配置”的方案。详细规划见：
+
+- [Company 页面重构规划（含 Workspace / MR）](./architecture/company-workspace-ui-plan.md)

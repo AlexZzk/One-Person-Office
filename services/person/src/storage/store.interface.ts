@@ -8,6 +8,9 @@ import type {
   CreateEpisodicMemoryInput,
   CreatePersonInput,
   CreateReflectionRecordInput,
+  CreateWorkspaceCommitInput,
+  CreateWorkspacePushRequestInput,
+  CreateWorkspaceSnapshotInput,
   DbChat,
   DbChatMessage,
   DbChatParticipant,
@@ -25,6 +28,11 @@ import type {
   DbReflectionRecord,
   DbSkill,
   DbTodo,
+  DbWorkspaceCommit,
+  DbWorkspacePushRequest,
+  DbWorkspaceReview,
+  DbWorkspaceSnapshot,
+  ListWorkspacePushRequestsFilter,
   UpdateCompanyInput,
   UpdatePersonInput,
 } from './types'
@@ -127,7 +135,7 @@ export abstract class IStore {
 
   // ── CompanyMember ──────────────────────────────────────────────────────────
   abstract addMember(input: AddMemberInput): Promise<DbCompanyMember>
-  abstract updateMember(id: string, data: { role?: string; title?: string }): Promise<DbCompanyMember>
+  abstract updateMember(id: string, data: { role?: string; title?: string; workspacePath?: string }): Promise<DbCompanyMember>
   abstract removeMember(id: string): Promise<void>
   abstract findMember(companyId: string, personId: string): Promise<DbCompanyMember | null>
   abstract findMemberById(id: string): Promise<DbCompanyMember | null>
@@ -135,6 +143,42 @@ export abstract class IStore {
   abstract findPersonCompanies(personId: string): Promise<DbCompanyMember[]>
   /** 查询某公司的官方团队群聊（companyId 标记） */
   abstract findCompanyGroupChat(companyId: string): Promise<DbChatWithDetails | null>
+
+  // ── Workspace collaboration ────────────────────────────────────────────────
+  abstract createWorkspaceSnapshot(input: CreateWorkspaceSnapshotInput): Promise<DbWorkspaceSnapshot>
+  abstract findLatestWorkspaceSnapshot(companyId: string, refName: string): Promise<DbWorkspaceSnapshot | null>
+  abstract createWorkspaceCommit(input: CreateWorkspaceCommitInput): Promise<DbWorkspaceCommit>
+  abstract findWorkspaceCommitsByBranch(
+    companyId: string,
+    personId: string,
+    branch: string,
+  ): Promise<DbWorkspaceCommit[]>
+  abstract createWorkspacePushRequest(input: CreateWorkspacePushRequestInput): Promise<DbWorkspacePushRequest>
+  abstract listWorkspacePushRequests(
+    companyId: string,
+    status?: string,
+  ): Promise<DbWorkspacePushRequest[]>
+  abstract listAllWorkspacePushRequests(filter?: ListWorkspacePushRequestsFilter): Promise<DbWorkspacePushRequest[]>
+  abstract findWorkspacePushRequest(id: string): Promise<DbWorkspacePushRequest | null>
+  abstract updateWorkspacePushRequest(
+    id: string,
+    data: Partial<{
+      status: string
+      reviewComment: string | null
+      reviewedByPersonId: string | null
+      reviewedAt: Date | null
+      mergedByPersonId: string | null
+      mergedAt: Date | null
+    }>,
+  ): Promise<DbWorkspacePushRequest>
+  abstract createWorkspaceReview(data: {
+    companyId: string
+    pushRequestId: string
+    reviewerPersonId: string
+    decision: string
+    comment?: string | null
+  }): Promise<DbWorkspaceReview>
+  abstract listWorkspaceReviews(pushRequestId: string): Promise<DbWorkspaceReview[]>
 
   // ── Chat ───────────────────────────────────────────────────────────────────
   abstract findDirectChat(personAId: string, personBId: string): Promise<DbChat | null>

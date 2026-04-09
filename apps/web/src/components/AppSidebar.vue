@@ -58,7 +58,7 @@ import { computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import {
   OfficeBuilding, Grid, User, ChatDotRound,
-  DataAnalysis, Setting, DArrowLeft, DArrowRight, Tools,
+  DataAnalysis, Setting, DArrowLeft, DArrowRight, Tools, Connection,
 } from '@element-plus/icons-vue'
 
 defineProps<{ collapsed: boolean }>()
@@ -82,6 +82,7 @@ const navGroups = computed<Array<{ label: string; items: NavItem[] }>>(() => [
       { path: '/dashboard', label: '总览',    icon: Grid },
       { path: '/persons',   label: 'Persons', icon: User },
       { path: '/companies', label: '公司',    icon: OfficeBuilding },
+      { path: '/pull-requests', label: 'PR', icon: Connection },
       { path: '/chat',      label: '会话',    icon: ChatDotRound },
       { path: '/tools',     label: '工具库',  icon: Tools },
     ],
