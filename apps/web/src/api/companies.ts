@@ -6,6 +6,14 @@ import type {
   UpdateCompanyDTO,
   AddMemberDTO,
   UpdateMemberDTO,
+  WorkspaceCommitDTO,
+  WorkspaceCommitResultDTO,
+  WorkspacePushRequestDTO,
+  WorkspaceSyncDTO,
+  WorkspaceSyncResultDTO,
+  CreateWorkspacePushRequestDTO,
+  ReviewWorkspacePushRequestDTO,
+  MergeWorkspacePushRequestDTO,
 } from '@claw/shared'
 
 // ─── Company CRUD ─────────────────────────────────────────────────────────────
@@ -56,4 +64,46 @@ export function getOrCreateGroupChat(companyId: string, creatorPersonId: string)
 
 export function getWorkspace(companyId: string) {
   return client.get<any>(`/companies/${companyId}/workspace`).then((r) => r.data)
+}
+
+// ─── Workspace Collaboration (Skeleton) ──────────────────────────────────────
+
+export function syncWorkspace(companyId: string, dto: WorkspaceSyncDTO) {
+  return client.post<WorkspaceSyncResultDTO>(`/companies/${companyId}/workspace/sync`, dto).then((r) => r.data)
+}
+
+export function createWorkspaceCommit(companyId: string, dto: WorkspaceCommitDTO) {
+  return client.post<WorkspaceCommitResultDTO>(`/companies/${companyId}/workspace/commits`, dto).then((r) => r.data)
+}
+
+export function createWorkspacePushRequest(companyId: string, dto: CreateWorkspacePushRequestDTO) {
+  return client.post<WorkspacePushRequestDTO>(`/companies/${companyId}/workspace/push-requests`, dto).then((r) => r.data)
+}
+
+export function listWorkspacePushRequests(
+  companyId: string,
+  status?: WorkspacePushRequestDTO['status'],
+) {
+  return client.get<WorkspacePushRequestDTO[]>(`/companies/${companyId}/workspace/push-requests`, {
+    params: { status },
+  }).then((r) => r.data)
+}
+
+export function reviewWorkspacePushRequest(
+  companyId: string,
+  pushRequestId: string,
+  dto: ReviewWorkspacePushRequestDTO,
+) {
+  return client.post<WorkspacePushRequestDTO>(`/companies/${companyId}/workspace/push-requests/${pushRequestId}/reviews`, dto).then((r) => r.data)
+}
+
+export function mergeWorkspacePushRequest(
+  companyId: string,
+  pushRequestId: string,
+  dto: MergeWorkspacePushRequestDTO,
+) {
+  return client.post<WorkspacePushRequestDTO & { sharedSnapshotId: string; mergedRef: string }>(
+    `/companies/${companyId}/workspace/push-requests/${pushRequestId}/merge`,
+    dto,
+  ).then((r) => r.data)
 }
