@@ -528,6 +528,10 @@ watch(() => props.chat.id, async () => {
 onBeforeUnmount(() => {
   if (autoRefreshTimer) clearInterval(autoRefreshTimer)
 })
+
+onBeforeUnmount(() => {
+  if (autoRefreshTimer) clearInterval(autoRefreshTimer)
+})
 </script>
 
 <style scoped>
