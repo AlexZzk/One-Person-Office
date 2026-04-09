@@ -23,6 +23,16 @@ export interface ChatContext {
   relayDepth: number
 }
 
+/** Worker Engine 任务执行模式的上下文 */
+export interface TaskExecutionContext {
+  /** 委派任务的人的名字（用于提示词） */
+  sourcePersonName?: string
+  /** 最近的相关消息（文本列表，已格式化） */
+  recentMessages?: string[]
+  /** 本次执行循环中已完成的步骤历史 */
+  executionHistory?: Array<{ step: number; thought: string; action: string; result?: string }>
+}
+
 @Injectable()
 export class CognitionService {
   private readonly logger = new Logger(CognitionService.name)
@@ -139,6 +149,54 @@ export class CognitionService {
     return result.content
   }
 
+  /**
+   * Worker Engine 入口：让 Person 以任务执行模式思考并决定下一步行动
+   *
+   * 与 thinkForChat 的区别：
+   *   - 聚焦于"完成一项任务"，而非"回应一条消息"
+   *   - 系统提示明确告知可用动作（complete/send_message/use_tool/defer）
+   *   - 要求 LLM 输出一个 <execution> 结构化块
+   */
+  async thinkForTask(
+    personId: string,
+    todo: { id: string; title: string; description?: string | null; sourceType: string; priority: number },
+    ctx: TaskExecutionContext,
+    toolDescriptions?: string[],
+  ): Promise<string> {
+    const person = await this.store.findPerson(personId)
+    if (!person) throw new NotFoundException(`Person ${personId} not found`)
+
+    const cog = person.cognition
+    if (!cog) throw new UnprocessableEntityException(`Person "${person.name}" has no Cognition`)
+    if (cog.mode !== 'LLM') throw new UnprocessableEntityException(`Person "${person.name}" uses RULE mode`)
+    if (!cog.llmProvider || !cog.llmModel) throw new UnprocessableEntityException(`Person "${person.name}" missing LLM config`)
+    if (cog.llmProvider !== 'custom' && !cog.llmToken) throw new UnprocessableEntityException(`Person "${person.name}" missing LLM token`)
+
+    // 构建任务执行专用系统提示
+    const systemPrompt = this.buildTaskSystemPrompt(person, todo, ctx, toolDescriptions)
+
+    // 构建用户消息（执行历史 + 当前步骤请求）
+    const userMessage = this.buildTaskUserMessage(todo, ctx)
+
+    const customOptions =
+      cog.llmProvider === 'custom' && cog.customBaseUrl
+        ? { baseUrl: cog.customBaseUrl, skipSsl: cog.customSkipSsl ?? false, bypassProxy: cog.customBypassProxy ?? false, noProxy: cog.customNoProxy || undefined }
+        : undefined
+
+    const llmProvider = createLLMProvider(cog.llmProvider, customOptions)
+    this.logger.log(`[LLM/Task] person=${person.name} todo="${todo.title}" step=${(ctx.executionHistory?.length ?? 0) + 1}`)
+
+    const result = await llmProvider.call({
+      model: cog.llmModel,
+      apiKey: cog.llmToken ?? '',
+      systemPrompt,
+      messages: [],
+      userMessage,
+    })
+
+    return result.content
+  }
+
   // ─── System Prompt 构建 ────────────────────────────────────────────────────
 
   private buildSystemPrompt(person: {
@@ -235,8 +293,90 @@ export class CognitionService {
     })
 
     return messages.map(m => ({
-      role: m.fromPersonId === personId ? 'assistant' : 'user',
+      role: m.fromPersonId === personId ? 'assistant' : 'user' as 'assistant' | 'user',
       content: m.content,
     }))
+  }
+
+  // ─── 任务执行模式 Prompt 构建 ────────────────────────────────────────────────
+
+  private buildTaskSystemPrompt(
+    person: { name: string; role: string; backstory?: string | null; personality: string; values: string; communicationStyle?: string | null },
+    todo: { title: string; description?: string | null; sourceType: string; priority: number },
+    ctx: TaskExecutionContext,
+    toolDescriptions?: string[],
+  ): string {
+    const personality: string[] = JSON.parse(person.personality)
+    const values: string[]      = JSON.parse(person.values)
+    const lines: string[]       = []
+
+    lines.push(`You are ${person.name}, a ${person.role}.`)
+    if (person.backstory) lines.push(`\nBackground: ${person.backstory}`)
+    if (personality.length) lines.push(`\nPersonality traits: ${personality.join(', ')}.`)
+    if (values.length)      lines.push(`Core values: ${values.join(', ')}.`)
+    if (person.communicationStyle) lines.push(`\nCommunication style: ${person.communicationStyle}`)
+
+    lines.push('\n\n--- TASK EXECUTION MODE ---')
+    lines.push('You are NOT in a conversation. You are autonomously executing a work task.')
+    lines.push('Think through how to best accomplish it, then output exactly ONE <execution> block.')
+
+    lines.push('\n--- Current Task ---')
+    lines.push(`Title: ${todo.title}`)
+    if (todo.description) lines.push(`Description: ${todo.description}`)
+    if (ctx.sourcePersonName) lines.push(`Assigned by: ${ctx.sourcePersonName}`)
+    lines.push(`Priority: ${todo.priority}/100`)
+
+    if (toolDescriptions && toolDescriptions.length > 0) {
+      lines.push('\n--- Available Tools ---')
+      toolDescriptions.forEach(d => lines.push(`• ${d}`))
+    }
+
+    lines.push('\n--- Your Action Options ---')
+    lines.push('Complete the task (when you have a direct answer or have finished):')
+    lines.push('  <execution>{"action":"complete","result":"what was accomplished"}</execution>')
+    lines.push('')
+    lines.push('Send a message to a colleague (to ask, report, or coordinate):')
+    lines.push('  <execution>{"action":"send_message","targetPersonName":"Name","content":"message text"}</execution>')
+    lines.push('')
+    lines.push('Use a tool (to perform a concrete action):')
+    lines.push('  <execution>{"action":"use_tool","toolId":"tool-id","input":{}}</execution>')
+    lines.push('')
+    lines.push('Break into a sub-task (when the task needs to be split further):')
+    lines.push('  <execution>{"action":"create_subtodo","title":"...","description":"...","priority":50}</execution>')
+    lines.push('')
+    lines.push('Defer (when you lack information or are blocked):')
+    lines.push('  <execution>{"action":"defer","reason":"why you cannot proceed now"}</execution>')
+    lines.push('')
+    lines.push('IMPORTANT: Output exactly one <execution> block at the end of your response. No more.')
+
+    return lines.join('\n')
+  }
+
+  private buildTaskUserMessage(
+    todo: { title: string; description?: string | null },
+    ctx: TaskExecutionContext,
+  ): string {
+    const parts: string[] = []
+
+    if (ctx.recentMessages && ctx.recentMessages.length > 0) {
+      parts.push('--- Recent Context ---')
+      parts.push(ctx.recentMessages.join('\n'))
+      parts.push('')
+    }
+
+    if (ctx.executionHistory && ctx.executionHistory.length > 0) {
+      parts.push('--- Steps Already Taken This Session ---')
+      for (const h of ctx.executionHistory) {
+        parts.push(`Step ${h.step}: ${h.action}`)
+        if (h.result) parts.push(`  Result: ${h.result}`)
+      }
+      parts.push('')
+    }
+
+    parts.push(`Now proceed with: "${todo.title}"`)
+    if (todo.description) parts.push(`Details: ${todo.description}`)
+    parts.push('What is your next action?')
+
+    return parts.join('\n')
   }
 }

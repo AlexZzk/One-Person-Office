@@ -405,7 +405,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Plus, Search, ArrowLeft, Delete, Edit, Setting, ChatDotRound } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -724,7 +724,18 @@ watch(showToolGrant, (v) => {
   if (v) loadAllToolsForGrantDialog()
 })
 
-onMounted(() => store.fetchAll())
+// ── Activity status polling (refreshes every 15s to reflect Worker Engine changes) ─
+let pollTimer: ReturnType<typeof setInterval> | null = null
+
+onMounted(() => {
+  store.fetchAll()
+  // Silently poll every 15s to reflect Worker Engine activity status changes
+  pollTimer = setInterval(() => store.refreshAll(), 15_000)
+})
+
+onUnmounted(() => {
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
+})
 </script>
 
 <style scoped>

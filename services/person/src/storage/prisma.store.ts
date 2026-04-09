@@ -202,6 +202,18 @@ export class PrismaStore extends IStore {
     return this.db.todoItem.create({ data: data as any }) as unknown as DbTodo
   }
 
+  async updateTodo(id: string, data: { status?: string; startedAt?: Date | null; completedAt?: Date | null }): Promise<DbTodo> {
+    return this.db.todoItem.update({ where: { id }, data: data as any }) as unknown as DbTodo
+  }
+
+  // ── Person Activity (Worker Engine) ───────────────────────────────────────
+
+  async updatePersonActivity(id: string, data: {
+    activityStatus: string; currentActivity?: string | null; isOnline?: boolean; lastSeenAt?: Date
+  }): Promise<void> {
+    await this.db.person.update({ where: { id }, data: data as any })
+  }
+
   // ── Conversations ──────────────────────────────────────────────────────────
 
   async findConversation(personId: string, sessionId: string): Promise<DbConversation | null> {

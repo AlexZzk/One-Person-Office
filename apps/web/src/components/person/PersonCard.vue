@@ -24,6 +24,15 @@
       </span>
     </div>
 
+    <!-- Activity status (AI/ROBOT only) -->
+    <div v-if="person.cognitiveType !== 'HUMAN' && person.state" class="activity-row">
+      <span class="activity-dot" :class="activityDotClass" />
+      <span class="activity-label">{{ activityLabel }}</span>
+      <span v-if="person.state.activityStatus === 'busy' && person.state.currentActivity" class="activity-task">
+        {{ person.state.currentActivity }}
+      </span>
+    </div>
+
     <!-- Footer -->
     <div class="card-footer">
       <div class="footer-left">
@@ -67,6 +76,25 @@ const statusLabel = computed(() =>
 
 const typeColor = computed(() => {
   return { AI: '#5E6AD2', HUMAN: '#0EA5E9', ROBOT: '#8B5CF6' }[props.person.cognitiveType] ?? '#6B7280'
+})
+
+const activityDotClass = computed(() => {
+  const s = props.person.state?.activityStatus
+  if (s === 'busy') return 'dot-busy'
+  if (s === 'reflecting') return 'dot-reflecting'
+  if (s === 'idle') return 'dot-idle'
+  return 'dot-offline'
+})
+
+const activityLabel = computed(() => {
+  const map: Record<string, string> = {
+    idle: '空闲',
+    busy: '执行中',
+    reflecting: '反思中',
+    wandering: '游荡中',
+    offline: '离线',
+  }
+  return map[props.person.state?.activityStatus ?? ''] ?? props.person.state?.activityStatus ?? '离线'
 })
 </script>
 
@@ -139,6 +167,47 @@ const typeColor = computed(() => {
   font-size: 11px;
   color: var(--color-text-tertiary);
   align-self: center;
+}
+
+.activity-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: var(--space-3);
+  min-height: 18px;
+}
+
+.activity-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.dot-idle       { background: #22c55e; }
+.dot-busy       { background: #f59e0b; animation: pulse 1.4s ease-in-out infinite; }
+.dot-reflecting { background: #8b5cf6; animation: pulse 1.4s ease-in-out infinite; }
+.dot-offline    { background: #9ca3af; }
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.4; }
+}
+
+.activity-label {
+  font-size: 11px;
+  color: var(--color-text-secondary);
+  flex-shrink: 0;
+}
+
+.activity-task {
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.activity-task::before {
+  content: '— ';
 }
 
 .card-footer {

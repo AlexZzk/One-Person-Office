@@ -286,6 +286,25 @@ export class FileStore extends IStore {
     return todo
   }
 
+  async updateTodo(id: string, data: { status?: string; startedAt?: Date | null; completedAt?: Date | null }): Promise<DbTodo> {
+    const todo = this.data.todos[id]
+    if (!todo) throw new Error(`Todo ${id} not found`)
+    Object.assign(todo, data)
+    this.save()
+    return todo
+  }
+
+  // ── Person Activity (Worker Engine) ───────────────────────────────────────
+
+  async updatePersonActivity(id: string, data: {
+    activityStatus: string; currentActivity?: string | null; isOnline?: boolean; lastSeenAt?: Date
+  }): Promise<void> {
+    const person = this.data.persons[id]
+    if (!person) return
+    Object.assign(person, { ...data, updatedAt: this.now() })
+    this.save()
+  }
+
   // ── Conversations ──────────────────────────────────────────────────────────
 
   async findConversation(personId: string, sessionId: string): Promise<DbConversation | null> {

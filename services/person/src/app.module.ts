@@ -4,6 +4,7 @@ import { PersonModule } from './person/person.module'
 import { CompanyModule } from './company/company.module'
 import { ChatModule } from './chat/chat.module'
 import { ToolModule } from './tool/tool.module'
+import { WorkerModule } from './worker/worker.module'
 
 const logger = new Logger('AppModule')
 
@@ -18,7 +19,8 @@ const logger = new Logger('AppModule')
     PersonModule,
     CompanyModule,
     ChatModule,
-    ToolModule,   // Phase T1 — 工具模块（DB 不可用时降级为空列表，不影响其他功能）
+    ToolModule,     // Phase T1 — 工具模块（DB 不可用时降级为空列表，不影响其他功能）
+    WorkerModule,   // Worker Engine — AI Person 自主任务执行
   ],
 })
 export class AppModule {}
