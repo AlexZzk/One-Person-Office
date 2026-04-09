@@ -31,6 +31,8 @@ export interface TaskExecutionContext {
   recentMessages?: string[]
   /** 本次执行循环中已完成的步骤历史 */
   executionHistory?: Array<{ step: number; thought: string; action: string; result?: string }>
+  /** 任务从 waiting_reply 恢复时，收到的回复内容（ask_colleague 返回的消息） */
+  resumedWithReply?: { fromPersonName: string; content: string }
 }
 
 @Injectable()
@@ -242,6 +244,10 @@ export class CognitionService {
       'If you need to relay a message to another person: ' +
       '<action>{"type":"relay","targetPersonName":"...","message":"..."}</action>',
     )
+    lines.push(
+      'If this conversation is complete and no further exchange is needed: ' +
+      '<action>{"type":"done"}</action>',
+    )
     lines.push('Never output more than one <action> block. Omit the block entirely if no action is needed.')
 
     // Phase T1: 注入工具能力声明
@@ -262,9 +268,11 @@ export class CognitionService {
       lines.push('IMPORTANT: Avoid unnecessary confirmations like "Got it", "Understood", "Noted" as standalone replies.')
       lines.push('Only reply if you have substantive information to add, a question to ask, or action to report.')
       lines.push('If the message is a report or notification that requires no action from you, you may respond very briefly or skip responding.')
-    }
-    if (ctx.relayDepth >= 2) {
-      lines.push('WARNING: This conversation has multiple auto-replies already. Be concise and avoid triggering further back-and-forth.')
+      lines.push('')
+      lines.push('Conversation ending rules:')
+      lines.push('- Keep the conversation going as long as there are open questions, unresolved tasks, or needed clarifications.')
+      lines.push('- When the exchange is truly complete (e.g. you have confirmed everything needed, task is handed off, or nothing remains to discuss), end with: <action>{"type":"done"}</action>')
+      lines.push('- Do NOT add <action>{"type":"done"}</action> unless the conversation is genuinely finished from your side.')
     }
     if (ctx.chatType === 'group') {
       lines.push('You are in a group chat. Only respond to messages directed at you or where your expertise is clearly needed.')
@@ -335,24 +343,31 @@ export class CognitionService {
     lines.push('1. Complete the task — use this when the task is done or you have a direct answer:')
     lines.push('   <execution>{"action":"complete","result":"what was accomplished"}</execution>')
     lines.push('')
-    lines.push('2. Send a message — use this to ask, notify, or remind a colleague:')
+    lines.push('2. Send a message (notify/report) — use this to notify or report to a colleague WITHOUT expecting a reply:')
     lines.push('   <execution>{"action":"send_message","targetPersonName":"Name","content":"message text"}</execution>')
-    lines.push('   NOTE: After sending a message, on the NEXT step you should usually output "complete".')
+    lines.push('   NOTE: After sending a notification, on the NEXT step you should usually output "complete".')
     lines.push('   Do NOT keep sending the same message repeatedly.')
     lines.push('')
-    lines.push('3. Use a tool — use this to perform a concrete action using an external tool:')
+    lines.push('3. Ask a colleague and wait for reply — use this when you need information or confirmation from someone before proceeding:')
+    lines.push('   <execution>{"action":"ask_colleague","targetPersonName":"Name","content":"your question"}</execution>')
+    lines.push('   NOTE: This SUSPENDS your task until they reply. You will resume automatically when they respond.')
+    lines.push('   Use this when you genuinely need their input to continue (e.g. clarifying requirements, getting approval).')
+    lines.push('   Do NOT use this just to notify — use send_message for that.')
+    lines.push('')
+    lines.push('4. Use a tool — use this to perform a concrete action using an external tool:')
     lines.push('   <execution>{"action":"use_tool","toolId":"tool-id","input":{}}</execution>')
     lines.push('')
-    lines.push('4. Create a sub-task — ONLY use this to break a LARGE task into smaller pieces.')
+    lines.push('5. Create a sub-task — ONLY use this to break a LARGE task into smaller pieces.')
     lines.push('   Do NOT use this to schedule recurring reminders or repeat the same task.')
     lines.push('   <execution>{"action":"create_subtodo","title":"...","description":"...","priority":50}</execution>')
     lines.push('')
-    lines.push('5. Defer — use this when you genuinely lack information needed to proceed:')
+    lines.push('6. Defer — use this when you genuinely lack information needed to proceed:')
     lines.push('   <execution>{"action":"defer","reason":"why you cannot proceed now"}</execution>')
     lines.push('')
     lines.push('--- Decision Rules ---')
     lines.push('• Reminder / notification tasks: send_message → then complete. Done.')
     lines.push('• Knowledge / answer tasks: just complete with the answer.')
+    lines.push('• Need input from a colleague before proceeding: ask_colleague (task suspends, resumes on reply).')
     lines.push('• Multi-step projects: use create_subtodo to split, then complete the current task.')
     lines.push('• One task = one execution. Do not recreate it after completing.')
     lines.push('')
@@ -379,6 +394,14 @@ export class CognitionService {
         parts.push(`Step ${h.step}: ${h.action}`)
         if (h.result) parts.push(`  Result: ${h.result}`)
       }
+      parts.push('')
+    }
+
+    // 任务从 waiting_reply 状态恢复时，注入收到的回复
+    if (ctx.resumedWithReply) {
+      parts.push('--- Colleague Reply Received ---')
+      parts.push(`${ctx.resumedWithReply.fromPersonName} replied: ${ctx.resumedWithReply.content}`)
+      parts.push('(Your task was waiting for this reply. Now continue based on the information above.)')
       parts.push('')
     }
 

@@ -125,12 +125,15 @@ export type DbTodo = {
   title: string
   description: string | null
   priority: number
+  // "pending" | "in_progress" | "waiting_reply" | "done" | "deferred"
   status: string
   sourceType: string
   sourceId: string | null
   sourcePersonId: string | null
   interruptable: boolean
   dueAt: Date | null
+  /** ask_colleague 挂起时记录等待的 chatId（status=waiting_reply 时有效） */
+  waitingChatId: string | null
   createdAt: Date
   startedAt: Date | null
   completedAt: Date | null

@@ -40,7 +40,8 @@ import type { CreateChatDto, CreateChatSessionDto } from './dto/create-chat.dto'
 import type { SendChatMessageDto } from './dto/send-chat-message.dto'
 import { mapChat } from './chat.mapper'
 
-const MAX_RELAY_DEPTH = 3
+// 安全上限：防止极端情况下的无限循环（正常对话由 AI 自主通过 done action 结束）
+const MAX_RELAY_DEPTH = 20
 
 // Intent 列表：不需要 AI 自动回复的意图
 const SILENT_INTENTS = new Set(['NOTIFY', 'RESULT_REPORT', 'FEEDBACK', 'SYSTEM_NOTICE'])
@@ -348,6 +349,9 @@ export class ChatService {
         }
       }
 
+      // done action：AI 主动结束对话，存为 NOTIFY（不触发后续自动回复）
+      const replyIntent = action?.type === 'done' ? 'NOTIFY' : 'CHAT'
+
       // 将 AI 回复写入 ChatMessage
       await this.store.createChatMessage({
         chatId,
@@ -355,7 +359,7 @@ export class ChatService {
         fromPersonId: recipientId,
         toPersonId: senderPersonId,
         content: finalContent,
-        intent: 'CHAT',
+        intent: replyIntent,
         relayDepth: currentDepth + 1,
       })
 
@@ -382,7 +386,7 @@ export class ChatService {
         this.logger.log(`[CHAT] todo created id=${todo.id} title="${action.title}" for person=${recipientId}`)
       }
 
-      // 处理 action：relay（在同一 Chat 系统内转发）
+      // 处理 action：relay（在同一 Chat 系统内转发；done action 不触发 relay）
       if (action?.type === 'relay' && action.targetPersonName && action.message && currentDepth + 1 < MAX_RELAY_DEPTH) {
         this.logger.log(`[CHAT] relay requested target="${action.targetPersonName}" from=${recipientId}`)
         await this.relayToPerson(recipientId, action.targetPersonName, action.message, currentDepth + 1, chatId, chatType)
@@ -507,7 +511,7 @@ export class ChatService {
   private extractAction(rawReply: string): {
     reply: string
     action?: {
-      type: 'todo' | 'relay'
+      type: 'todo' | 'relay' | 'done'
       title?: string
       description?: string
       priority?: number
@@ -528,11 +532,11 @@ export class ChatService {
         targetPersonName?: string
         message?: string
       }
-      if (parsed.type === 'todo' || parsed.type === 'relay') {
+      if (parsed.type === 'todo' || parsed.type === 'relay' || parsed.type === 'done') {
         return {
           reply: cleanedReply || rawReply.trim(),
           action: {
-            type: parsed.type,
+            type: parsed.type as 'todo' | 'relay' | 'done',
             title: parsed.title,
             description: parsed.description,
             priority: parsed.priority,

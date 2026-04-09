@@ -197,12 +197,12 @@ export class PrismaStore extends IStore {
   async createTodo(data: {
     personId: string; title: string; description?: string; priority: number;
     status: string; sourceType: string; sourceId?: string; sourcePersonId?: string | null;
-    interruptable: boolean; dueAt?: Date | null
+    interruptable: boolean; dueAt?: Date | null; waitingChatId?: string | null
   }): Promise<DbTodo> {
     return this.db.todoItem.create({ data: data as any }) as unknown as DbTodo
   }
 
-  async updateTodo(id: string, data: { status?: string; startedAt?: Date | null; completedAt?: Date | null }): Promise<DbTodo> {
+  async updateTodo(id: string, data: { status?: string; startedAt?: Date | null; completedAt?: Date | null; waitingChatId?: string | null }): Promise<DbTodo> {
     return this.db.todoItem.update({ where: { id }, data: data as any }) as unknown as DbTodo
   }
 
