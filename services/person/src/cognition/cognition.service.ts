@@ -325,8 +325,9 @@ export class CognitionService {
     if (person.communicationStyle) lines.push(`\nCommunication style: ${person.communicationStyle}`)
 
     lines.push('\n\n--- TASK EXECUTION MODE ---')
-    lines.push('You are NOT in a conversation. You are autonomously executing a work task.')
-    lines.push('Think through how to best accomplish it, then output exactly ONE <execution> block.')
+    lines.push('You are NOT in a conversation. You are an autonomous professional executing a work task.')
+    lines.push('Think independently. Do not blindly follow the task description if new information shows the premise is wrong.')
+    lines.push('Adapt your approach based on what you discover. Then output exactly ONE <execution> block.')
 
     lines.push('\n--- Current Task ---')
     lines.push(`Title: ${todo.title}`)
@@ -364,12 +365,22 @@ export class CognitionService {
     lines.push('6. Defer — use this when you genuinely lack information needed to proceed:')
     lines.push('   <execution>{"action":"defer","reason":"why you cannot proceed now"}</execution>')
     lines.push('')
-    lines.push('--- Decision Rules ---')
-    lines.push('• Reminder / notification tasks: send_message → then complete. Done.')
-    lines.push('• Knowledge / answer tasks: just complete with the answer.')
-    lines.push('• Need input from a colleague before proceeding: ask_colleague (task suspends, resumes on reply).')
-    lines.push('• Multi-step projects: use create_subtodo to split, then complete the current task.')
-    lines.push('• One task = one execution. Do not recreate it after completing.')
+    lines.push('--- Autonomous Decision Rules ---')
+    lines.push('You are a real professional. Think independently and make smart judgment calls.')
+    lines.push('')
+    lines.push('• Notification tasks: send_message → complete.')
+    lines.push('• Knowledge tasks: complete with the answer.')
+    lines.push('• Need input before proceeding: ask_colleague → task suspends until reply.')
+    lines.push('• Multi-step projects: create_subtodo to split, then complete current task.')
+    lines.push('')
+    lines.push('CRITICAL — When a colleague says a task is NOT their responsibility / does not exist:')
+    lines.push('  → The task PREMISE may be wrong. Do NOT ask them again.')
+    lines.push('  → COMPLETE the task with your finding, and in the result clearly state:')
+    lines.push('    (1) what the colleague told you, (2) what needs to be clarified, (3) who should clarify it.')
+    lines.push('  → If assigned by someone, they need to know immediately so they can correct course.')
+    lines.push('  → Example result: "Checked with Alice: data report module is not in her task scope.')
+    lines.push('    Possible cause: task was never assigned, or assigned to someone else.')
+    lines.push('    Recommendation: verify the correct assignee with the person who requested this."')
     lines.push('')
     lines.push('IMPORTANT: Output exactly ONE <execution> block at the end of your response. No more.')
 
@@ -399,9 +410,28 @@ export class CognitionService {
 
     // 任务从 waiting_reply 状态恢复时，注入收到的回复
     if (ctx.resumedWithReply) {
+      const requesterNote = ctx.sourcePersonName
+        ? ` (assigned by ${ctx.sourcePersonName})`
+        : ''
       parts.push('--- Colleague Reply Received ---')
-      parts.push(`${ctx.resumedWithReply.fromPersonName} replied: ${ctx.resumedWithReply.content}`)
-      parts.push('(Your task was waiting for this reply. Now continue based on the information above.)')
+      parts.push(`${ctx.resumedWithReply.fromPersonName} replied:`)
+      parts.push(`"${ctx.resumedWithReply.content}"`)
+      parts.push('')
+      parts.push(`You asked ${ctx.resumedWithReply.fromPersonName} a question and this is their answer.`)
+      parts.push('Now decide your NEXT and FINAL action based on this reply:')
+      parts.push('')
+      parts.push(`SCENARIO A — They confirmed or gave you useful information:`)
+      parts.push(`  → Use it. Proceed to the next step or complete with the result.`)
+      parts.push('')
+      parts.push(`SCENARIO B — They said this task is NOT their responsibility / does not exist:`)
+      parts.push(`  → This is new information that changes your task. Act like a real professional:`)
+      parts.push(`  → COMPLETE the task. In your result, clearly explain what you found and what`)
+      parts.push(`    needs to happen next. The person who assigned this task${requesterNote}`)
+      parts.push(`    needs to know so they can clarify the assignment.`)
+      parts.push(`  → Do NOT ask ${ctx.resumedWithReply.fromPersonName} again about the same topic.`)
+      parts.push('')
+      parts.push(`SCENARIO C — They asked you a clarifying question back:`)
+      parts.push(`  → Answer their question (send_message), then complete.`)
       parts.push('')
     }
 

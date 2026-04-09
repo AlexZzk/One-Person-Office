@@ -488,6 +488,17 @@ export class ChatService {
       return allParticipants.filter(id => id !== dto.fromPersonId)
     }
 
+    // 群聊：检测 @all / @所有人 语义（消息内容或 mentionedIds 中的特殊标记）
+    const content = dto.content ?? ''
+    const isAtAll =
+      /@\s*(所有人|all|everyone|全体成员?)/i.test(content) ||
+      (dto.mentionedIds ?? []).includes('__all__')
+
+    if (isAtAll) {
+      this.logger.log(`[CHAT] group @all detected, targeting all participants`)
+      return allParticipants.filter(id => id !== dto.fromPersonId)
+    }
+
     const recipients = new Set<string>()
 
     if (dto.toPersonId) {
