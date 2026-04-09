@@ -419,6 +419,12 @@ export class FileStore extends IStore {
   // ── CompanyMember ──────────────────────────────────────────────────────────
 
   async addMember(input: AddMemberInput): Promise<DbCompanyMember> {
+    const existingMembership = Object.values(this.data.companyMembers)
+      .find((m: any) => m.personId === input.personId)
+    if (existingMembership) {
+      throw new Error(`Person ${input.personId} is already employed by company ${existingMembership.companyId}`)
+    }
+
     const member = {
       id: this.id(), companyId: input.companyId, personId: input.personId,
       role: input.role, title: input.title ?? null, joinedAt: this.now(),

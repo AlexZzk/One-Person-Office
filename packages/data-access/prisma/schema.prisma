@@ -473,6 +473,7 @@ model CompanyMember {
   person  Person  @relation(fields: [personId], references: [id], onDelete: Cascade)
 
   @@unique([companyId, personId])
+  @@unique([personId])
   @@index([companyId])
   @@index([personId])
   @@map("company_members")

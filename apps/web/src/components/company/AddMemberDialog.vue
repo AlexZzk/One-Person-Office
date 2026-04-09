@@ -11,6 +11,7 @@
       <el-form-item label="选择 Person" prop="personId">
         <el-select
           v-model="form.personId"
+          :loading="loadingCandidates"
           filterable
           placeholder="搜索姓名或职能…"
           style="width: 100%"
@@ -30,7 +31,17 @@
             </div>
           </el-option>
         </el-select>
-        <div v-if="!availablePersons.length" class="hint-text">所有 Person 已在公司中，或暂无 Person</div>
+        <div class="hint-text">
+          <template v-if="!availablePersons.length">
+            当前没有可添加的 Person（可能已加入其他公司，或尚未创建）。
+          </template>
+          <template v-else>
+            仅展示“未加入任何公司”且“不在当前公司”的 Person。
+          </template>
+        </div>
+        <el-button text type="primary" class="create-person-btn" @click="showCreatePerson = true">
+          + 直接创建并添加员工
+        </el-button>
       </el-form-item>
 
       <!-- 职位 -->
@@ -55,13 +66,21 @@
       </div>
     </template>
   </el-dialog>
+
+  <CreatePersonDialog
+    v-model="showCreatePerson"
+    @created="handlePersonCreated"
+  />
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch } from 'vue'
 import type { FormInstance } from 'element-plus'
 import { useCompaniesStore } from '@/stores/companies'
 import { usePersonsStore } from '@/stores/persons'
+import { getMembers } from '@/api/companies'
+import CreatePersonDialog from '@/components/person/CreatePersonDialog.vue'
+import type { PersonDTO } from '@claw/shared'
 import type { CompanyMemberDTO } from '@claw/shared'
 
 const props = defineProps<{ modelValue: boolean; companyId: string }>()
@@ -79,6 +98,9 @@ const companiesStore = useCompaniesStore()
 const personsStore   = usePersonsStore()
 const formRef = ref<FormInstance>()
 const submitting = ref(false)
+const loadingCandidates = ref(false)
+const showCreatePerson = ref(false)
+const occupiedByOtherCompanies = ref<Set<string>>(new Set())
 
 const form = ref({ personId: '', title: '', role: 'member' as 'member' | 'admin' | 'owner' })
 const rules = {
@@ -87,8 +109,11 @@ const rules = {
 
 // 过滤掉已在公司中的 Person
 const availablePersons = computed(() => {
-  const memberIds = new Set(companiesStore.current?.members.map(m => m.personId) ?? [])
-  return personsStore.list.filter(p => !memberIds.has(p.id))
+  const currentCompanyMemberIds = new Set(companiesStore.current?.members.map(m => m.personId) ?? [])
+  return personsStore.list.filter(p =>
+    !currentCompanyMemberIds.has(p.id) &&
+    !occupiedByOtherCompanies.value.has(p.id),
+  )
 })
 
 function typeColor(type: string) {
@@ -110,12 +135,49 @@ async function handleSubmit() {
   }
 }
 
+async function loadCandidates() {
+  loadingCandidates.value = true
+  try {
+    if (!personsStore.list.length) {
+      await personsStore.fetchAll()
+    }
+    if (!companiesStore.list.length) {
+      await companiesStore.fetchAll()
+    }
+
+    const otherCompanies = companiesStore.list.filter(c => c.id !== props.companyId)
+    const memberGroups = await Promise.all(
+      otherCompanies.map(c => getMembers(c.id).catch(() => [] as CompanyMemberDTO[])),
+    )
+
+    const occupied = new Set<string>()
+    for (const members of memberGroups) {
+      for (const member of members) {
+        occupied.add(member.personId)
+      }
+    }
+    occupiedByOtherCompanies.value = occupied
+  } finally {
+    loadingCandidates.value = false
+  }
+}
+
+async function handlePersonCreated(person: PersonDTO) {
+  await loadCandidates()
+  if (!occupiedByOtherCompanies.value.has(person.id)) {
+    form.value.personId = person.id
+  }
+  showCreatePerson.value = false
+}
+
 function resetForm() {
   form.value = { personId: '', title: '', role: 'member' }
 }
 
-onMounted(() => {
-  if (!personsStore.list.length) personsStore.fetchAll()
+watch(visible, async (v) => {
+  if (v) {
+    await loadCandidates()
+  }
 })
 </script>
 
@@ -133,6 +195,10 @@ onMounted(() => {
   font-size: 12px;
   color: var(--color-text-tertiary);
   margin-top: 4px;
+}
+.create-person-btn {
+  margin-top: 6px;
+  padding-left: 0;
 }
 .dialog-footer {
   display: flex;

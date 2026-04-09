@@ -73,6 +73,17 @@ export class CompanyService {
     const existing = await this.store.findMember(companyId, dto.personId)
     if (existing) throw new ConflictException(`Person ${dto.personId} is already a member of Company ${companyId}`)
 
+    const personCompanies = await this.store.findPersonCompanies(dto.personId)
+    const existingMembership = personCompanies.find(m => m.companyId !== companyId)
+    if (existingMembership) {
+      const existingCompany = await this.store.findCompany(existingMembership.companyId)
+      const companyName = existingCompany?.name ?? existingMembership.companyId
+      throw new ConflictException(
+        `Person ${dto.personId} is already employed by Company ${companyName}. ` +
+        `A person can only join one company at a time.`,
+      )
+    }
+
     const member = await this.store.addMember({
       companyId,
       personId: dto.personId,

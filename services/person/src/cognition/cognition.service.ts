@@ -94,7 +94,8 @@ export class CognitionService {
     }
 
     // 3. 构建 system prompt
-    const basePrompt = this.buildSystemPrompt(person, toolDescriptions)
+    const companyContext = await this.buildCompanyContext(personId)
+    const basePrompt = this.buildSystemPrompt(person, companyContext, toolDescriptions)
     const p2pSuffix  = chatCtx ? this.buildP2PInstruction(chatCtx) : ''
 
     // 3a. 注入情节记忆（仅当 memoryEnabled 且 pgvector 可用时）
@@ -208,7 +209,7 @@ export class CognitionService {
     personality: string
     values: string
     communicationStyle?: string | null
-  }, toolDescriptions?: string[]): string {
+  }, companyContext: string, toolDescriptions?: string[]): string {
     const personality: string[] = JSON.parse(person.personality)
     const values: string[]      = JSON.parse(person.values)
 
@@ -236,6 +237,10 @@ export class CognitionService {
       '\nRespond as this person would, staying fully in character. ' +
         'Be natural, concise, and consistent with the personality described above.',
     )
+    if (companyContext) {
+      lines.push(`\n${companyContext}`)
+      lines.push('If someone asks which company you belong to, answer based on this context directly and clearly.')
+    }
     lines.push(
       '\nAfter your normal reply, you may optionally append exactly one action block:',
     )
@@ -259,6 +264,26 @@ export class CognitionService {
     }
 
     return lines.join('\n')
+  }
+
+  private async buildCompanyContext(personId: string): Promise<string> {
+    const memberships = await this.store.findPersonCompanies(personId)
+    if (memberships.length === 0) {
+      return 'You currently do not belong to any company.'
+    }
+
+    const companyNames = await Promise.all(
+      memberships.map(async m => {
+        const company = await this.store.findCompany(m.companyId)
+        return company?.name ?? m.companyId
+      }),
+    )
+
+    if (companyNames.length === 1) {
+      return `You are currently an employee of company "${companyNames[0]}".`
+    }
+
+    return `You are currently associated with these companies: ${companyNames.map(n => `"${n}"`).join(', ')}.`
   }
 
   private buildP2PInstruction(ctx: ChatContext): string {
