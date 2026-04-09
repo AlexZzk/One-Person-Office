@@ -23,6 +23,12 @@ import type { DbPersonWithRelations, DbTodo } from '../storage/types'
 const MAX_STEPS = 5
 const EXECUTION_TIMEOUT_MS = 5 * 60 * 1000  // 5 minutes
 
+/** ask_colleague 真正暂停时的返回标志 */
+const ASK_SUSPENDED = '__ASK_SUSPENDED__'
+
+/** ask_colleague 单个 todo 最多向同一对象问询的次数（超出则强制放弃） */
+const MAX_ASK_SAME_PERSON = 2
+
 export interface WorkerAction {
   action: 'complete' | 'send_message' | 'ask_colleague' | 'use_tool' | 'create_subtodo' | 'defer'
   // complete
@@ -124,12 +130,17 @@ export class ExecutorService {
         executionHistory!.push({ step, thought: rawResponse.split('<execution>')[0].trim().slice(0, 300), action: action.action, result: stepResult })
 
         // 终止动作：退出循环
-        if (['complete', 'defer', 'create_subtodo', 'ask_colleague'].includes(action.action)) {
+        if (['complete', 'defer', 'create_subtodo'].includes(action.action)) {
+          completed = true
+          return
+        }
+        // ask_colleague：仅当真正暂起（返回 ASK_SUSPENDED）时才终止；被阻断则继续下一步
+        if (action.action === 'ask_colleague' && stepResult === ASK_SUSPENDED) {
           completed = true
           return
         }
 
-        // send_message / use_tool：继续下一步
+        // send_message / use_tool / ask_colleague(blocked)：继续下一步
       }
 
       // 超出步数 → defer
@@ -253,11 +264,15 @@ export class ExecutorService {
    *   - 对方 AI 会正常触发自动回复
    *   - Todo 状态改为 waiting_reply + 记录 waitingChatId
    *   - IdleLoop 定期检测该 chat 是否有新回复，有则将 todo 恢复为 pending
+   *
+   * 返回值：
+   *   - ASK_SUSPENDED（常量）：真正挂起，调用方应终止执行循环
+   *   - 其他字符串：被阻断（重复询问限制），调用方应继续执行下一步
    */
-  private async handleAskColleague(person: DbPersonWithRelations, todo: DbTodo, action: WorkerAction): Promise<string | undefined> {
+  private async handleAskColleague(person: DbPersonWithRelations, todo: DbTodo, action: WorkerAction): Promise<string> {
     if (!action.targetPersonName || !action.content) {
       this.logger.warn(`[Executor] ask_colleague missing targetPersonName or content`)
-      return undefined
+      return 'ask_colleague skipped: missing target or content'
     }
 
     const persons = await this.store.findPersons()
@@ -266,10 +281,31 @@ export class ExecutorService {
 
     if (!target) {
       this.logger.warn(`[Executor] ask_colleague: target "${action.targetPersonName}" not found`)
-      return `Person "${action.targetPersonName}" not found`
+      return `Person "${action.targetPersonName}" not found — cannot ask`
     }
 
-    // 通过 ChatService 找到或创建 Direct Chat（保证 session 存在）
+    // ── 重复询问防护：若本 todo 生命周期内已向同一对象发送过 MAX_ASK_SAME_PERSON 条消息，则阻断
+    const existingChat = await this.store.findDirectChat(person.id, target.id)
+    if (existingChat) {
+      const allMsgs = await this.store.findChatMessages(existingChat.id, { limit: 50 })
+      const todoCreatedAt = new Date(todo.createdAt)
+      const priorAsks = allMsgs.filter(
+        m => m.fromPersonId === person.id && new Date(m.createdAt) >= todoCreatedAt,
+      )
+      if (priorAsks.length >= MAX_ASK_SAME_PERSON) {
+        this.logger.warn(
+          `[Executor] ask_colleague BLOCKED: ${person.name} already asked ${target.name} ` +
+          `${priorAsks.length} times in this todo context`,
+        )
+        // 不再发送，让执行循环继续，LLM 下一步应 complete 或 defer
+        return (
+          `Blocked: already asked ${target.name} ${priorAsks.length} time(s) without resolution. ` +
+          `Report the finding to requester and complete the task.`
+        )
+      }
+    }
+
+    // ── 找到或创建 Direct Chat（保证 session 存在）
     const chatResult = await this.chatService.findOrCreateDirectChat(
       person.id,
       target.id,
@@ -297,7 +333,7 @@ export class ExecutorService {
     })
 
     this.logger.log(`[Executor] ask_colleague from=${person.name} to=${target.name} chat=${chatResult.id} todo=${todo.id} → waiting_reply`)
-    return `Asked ${target.name}, task suspended pending reply`
+    return ASK_SUSPENDED
   }
 
   /** use_tool: 调用已授权工具（Step 6） */
@@ -424,6 +460,10 @@ export class ExecutorService {
    * 若 todo 是从 waiting_reply 状态恢复的，找出触发恢复的回复消息。
    * 返回 { fromPersonName, content } 供 LLM 上下文注入；否则返回 undefined。
    */
+  /**
+   * 若 todo 是从 waiting_reply 状态恢复的，找出触发恢复的回复消息。
+   * 找到后立即清除 waitingChatId（防止同一条回复被反复注入到后续执行中）。
+   */
   private async loadResumedReply(
     personId: string,
     todo: DbTodo,
@@ -437,6 +477,9 @@ export class ExecutorService {
         m => m.fromPersonId !== personId && new Date(m.createdAt) > suspendedAt,
       )
       if (!reply) return undefined
+
+      // 清除 waitingChatId，防止同一条回复在下次执行时被重复注入
+      await this.store.updateTodo(todo.id, { waitingChatId: null }).catch(() => {})
 
       const sender = await this.store.findPersonBasic(reply.fromPersonId)
       return {

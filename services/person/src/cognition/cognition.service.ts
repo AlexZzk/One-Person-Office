@@ -400,8 +400,13 @@ export class CognitionService {
     // 任务从 waiting_reply 状态恢复时，注入收到的回复
     if (ctx.resumedWithReply) {
       parts.push('--- Colleague Reply Received ---')
-      parts.push(`${ctx.resumedWithReply.fromPersonName} replied: ${ctx.resumedWithReply.content}`)
-      parts.push('(Your task was waiting for this reply. Now continue based on the information above.)')
+      parts.push(`${ctx.resumedWithReply.fromPersonName} replied: "${ctx.resumedWithReply.content}"`)
+      parts.push('')
+      parts.push('CRITICAL DECISION RULES based on this reply:')
+      parts.push('• If they provided the information you needed → use it and proceed (complete or next step).')
+      parts.push('• If they said the task is out of scope / not applicable / cannot help → COMPLETE immediately with that finding. Report back to the requester what was discovered. Do NOT ask them again.')
+      parts.push('• If they asked you a question back → answer it in a send_message, then complete.')
+      parts.push('• DO NOT use ask_colleague again for the same question. That would create an infinite loop.')
       parts.push('')
     }
 
