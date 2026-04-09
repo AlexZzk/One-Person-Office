@@ -22,6 +22,9 @@
       </div>
 
       <div class="header-actions">
+        <el-button size="small" text title="刷新消息" :loading="loading" @click="handleRefresh">
+          <el-icon><RefreshRight /></el-icon>
+        </el-button>
         <!-- Session selector for direct chats -->
         <el-dropdown v-if="chat.type === 'direct'" trigger="click" @command="onSwitchSession">
           <el-button size="small" text>
@@ -199,9 +202,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, onMounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import {
-  ChatDotRound, UserFilled, ArrowDown, Plus, Promotion, Loading, Warning, CircleClose,
+  ChatDotRound, UserFilled, ArrowDown, Plus, Promotion, Loading, Warning, CircleClose, RefreshRight,
 } from '@element-plus/icons-vue'
 import PersonAvatar from '@/components/person/PersonAvatar.vue'
 import { useChatsStore } from '@/stores/chats'
@@ -238,6 +241,7 @@ const addMemberPersonId = ref<string | null>(null)
 // Inline @mention state (group chats only)
 const mentionQuery       = ref<string | null>(null)
 const mentionAnchorIndex = ref(-1)
+let autoRefreshTimer: ReturnType<typeof setInterval> | null = null
 
 // ── Computed ───────────────────────────────────────────────────────────────
 const chatTitle = computed(() => {
@@ -340,7 +344,8 @@ async function loadSessions() {
   if (props.chat.type !== 'direct') return
   sessions.value = await chatsApi.listSessions(props.chat.id)
   if (sessions.value.length) {
-    const active = sessions.value.filter(s => s.status === 'active').at(-1) ?? sessions.value.at(-1)!
+    const activeSessions = sessions.value.filter(s => s.status === 'active')
+    const active = activeSessions[activeSessions.length - 1] ?? sessions.value[sessions.value.length - 1]
     activeSession.value = active
   }
 }
@@ -348,15 +353,29 @@ async function loadSessions() {
 async function loadMessages() {
   loading.value = true
   try {
+    const shouldStickBottom = isNearBottom()
     messages.value = await chatsApi.getChatMessages(props.chat.id, {
       sessionId: activeSession.value?.id,
       limit: 100,
     })
+    if (shouldStickBottom) {
+      await nextTick()
+      scrollEl.value?.scrollTo({ top: scrollEl.value.scrollHeight, behavior: 'smooth' })
+    }
   } finally {
     loading.value = false
-    await nextTick()
-    scrollEl.value?.scrollTo({ top: scrollEl.value.scrollHeight, behavior: 'smooth' })
   }
+}
+
+function isNearBottom() {
+  const el = scrollEl.value
+  if (!el) return true
+  return el.scrollHeight - el.scrollTop - el.clientHeight < 96
+}
+
+async function handleRefresh() {
+  await Promise.all([loadSessions(), loadMessages()])
+  emit('refreshChats')
 }
 
 // ── Actions ────────────────────────────────────────────────────────────────
@@ -421,8 +440,23 @@ async function handleSend() {
   inputText.value = ''
   targetPersonId.value = null
   sending.value = true
+  const optimistic: ChatMessageDTO = {
+    id: `tmp-${Date.now()}`,
+    chatId: props.chat.id,
+    sessionId: activeSession.value?.id ?? null,
+    fromPersonId: props.supervisorPersonId,
+    toPersonId: toPersonId ?? null,
+    content: text,
+    intent: 'CHAT',
+    mentionedIds: [],
+    relayDepth: 0,
+    createdAt: new Date(),
+  }
+  messages.value.push(optimistic)
+  await nextTick()
+  scrollEl.value?.scrollTo({ top: scrollEl.value.scrollHeight, behavior: 'smooth' })
   try {
-    await chatsApi.sendChatMessage(props.chat.id, {
+    const result = await chatsApi.sendChatMessage(props.chat.id, {
       fromPersonId: props.supervisorPersonId,
       content: text,
       intent: 'CHAT',
@@ -430,7 +464,15 @@ async function handleSend() {
       mentionedIds: [],
       sessionId: activeSession.value?.id ?? null,
     })
+    const idx = messages.value.findIndex(m => m.id === optimistic.id)
+    if (idx >= 0) {
+      messages.value[idx] = { ...messages.value[idx], id: result.messageId }
+    }
     await loadMessages()
+    emit('refreshChats')
+  } catch (err) {
+    messages.value = messages.value.filter(m => m.id !== optimistic.id)
+    throw err
   } finally {
     sending.value = false
   }
@@ -449,6 +491,10 @@ onMounted(async () => {
   await personsStore.fetchAll()
   await loadSessions()
   await loadMessages()
+  autoRefreshTimer = setInterval(() => {
+    loadMessages()
+    emit('refreshChats')
+  }, 3000)
 })
 
 watch(() => props.chat.id, async () => {
@@ -460,6 +506,10 @@ watch(() => props.chat.id, async () => {
   targetPersonId.value = null
   await loadSessions()
   await loadMessages()
+})
+
+onBeforeUnmount(() => {
+  if (autoRefreshTimer) clearInterval(autoRefreshTimer)
 })
 </script>
 

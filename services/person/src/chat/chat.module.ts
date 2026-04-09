@@ -6,11 +6,12 @@ import { ToolModule } from '../tool/tool.module'
 import { ChatController } from './chat.controller'
 import { ChatService } from './chat.service'
 import { CognitionService } from '../cognition/cognition.service'
+import { SoulProfileService } from '../person/soul-profile.service'
 
 @Module({
   imports: [StorageModule, MemoryModule, ReflectionModule, ToolModule],
   controllers: [ChatController],
-  providers: [ChatService, CognitionService],
+  providers: [ChatService, CognitionService, SoulProfileService],
   exports: [ChatService],
 })
 export class ChatModule {}

@@ -37,6 +37,28 @@ export function removeCognition(personId: string) {
   return client.delete(`/persons/${personId}/cognition`)
 }
 
+// ─── SOUL Profile Files ─────────────────────────────────────────────────────
+
+export function getSoulProfile(personId: string) {
+  return client.get(`/persons/${personId}/soul-profile`).then((r) => r.data)
+}
+
+export function saveSoulProfile(personId: string, dto: {
+  content: string
+  format?: 'json' | 'markdown'
+  sourceName?: string
+}) {
+  return client.patch(`/persons/${personId}/soul-profile`, dto).then((r) => r.data)
+}
+
+export function generateSoulProfile(personId: string) {
+  return client.post(`/persons/${personId}/soul-profile/generate`).then((r) => r.data)
+}
+
+export function deleteSoulProfile(personId: string) {
+  return client.delete(`/persons/${personId}/soul-profile`)
+}
+
 // ─── Skills ───────────────────────────────────────────────────────────────────
 
 export function getSkills(personId: string) {
