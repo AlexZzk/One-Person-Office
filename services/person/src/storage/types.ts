@@ -168,6 +168,7 @@ export type DbCompany = {
   description: string | null
   industry: string | null
   logoUrl: string | null
+  sharedWorkspacePath: string | null
   status: string
   createdAt: Date
   updatedAt: Date
@@ -179,6 +180,7 @@ export type DbCompanyMember = {
   personId: string
   role: string
   title: string | null
+  workspacePath: string | null
   joinedAt: Date
 }
 
@@ -191,6 +193,7 @@ export interface CreateCompanyInput {
   description?: string
   industry?: string
   logoUrl?: string
+  sharedWorkspacePath?: string
 }
 
 export interface UpdateCompanyInput {
@@ -198,6 +201,7 @@ export interface UpdateCompanyInput {
   description?: string
   industry?: string
   logoUrl?: string
+  sharedWorkspacePath?: string
   status?: string
 }
 
@@ -206,6 +210,81 @@ export interface AddMemberInput {
   personId: string
   role: string
   title?: string
+  workspacePath?: string
+}
+
+// ─── Workspace collaboration types ────────────────────────────────────────────
+
+export type DbWorkspaceSnapshot = {
+  id: string
+  companyId: string
+  personId: string
+  refName: string
+  baseSnapshotId: string | null
+  createdAt: Date
+}
+
+export type DbWorkspaceCommit = {
+  id: string
+  companyId: string
+  personId: string
+  branch: string
+  message: string
+  changedFiles: string // JSON string: string[]
+  taskId: string
+  createdAt: Date
+}
+
+export type DbWorkspacePushRequest = {
+  id: string
+  companyId: string
+  personId: string
+  sourceBranch: string
+  targetRef: string
+  taskId: string
+  summary: string
+  status: string // "open" | "approved" | "merged" | "rejected"
+  reviewComment: string | null
+  reviewedByPersonId: string | null
+  reviewedAt: Date | null
+  mergedByPersonId: string | null
+  mergedAt: Date | null
+  createdAt: Date
+}
+
+export type DbWorkspaceReview = {
+  id: string
+  companyId: string
+  pushRequestId: string
+  reviewerPersonId: string
+  decision: string // "approved" | "changes_requested" | "rejected"
+  comment: string | null
+  createdAt: Date
+}
+
+export interface CreateWorkspaceSnapshotInput {
+  companyId: string
+  personId: string
+  refName: string
+  baseSnapshotId?: string | null
+}
+
+export interface CreateWorkspaceCommitInput {
+  companyId: string
+  personId: string
+  branch: string
+  message: string
+  changedFiles: string[]
+  taskId: string
+}
+
+export interface CreateWorkspacePushRequestInput {
+  companyId: string
+  personId: string
+  sourceBranch: string
+  targetRef: string
+  taskId: string
+  summary: string
 }
 
 // ─── Chat types ───────────────────────────────────────────────────────────────

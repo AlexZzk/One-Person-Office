@@ -12,8 +12,9 @@
 2. [数据模型](#2-数据模型)
 3. [Company CRUD](#3-company-crud)
 4. [成员管理](#4-成员管理)
-5. [错误处理](#5-错误处理)
-6. [设计说明](#6-设计说明)
+5. [Workspace 协作接口](#5-workspace-协作接口)
+6. [错误处理](#6-错误处理)
+7. [设计说明](#7-设计说明)
 
 ---
 
@@ -54,6 +55,7 @@ Person ──┘
   description?: string          // 公司简介
   industry?:    string          // 所属行业
   logoUrl?:     string          // 图标 URL
+  sharedWorkspacePath?: string  // 公司共享工作空间目录
   status:       "ACTIVE" | "INACTIVE"
   memberCount:  number          // 当前成员数量
   createdAt:    string          // ISO 8601
@@ -70,6 +72,7 @@ Person ──┘
   personId:  string
   role:      "owner" | "admin" | "member"
   title?:    string             // 在该公司的职位名称，如 "CTO"、"前端工程师"
+  workspacePath?: string        // 该成员在公司内的个人工作空间目录
   joinedAt:  string             // ISO 8601
 
   // 关联 Person 的基础信息（只读，来自 Person 表）
@@ -111,7 +114,8 @@ POST /companies
 {
   "name": "Alpha Labs",
   "industry": "人工智能",
-  "description": "专注于 AI Agent 研发与落地的创业公司"
+  "description": "专注于 AI Agent 研发与落地的创业公司",
+  "sharedWorkspacePath": "/workspace/alpha-labs/shared"
 }
 ```
 
@@ -123,6 +127,7 @@ POST /companies
 | `description` | 否 | 最长 500 字符 |
 | `industry` | 否 | 最长 100 字符 |
 | `logoUrl` | 否 | URL 字符串 |
+| `sharedWorkspacePath` | 否 | 共享工作空间目录，最长 300 字符 |
 
 **响应**：`201 Created` → `CompanyDTO`（`memberCount: 0`）
 
@@ -210,6 +215,7 @@ PATCH /companies/:id
 | `description` | string | 最长 500 字符 |
 | `industry` | string | 最长 100 字符 |
 | `logoUrl` | string | URL |
+| `sharedWorkspacePath` | string | 共享工作空间目录，最长 300 字符 |
 | `status` | `"ACTIVE"` \| `"INACTIVE"` | 公司状态 |
 
 **响应**：`200 OK` → 更新后的 `CompanyDTO`
@@ -254,7 +260,8 @@ POST /companies/:id/members
 {
   "personId": "per_alice",
   "role": "owner",
-  "title": "CEO"
+  "title": "CEO",
+  "workspacePath": "/workspace/alpha-labs/members/per_alice"
 }
 ```
 
@@ -265,6 +272,7 @@ POST /companies/:id/members
 | `personId` | ✅ | 必须是已存在的 Person ID |
 | `role` | 否 | `owner` \| `admin` \| `member`，默认 `member` |
 | `title` | 否 | 在该公司的职位名称，最长 100 字符 |
+| `workspacePath` | 否 | 成员个人工作空间目录，最长 300 字符 |
 
 **响应**：`201 Created` → `CompanyMemberDTO`
 
@@ -288,7 +296,8 @@ PATCH /companies/:id/members/:memberId
 ```json
 {
   "role": "admin",
-  "title": "技术总监"
+  "title": "技术总监",
+  "workspacePath": "/workspace/alpha-labs/members/per_alice"
 }
 ```
 
@@ -308,7 +317,64 @@ DELETE /companies/:id/members/:memberId
 
 ---
 
-## 5. 错误处理
+## 5. Workspace 协作接口
+
+> 工作流已支持：同步快照、分支提交、Push Request、审核、合并、审查记录留痕。
+
+### 同步共享空间到个人工作空间
+
+`POST /companies/:id/workspace/sync`
+
+```json
+{
+  "personId": "per_alice",
+  "fromRef": "shared/main"
+}
+```
+
+### 记录个人 commit
+
+`POST /companies/:id/workspace/commits`
+
+```json
+{
+  "personId": "per_alice",
+  "branch": "task/TASK-123-login-api",
+  "message": "feat: implement login endpoint",
+  "changedFiles": ["src/auth/login.ts"],
+  "taskId": "TASK-123"
+}
+```
+
+### 发起 Push Request
+
+`POST /companies/:id/workspace/push-requests`
+
+> 约束：`sourceBranch` 必须至少已有 1 条 commit，否则返回 `409 Conflict`。
+
+### 查询 Push Request 列表
+
+`GET /companies/:id/workspace/push-requests?status=open|approved|merged|rejected`
+
+### 审核 Push Request
+
+`POST /companies/:id/workspace/push-requests/:pushRequestId/reviews`
+
+> 决策：`approved` / `changes_requested` / `rejected`。每次审核都会写入审查记录。
+
+### 查询审核记录
+
+`GET /companies/:id/workspace/push-requests/:pushRequestId/reviews`
+
+### 合并 Push Request
+
+`POST /companies/:id/workspace/push-requests/:pushRequestId/merge`
+
+> 约束：只有 `approved` 状态允许合并；合并后返回新的 `sharedSnapshotId`。
+
+---
+
+## 6. 错误处理
 
 所有错误响应遵循统一格式：
 
@@ -331,7 +397,7 @@ DELETE /companies/:id/members/:memberId
 
 ---
 
-## 6. 设计说明
+## 7. 设计说明
 
 ### 为什么 Company 在 person-service 而不是独立服务？
 

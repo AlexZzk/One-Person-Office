@@ -1,0 +1,85 @@
+export type WorkspaceReviewDecision = 'approved' | 'changes_requested' | 'rejected'
+export type WorkspacePushRequestStatus = 'open' | 'approved' | 'merged' | 'rejected'
+
+export interface WorkspaceSyncDTO {
+  personId: string
+  fromRef?: string
+}
+
+export interface WorkspaceSyncResultDTO {
+  companyId: string
+  personId: string
+  fromRef: string
+  workspaceSnapshotId: string
+  baseSnapshotId: string
+  syncedAt: Date
+}
+
+export interface WorkspaceCommitDTO {
+  personId: string
+  branch: string
+  message: string
+  changedFiles: string[]
+  taskId: string
+}
+
+export interface WorkspaceCommitResultDTO {
+  id: string
+  companyId: string
+  personId: string
+  branch: string
+  message: string
+  changedFiles: string[]
+  taskId: string
+  createdAt: Date
+}
+
+export interface CreateWorkspacePushRequestDTO {
+  personId: string
+  sourceBranch: string
+  targetRef?: string
+  taskId: string
+  summary: string
+}
+
+export interface WorkspacePushRequestDTO {
+  id: string
+  companyId: string
+  personId: string
+  sourceBranch: string
+  targetRef: string
+  taskId: string
+  summary: string
+  status: WorkspacePushRequestStatus
+  reviewComment?: string
+  reviewedByPersonId?: string
+  mergedByPersonId?: string
+  createdAt: Date
+  reviewedAt?: Date
+  mergedAt?: Date
+}
+
+export interface WorkspaceReviewDTO {
+  id: string
+  companyId: string
+  pushRequestId: string
+  reviewerPersonId: string
+  decision: WorkspaceReviewDecision
+  comment?: string
+  createdAt: Date
+}
+
+export interface ReviewWorkspacePushRequestDTO {
+  reviewerPersonId: string
+  decision: WorkspaceReviewDecision
+  comment?: string
+}
+
+export interface MergeWorkspacePushRequestDTO {
+  mergedByPersonId: string
+}
+
+export interface MergeWorkspacePushRequestResultDTO extends WorkspacePushRequestDTO {
+  sharedSnapshotId: string
+  mergedRef: string
+}

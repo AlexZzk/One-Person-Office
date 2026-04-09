@@ -452,6 +452,7 @@ model Company {
   description String?
   industry    String?
   logoUrl     String?
+  sharedWorkspacePath String?
   status      String   @default("ACTIVE")
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -467,6 +468,7 @@ model CompanyMember {
   personId  String
   role      String   @default("member")
   title     String?
+  workspacePath String?
   joinedAt  DateTime @default(now())
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -477,4 +479,63 @@ model CompanyMember {
   @@index([companyId])
   @@index([personId])
   @@map("company_members")
+}
+
+model WorkspaceSnapshot {
+  id             String   @id @default(cuid())
+  companyId      String
+  personId       String
+  refName        String
+  baseSnapshotId String?
+  createdAt      DateTime @default(now())
+
+  @@index([companyId, refName, createdAt])
+  @@map("workspace_snapshots")
+}
+
+model WorkspaceCommit {
+  id           String   @id @default(cuid())
+  companyId    String
+  personId     String
+  branch       String
+  message      String
+  changedFiles String   @default("[]")
+  taskId       String
+  createdAt    DateTime @default(now())
+
+  @@index([companyId, personId, branch, createdAt])
+  @@map("workspace_commits")
+}
+
+model WorkspacePushRequest {
+  id                 String   @id @default(cuid())
+  companyId          String
+  personId           String
+  sourceBranch       String
+  targetRef          String
+  taskId             String
+  summary            String
+  status             String   @default("open")
+  reviewComment      String?
+  reviewedByPersonId String?
+  reviewedAt         DateTime?
+  mergedByPersonId   String?
+  mergedAt           DateTime?
+  createdAt          DateTime @default(now())
+
+  @@index([companyId, status, createdAt])
+  @@map("workspace_push_requests")
+}
+
+model WorkspaceReview {
+  id               String   @id @default(cuid())
+  companyId        String
+  pushRequestId    String
+  reviewerPersonId String
+  decision         String
+  comment          String?
+  createdAt        DateTime @default(now())
+
+  @@index([pushRequestId, createdAt])
+  @@map("workspace_reviews")
 }

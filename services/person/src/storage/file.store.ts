@@ -26,6 +26,9 @@ import type {
   CreateEpisodicMemoryInput,
   CreatePersonInput,
   CreateReflectionRecordInput,
+  CreateWorkspaceCommitInput,
+  CreateWorkspacePushRequestInput,
+  CreateWorkspaceSnapshotInput,
   DbChat,
   DbChatMessage,
   DbChatParticipant,
@@ -43,6 +46,10 @@ import type {
   DbReflectionRecord,
   DbSkill,
   DbTodo,
+  DbWorkspaceCommit,
+  DbWorkspacePushRequest,
+  DbWorkspaceReview,
+  DbWorkspaceSnapshot,
   UpdateCompanyInput,
   UpdatePersonInput,
 } from './types'
@@ -62,6 +69,10 @@ interface StoreData {
   chatMessages:      Record<string, any>  // keyed by message.id
   episodicMemories:  Record<string, any>  // keyed by memory.id (Phase E2, no vector)
   reflectionRecords: Record<string, any>  // keyed by record.id (Phase E3)
+  workspaceSnapshots: Record<string, any>
+  workspaceCommits: Record<string, any>
+  workspacePushRequests: Record<string, any>
+  workspaceReviews: Record<string, any>
 }
 
 // Revive ISO date strings back to Date objects when parsing JSON
@@ -84,7 +95,12 @@ export class FileStore extends IStore {
   }
 
   private load(): StoreData {
-    const defaults: StoreData = { persons: {}, cognitions: {}, skills: {}, todos: {}, conversations: {}, messages: {}, companies: {}, companyMembers: {}, chats: {}, chatParticipants: {}, chatSessions: {}, chatMessages: {}, episodicMemories: {}, reflectionRecords: {} }
+    const defaults: StoreData = {
+      persons: {}, cognitions: {}, skills: {}, todos: {}, conversations: {}, messages: {},
+      companies: {}, companyMembers: {}, chats: {}, chatParticipants: {}, chatSessions: {},
+      chatMessages: {}, episodicMemories: {}, reflectionRecords: {},
+      workspaceSnapshots: {}, workspaceCommits: {}, workspacePushRequests: {}, workspaceReviews: {},
+    }
     if (existsSync(this.path)) {
       try {
         const parsed = JSON.parse(readFileSync(this.path, 'utf8'), dateReviver) as Partial<StoreData>
@@ -378,7 +394,7 @@ export class FileStore extends IStore {
     const company = {
       id: this.id(), name: input.name,
       description: input.description ?? null, industry: input.industry ?? null,
-      logoUrl: input.logoUrl ?? null, status: 'ACTIVE',
+      logoUrl: input.logoUrl ?? null, sharedWorkspacePath: input.sharedWorkspacePath ?? null, status: 'ACTIVE',
       createdAt: now, updatedAt: now,
     }
     this.data.companies[company.id] = company
@@ -427,14 +443,14 @@ export class FileStore extends IStore {
 
     const member = {
       id: this.id(), companyId: input.companyId, personId: input.personId,
-      role: input.role, title: input.title ?? null, joinedAt: this.now(),
+      role: input.role, title: input.title ?? null, workspacePath: input.workspacePath ?? null, joinedAt: this.now(),
     }
     this.data.companyMembers[member.id] = member
     this.save()
     return member
   }
 
-  async updateMember(id: string, data: { role?: string; title?: string }): Promise<DbCompanyMember> {
+  async updateMember(id: string, data: { role?: string; title?: string; workspacePath?: string }): Promise<DbCompanyMember> {
     const m = this.data.companyMembers[id]
     Object.assign(m, data)
     this.save()
@@ -464,6 +480,128 @@ export class FileStore extends IStore {
     const chat = Object.values(this.data.chats).find((c: any) => c.companyId === companyId)
     if (!chat) return null
     return this.attachChatDetails(chat)
+  }
+
+  // ── Workspace collaboration ────────────────────────────────────────────────
+
+  async createWorkspaceSnapshot(input: CreateWorkspaceSnapshotInput): Promise<DbWorkspaceSnapshot> {
+    const row = {
+      id: this.id(),
+      companyId: input.companyId,
+      personId: input.personId,
+      refName: input.refName,
+      baseSnapshotId: input.baseSnapshotId ?? null,
+      createdAt: this.now(),
+    }
+    this.data.workspaceSnapshots[row.id] = row
+    this.save()
+    return row
+  }
+
+  async findLatestWorkspaceSnapshot(companyId: string, refName: string): Promise<DbWorkspaceSnapshot | null> {
+    const rows = Object.values(this.data.workspaceSnapshots)
+      .filter((s: any) => s.companyId === companyId && s.refName === refName)
+      .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    return (rows[0] as DbWorkspaceSnapshot) ?? null
+  }
+
+  async createWorkspaceCommit(input: CreateWorkspaceCommitInput): Promise<DbWorkspaceCommit> {
+    const row = {
+      id: this.id(),
+      companyId: input.companyId,
+      personId: input.personId,
+      branch: input.branch,
+      message: input.message,
+      changedFiles: JSON.stringify(input.changedFiles ?? []),
+      taskId: input.taskId,
+      createdAt: this.now(),
+    }
+    this.data.workspaceCommits[row.id] = row
+    this.save()
+    return row
+  }
+
+  async findWorkspaceCommitsByBranch(companyId: string, personId: string, branch: string): Promise<DbWorkspaceCommit[]> {
+    return Object.values(this.data.workspaceCommits)
+      .filter((c: any) => c.companyId === companyId && c.personId === personId && c.branch === branch)
+      .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()) as DbWorkspaceCommit[]
+  }
+
+  async createWorkspacePushRequest(input: CreateWorkspacePushRequestInput): Promise<DbWorkspacePushRequest> {
+    const row = {
+      id: this.id(),
+      companyId: input.companyId,
+      personId: input.personId,
+      sourceBranch: input.sourceBranch,
+      targetRef: input.targetRef,
+      taskId: input.taskId,
+      summary: input.summary,
+      status: 'open',
+      reviewComment: null,
+      reviewedByPersonId: null,
+      reviewedAt: null,
+      mergedByPersonId: null,
+      mergedAt: null,
+      createdAt: this.now(),
+    }
+    this.data.workspacePushRequests[row.id] = row
+    this.save()
+    return row
+  }
+
+  async listWorkspacePushRequests(companyId: string, status?: string): Promise<DbWorkspacePushRequest[]> {
+    return Object.values(this.data.workspacePushRequests)
+      .filter((pr: any) => pr.companyId === companyId)
+      .filter((pr: any) => (status ? pr.status === status : true))
+      .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()) as DbWorkspacePushRequest[]
+  }
+
+  async findWorkspacePushRequest(id: string): Promise<DbWorkspacePushRequest | null> {
+    return this.data.workspacePushRequests[id] ?? null
+  }
+
+  async updateWorkspacePushRequest(
+    id: string,
+    data: Partial<{
+      status: string
+      reviewComment: string | null
+      reviewedByPersonId: string | null
+      reviewedAt: Date | null
+      mergedByPersonId: string | null
+      mergedAt: Date | null
+    }>,
+  ): Promise<DbWorkspacePushRequest> {
+    const row = this.data.workspacePushRequests[id]
+    Object.assign(row, data)
+    this.save()
+    return row
+  }
+
+  async createWorkspaceReview(data: {
+    companyId: string
+    pushRequestId: string
+    reviewerPersonId: string
+    decision: string
+    comment?: string | null
+  }): Promise<DbWorkspaceReview> {
+    const row = {
+      id: this.id(),
+      companyId: data.companyId,
+      pushRequestId: data.pushRequestId,
+      reviewerPersonId: data.reviewerPersonId,
+      decision: data.decision,
+      comment: data.comment ?? null,
+      createdAt: this.now(),
+    }
+    this.data.workspaceReviews[row.id] = row
+    this.save()
+    return row
+  }
+
+  async listWorkspaceReviews(pushRequestId: string): Promise<DbWorkspaceReview[]> {
+    return Object.values(this.data.workspaceReviews)
+      .filter((r: any) => r.pushRequestId === pushRequestId)
+      .sort((a: any, b: any) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) as DbWorkspaceReview[]
   }
 
   // ── Chat ───────────────────────────────────────────────────────────────────
