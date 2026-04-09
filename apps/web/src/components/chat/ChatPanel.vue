@@ -78,7 +78,7 @@
 
     <!-- Messages area -->
     <div ref="scrollEl" class="messages-area">
-      <div v-if="loading" class="messages-loading">
+      <div v-if="loading && !messages.length" class="messages-loading">
         <el-icon class="is-loading"><Loading /></el-icon> 加载中…
       </div>
 
@@ -350,20 +350,38 @@ async function loadSessions() {
   }
 }
 
-async function loadMessages() {
-  loading.value = true
+function hasMessageDiff(next: ChatMessageDTO[]) {
+  if (next.length !== messages.value.length) return true
+  for (let i = 0; i < next.length; i += 1) {
+    if (next[i].id !== messages.value[i]?.id) return true
+  }
+  return false
+}
+
+async function loadMessages(options?: { silent?: boolean; forceScrollBottom?: boolean }) {
+  const silent = options?.silent ?? false
+  const forceScrollBottom = options?.forceScrollBottom ?? false
+  if (!silent) loading.value = true
   try {
     const shouldStickBottom = isNearBottom()
-    messages.value = await chatsApi.getChatMessages(props.chat.id, {
+    const incoming = await chatsApi.getChatMessages(props.chat.id, {
       sessionId: activeSession.value?.id,
       limit: 100,
     })
-    if (shouldStickBottom) {
+
+    if (hasMessageDiff(incoming)) {
+      messages.value = incoming
+    }
+
+    if (forceScrollBottom || shouldStickBottom) {
       await nextTick()
-      scrollEl.value?.scrollTo({ top: scrollEl.value.scrollHeight, behavior: 'smooth' })
+      scrollEl.value?.scrollTo({
+        top: scrollEl.value.scrollHeight,
+        behavior: forceScrollBottom ? 'smooth' : 'auto',
+      })
     }
   } finally {
-    loading.value = false
+    if (!silent) loading.value = false
   }
 }
 
@@ -374,7 +392,7 @@ function isNearBottom() {
 }
 
 async function handleRefresh() {
-  await Promise.all([loadSessions(), loadMessages()])
+  await Promise.all([loadSessions(), loadMessages({ forceScrollBottom: false })])
   emit('refreshChats')
 }
 
@@ -390,7 +408,7 @@ async function onSwitchSession(command: string) {
     return
   }
   const s = sessions.value.find(x => x.id === command)
-  if (s) { activeSession.value = s; loadMessages() }
+  if (s) { activeSession.value = s; loadMessages({ forceScrollBottom: true }) }
 }
 
 async function handleCloseSession() {
@@ -418,7 +436,7 @@ async function handleCreateSession() {
     sessions.value.push(s)
     activeSession.value = s
     showNewSession.value = false
-    await loadMessages()
+    await loadMessages({ forceScrollBottom: true })
   } finally {
     creatingSession.value = false
   }
@@ -468,7 +486,7 @@ async function handleSend() {
     if (idx >= 0) {
       messages.value[idx] = { ...messages.value[idx], id: result.messageId }
     }
-    await loadMessages()
+    await loadMessages({ silent: true })
     emit('refreshChats')
   } catch (err) {
     messages.value = messages.value.filter(m => m.id !== optimistic.id)
@@ -490,11 +508,10 @@ async function handleAddMember() {
 onMounted(async () => {
   await personsStore.fetchAll()
   await loadSessions()
-  await loadMessages()
+  await loadMessages({ forceScrollBottom: true })
   autoRefreshTimer = setInterval(() => {
-    loadMessages()
-    emit('refreshChats')
-  }, 3000)
+    loadMessages({ silent: true })
+  }, 2500)
 })
 
 watch(() => props.chat.id, async () => {
@@ -505,7 +522,11 @@ watch(() => props.chat.id, async () => {
   mentionAnchorIndex.value = -1
   targetPersonId.value = null
   await loadSessions()
-  await loadMessages()
+  await loadMessages({ forceScrollBottom: true })
+})
+
+onBeforeUnmount(() => {
+  if (autoRefreshTimer) clearInterval(autoRefreshTimer)
 })
 
 onBeforeUnmount(() => {
