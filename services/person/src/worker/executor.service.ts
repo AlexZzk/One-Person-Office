@@ -26,9 +26,6 @@ const EXECUTION_TIMEOUT_MS = 5 * 60 * 1000  // 5 minutes
 /** ask_colleague 真正暂停时的返回标志 */
 const ASK_SUSPENDED = '__ASK_SUSPENDED__'
 
-/** ask_colleague 单个 todo 最多向同一对象问询的次数（超出则强制放弃） */
-const MAX_ASK_SAME_PERSON = 2
-
 export interface WorkerAction {
   action: 'complete' | 'send_message' | 'ask_colleague' | 'use_tool' | 'create_subtodo' | 'defer'
   // complete
@@ -282,27 +279,6 @@ export class ExecutorService {
     if (!target) {
       this.logger.warn(`[Executor] ask_colleague: target "${action.targetPersonName}" not found`)
       return `Person "${action.targetPersonName}" not found — cannot ask`
-    }
-
-    // ── 重复询问防护：若本 todo 生命周期内已向同一对象发送过 MAX_ASK_SAME_PERSON 条消息，则阻断
-    const existingChat = await this.store.findDirectChat(person.id, target.id)
-    if (existingChat) {
-      const allMsgs = await this.store.findChatMessages(existingChat.id, { limit: 50 })
-      const todoCreatedAt = new Date(todo.createdAt)
-      const priorAsks = allMsgs.filter(
-        m => m.fromPersonId === person.id && new Date(m.createdAt) >= todoCreatedAt,
-      )
-      if (priorAsks.length >= MAX_ASK_SAME_PERSON) {
-        this.logger.warn(
-          `[Executor] ask_colleague BLOCKED: ${person.name} already asked ${target.name} ` +
-          `${priorAsks.length} times in this todo context`,
-        )
-        // 不再发送，让执行循环继续，LLM 下一步应 complete 或 defer
-        return (
-          `Blocked: already asked ${target.name} ${priorAsks.length} time(s) without resolution. ` +
-          `Report the finding to requester and complete the task.`
-        )
-      }
     }
 
     // ── 找到或创建 Direct Chat（保证 session 存在）
