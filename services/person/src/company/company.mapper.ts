@@ -1,6 +1,16 @@
 import type { CompanyDTO, CompanyMemberDTO } from '@claw/shared'
 import type { DbCompany, DbCompanyMember, DbCompanyWithMembers, DbPerson } from '../storage/types'
 
+const DEFAULT_WORKSPACE_ROOT = '/workspace'
+
+function defaultSharedWorkspacePath(companyId: string): string {
+  return `${DEFAULT_WORKSPACE_ROOT}/companies/${companyId}/shared`
+}
+
+function defaultMemberWorkspacePath(companyId: string, personId: string): string {
+  return `${DEFAULT_WORKSPACE_ROOT}/companies/${companyId}/members/${personId}`
+}
+
 export function toCompanyDto(company: DbCompany, memberCount = 0): CompanyDTO {
   return {
     id: company.id,
@@ -8,7 +18,7 @@ export function toCompanyDto(company: DbCompany, memberCount = 0): CompanyDTO {
     description: company.description ?? undefined,
     industry: company.industry ?? undefined,
     logoUrl: company.logoUrl ?? undefined,
-    sharedWorkspacePath: company.sharedWorkspacePath ?? undefined,
+    sharedWorkspacePath: company.sharedWorkspacePath ?? defaultSharedWorkspacePath(company.id),
     status: company.status as CompanyDTO['status'],
     memberCount,
     createdAt: company.createdAt,
@@ -31,7 +41,7 @@ export function toMemberDto(member: DbCompanyMember, person: DbPerson): CompanyM
     personId: member.personId,
     role: member.role as CompanyMemberDTO['role'],
     title: member.title ?? undefined,
-    workspacePath: member.workspacePath ?? undefined,
+    workspacePath: member.workspacePath ?? defaultMemberWorkspacePath(member.companyId, member.personId),
     joinedAt: member.joinedAt,
     person: {
       id: person.id,
