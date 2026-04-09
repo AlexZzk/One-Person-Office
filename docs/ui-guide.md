@@ -17,6 +17,7 @@
 7. [Person 详情页](#7-person-详情页)
 8. [系统设置](#8-系统设置)
 9. [前端架构说明](#9-前端架构说明)
+10. [Company 页面重构规划](#10-company-页面重构规划)
 
 ---
 
@@ -510,3 +511,11 @@ await chat.loadHistory(personId, sessionId)  // 加载历史
 /persons/:id?tab=todos → 直接打开任务 Tab
 /settings             → SettingsView
 ```
+
+---
+
+## 10. Company 页面重构规划
+
+为承载 Workspace / MR 审核流程，Company 详情页将从“单视图（简介+成员）”升级为“二级导航工作台（概览 / 成员 / Workspace / 交付记录）”。详细规划见：
+
+- [Company 页面重构规划（含 Workspace / MR）](./architecture/company-workspace-ui-plan.md)
