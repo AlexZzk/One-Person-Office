@@ -100,6 +100,9 @@ export class ToolRegistryService implements OnModuleInit {
       join(process.cwd(), 'tools'),
       join(__dirname, '../../../../../../tools'),
       join(__dirname, '../../../../../tools'),
+      join(__dirname, '../../../../tools'),
+      join(__dirname, '../../../tools'),
+      join(__dirname, '../../tools'),
     ]
 
     const toolsDir = candidates.find(d => existsSync(d))
