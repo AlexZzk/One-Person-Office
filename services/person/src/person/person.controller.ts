@@ -109,6 +109,49 @@ export class PersonController {
     return this.personService.removeCognition(id)
   }
 
+  // ─── SOUL Profile 文件（可插拔）──────────────────────────────────────────
+
+  /**
+   * 获取 Person 的 SOUL 文件（若存在）
+   * GET /persons/:id/soul-profile
+   */
+  @Get(':id/soul-profile')
+  getSoulProfile(@Param('id') id: string) {
+    return this.personService.getSoulProfile(id)
+  }
+
+  /**
+   * 上传/覆盖 SOUL 文件（json / markdown）
+   * PUT /persons/:id/soul-profile
+   * Body: { content: string, format?: 'json' | 'markdown', sourceName?: string }
+   */
+  @Patch(':id/soul-profile')
+  setSoulProfile(
+    @Param('id') id: string,
+    @Body() dto: { content: string; format?: 'json' | 'markdown'; sourceName?: string },
+  ) {
+    return this.personService.putSoulProfile(id, dto)
+  }
+
+  /**
+   * 从当前 Person 基础 SOUL 生成独立 SOUL 文件
+   * POST /persons/:id/soul-profile/generate
+   */
+  @Post(':id/soul-profile/generate')
+  generateSoulProfile(@Param('id') id: string) {
+    return this.personService.generateSoulProfile(id)
+  }
+
+  /**
+   * 删除 SOUL 文件（回退到 Person 基础字段）
+   * DELETE /persons/:id/soul-profile
+   */
+  @Delete(':id/soul-profile')
+  @HttpCode(204)
+  removeSoulProfile(@Param('id') id: string) {
+    return this.personService.removeSoulProfile(id)
+  }
+
   // ─── Skills 管理 ──────────────────────────────────────────────────────────
 
   /**

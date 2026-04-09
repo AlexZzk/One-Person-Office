@@ -19,6 +19,7 @@ import { ToolModule } from '../tool/tool.module'
 import { MemoryModule } from '../memory/memory.module'
 import { ChatModule } from '../chat/chat.module'
 import { CognitionService } from '../cognition/cognition.service'
+import { SoulProfileService } from '../person/soul-profile.service'
 import { PersonStateService } from './person-state.service'
 import { ExecutorService } from './executor.service'
 import { IdleLoopService } from './idle-loop.service'
@@ -32,6 +33,7 @@ import { IdleLoopService } from './idle-loop.service'
   ],
   providers: [
     CognitionService,
+    SoulProfileService,
     PersonStateService,
     ExecutorService,
     IdleLoopService,

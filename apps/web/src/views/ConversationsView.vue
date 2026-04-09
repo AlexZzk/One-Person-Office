@@ -4,7 +4,10 @@
     <aside class="conv-sidebar">
       <div class="sidebar-header">
         <h2 class="sidebar-title">消息</h2>
-        <el-button :icon="Plus" text class="new-chat-btn" title="新建对话" @click="showPersonPicker = true" />
+        <div class="header-actions">
+          <el-button :icon="RefreshRight" text class="new-chat-btn" title="刷新会话" :loading="chatsStore.loading" @click="refreshChats" />
+          <el-button :icon="Plus" text class="new-chat-btn" title="新建对话" @click="showPersonPicker = true" />
+        </div>
       </div>
 
       <!-- Search -->
@@ -191,7 +194,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Plus, Search, ArrowRight, ChatDotRound, UserFilled } from '@element-plus/icons-vue'
+import { Plus, Search, ArrowRight, ChatDotRound, UserFilled, RefreshRight } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import PersonAvatar from '@/components/person/PersonAvatar.vue'
 import ChatPanel from '@/components/chat/ChatPanel.vue'
@@ -420,6 +423,7 @@ watch(
   padding: var(--space-4) var(--space-4) var(--space-2);
   flex-shrink: 0;
 }
+.header-actions { display: flex; align-items: center; gap: 2px; }
 .sidebar-title { font-size: 15px; font-weight: 600; margin: 0; color: var(--color-text-primary); }
 .new-chat-btn { font-size: 18px; padding: 4px; }
 .sidebar-search { padding: 0 var(--space-3) var(--space-3); flex-shrink: 0; }

@@ -2,6 +2,7 @@ import { Inject, Injectable, NotFoundException } from '@nestjs/common'
 import { IStore } from '../storage/store.interface'
 import { toCognitionDto, toPersonDto, toSkillDto } from './person.mapper'
 import { ReflectionService } from '../reflection/reflection.service'
+import { SoulProfileService, type SoulProfilePayload } from './soul-profile.service'
 import type { CreatePersonDto } from './dto/create-person.dto'
 import type {
   AddSkillDto,
@@ -15,6 +16,7 @@ export class PersonService {
   constructor(
     @Inject(IStore) private readonly store: IStore,
     private readonly reflectionService: ReflectionService,
+    private readonly soulProfileService: SoulProfileService,
   ) {}
 
   // ─── CRUD ─────────────────────────────────────────────────────────────────
@@ -200,6 +202,24 @@ export class PersonService {
   async getReflections(personId: string, limit = 20) {
     await this.assertExists(personId)
     return this.reflectionService.listReflections(personId, limit)
+  }
+
+  // ─── SOUL 文件（可插拔）────────────────────────────────────────────────────
+
+  async getSoulProfile(personId: string) {
+    return this.soulProfileService.getProfile(personId)
+  }
+
+  async putSoulProfile(personId: string, payload: SoulProfilePayload) {
+    return this.soulProfileService.putProfile(personId, payload)
+  }
+
+  async generateSoulProfile(personId: string) {
+    return this.soulProfileService.generateFromPerson(personId)
+  }
+
+  async removeSoulProfile(personId: string) {
+    return this.soulProfileService.deleteProfile(personId)
   }
 
   // ─── Internal helpers ─────────────────────────────────────────────────────
