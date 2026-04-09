@@ -183,6 +183,18 @@ export class PersonService {
     return this.store.findTodos(personId, status)
   }
 
+  async updateTodoStatus(personId: string, todoId: string, status: string) {
+    await this.assertExists(personId)
+    const validStatuses = ['pending', 'in_progress', 'done', 'deferred', 'cancelled']
+    if (!validStatuses.includes(status)) {
+      throw new Error(`Invalid status: ${status}. Must be one of: ${validStatuses.join(', ')}`)
+    }
+    return this.store.updateTodo(todoId, {
+      status,
+      completedAt: status === 'done' ? new Date() : null,
+    })
+  }
+
   // ─── Reflections (Phase E3) ───────────────────────────────────────────────
 
   async getReflections(personId: string, limit = 20) {

@@ -38,6 +38,7 @@ export class PersonStateService implements OnModuleInit, OnModuleDestroy {
     const persons = await this.store.findPersons({ status: 'ACTIVE' })
     const aiPersons = persons.filter(p => p.cognitiveType !== 'HUMAN' && p.cognition)
 
+    // 将所有 AI Person 重置为 idle（服务重启时清除 busy 状态）
     await Promise.all(
       aiPersons.map(p =>
         this.store.updatePersonActivity(p.id, {
@@ -49,7 +50,25 @@ export class PersonStateService implements OnModuleInit, OnModuleDestroy {
       ),
     )
 
-    this.logger.log(`[PersonState] initialized ${aiPersons.length} AI persons → idle`)
+    // 将所有孤立的 in_progress Todo 重置为 pending（服务崩溃后恢复）
+    let resetCount = 0
+    for (const person of aiPersons) {
+      try {
+        const orphaned = await this.store.findTodos(person.id, 'in_progress')
+        for (const todo of orphaned) {
+          await this.store.updateTodo(todo.id, { status: 'pending', startedAt: null })
+          resetCount++
+          this.logger.warn(`[PersonState] reset orphaned todo "${todo.title}" (${todo.id}) → pending`)
+        }
+      } catch (err: any) {
+        this.logger.warn(`[PersonState] reset orphaned todos failed for ${person.id}: ${err?.message}`)
+      }
+    }
+
+    this.logger.log(
+      `[PersonState] initialized ${aiPersons.length} AI persons → idle` +
+      (resetCount > 0 ? `, reset ${resetCount} orphaned in_progress todo(s)` : ''),
+    )
   }
 
   async shutdownAll(): Promise<void> {
