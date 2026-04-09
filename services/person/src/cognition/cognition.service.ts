@@ -14,6 +14,7 @@ import { Inject, Injectable, Logger, NotFoundException, UnprocessableEntityExcep
 import { IStore } from '../storage/store.interface'
 import { createLLMProvider, LLMMessage } from './llm.provider'
 import { MemoryService } from '../memory/memory.service'
+import { SoulProfileService } from '../person/soul-profile.service'
 
 export interface ChatContext {
   /** 发送方也是 AI Person（注入防循环指令） */
@@ -42,6 +43,7 @@ export class CognitionService {
   constructor(
     @Inject(IStore) private readonly store: IStore,
     private readonly memoryService: MemoryService,
+    private readonly soulProfileService: SoulProfileService,
   ) {}
 
   /**
@@ -95,7 +97,7 @@ export class CognitionService {
 
     // 3. 构建 system prompt
     const companyContext = await this.buildCompanyContext(personId)
-    const basePrompt = this.buildSystemPrompt(person, companyContext, toolDescriptions)
+    const basePrompt = await this.buildSystemPrompt(person, companyContext, toolDescriptions)
     const p2pSuffix  = chatCtx ? this.buildP2PInstruction(chatCtx) : ''
 
     // 3a. 注入情节记忆（仅当 memoryEnabled 且 pgvector 可用时）
@@ -176,7 +178,7 @@ export class CognitionService {
     if (cog.llmProvider !== 'custom' && !cog.llmToken) throw new UnprocessableEntityException(`Person "${person.name}" missing LLM token`)
 
     // 构建任务执行专用系统提示
-    const systemPrompt = this.buildTaskSystemPrompt(person, todo, ctx, toolDescriptions)
+    const systemPrompt = await this.buildTaskSystemPrompt(person, todo, ctx, toolDescriptions)
 
     // 构建用户消息（执行历史 + 当前步骤请求）
     const userMessage = this.buildTaskUserMessage(todo, ctx)
@@ -202,35 +204,41 @@ export class CognitionService {
 
   // ─── System Prompt 构建 ────────────────────────────────────────────────────
 
-  private buildSystemPrompt(person: {
+  private async buildSystemPrompt(person: {
+    id: string
     name: string
     role: string
     backstory?: string | null
     personality: string
     values: string
     communicationStyle?: string | null
-  }, companyContext: string, toolDescriptions?: string[]): string {
+  }, companyContext: string, toolDescriptions?: string[]): Promise<string> {
     const personality: string[] = JSON.parse(person.personality)
     const values: string[]      = JSON.parse(person.values)
+    const override = await this.soulProfileService.resolveSoulOverride(person.id)
+    const finalBackstory = override?.backstory ?? person.backstory ?? undefined
+    const finalPersonality = override?.personality ?? personality
+    const finalValues = override?.values ?? values
+    const finalStyle = override?.communicationStyle ?? person.communicationStyle ?? undefined
 
     const lines: string[] = []
 
     lines.push(`You are ${person.name}, a ${person.role}.`)
 
-    if (person.backstory) {
-      lines.push(`\nBackground: ${person.backstory}`)
+    if (finalBackstory) {
+      lines.push(`\nBackground: ${finalBackstory}`)
     }
 
-    if (personality.length > 0) {
-      lines.push(`\nPersonality traits: ${personality.join(', ')}.`)
+    if (finalPersonality.length > 0) {
+      lines.push(`\nPersonality traits: ${finalPersonality.join(', ')}.`)
     }
 
-    if (values.length > 0) {
-      lines.push(`Core values: ${values.join(', ')}.`)
+    if (finalValues.length > 0) {
+      lines.push(`Core values: ${finalValues.join(', ')}.`)
     }
 
-    if (person.communicationStyle) {
-      lines.push(`\nCommunication style: ${person.communicationStyle}`)
+    if (finalStyle) {
+      lines.push(`\nCommunication style: ${finalStyle}`)
     }
 
     lines.push(
@@ -333,21 +341,26 @@ export class CognitionService {
 
   // ─── 任务执行模式 Prompt 构建 ────────────────────────────────────────────────
 
-  private buildTaskSystemPrompt(
-    person: { name: string; role: string; backstory?: string | null; personality: string; values: string; communicationStyle?: string | null },
+  private async buildTaskSystemPrompt(
+    person: { id: string; name: string; role: string; backstory?: string | null; personality: string; values: string; communicationStyle?: string | null },
     todo: { title: string; description?: string | null; sourceType: string; priority: number },
     ctx: TaskExecutionContext,
     toolDescriptions?: string[],
-  ): string {
+  ): Promise<string> {
     const personality: string[] = JSON.parse(person.personality)
     const values: string[]      = JSON.parse(person.values)
+    const override = await this.soulProfileService.resolveSoulOverride(person.id)
+    const finalBackstory = override?.backstory ?? person.backstory ?? undefined
+    const finalPersonality = override?.personality ?? personality
+    const finalValues = override?.values ?? values
+    const finalStyle = override?.communicationStyle ?? person.communicationStyle ?? undefined
     const lines: string[]       = []
 
     lines.push(`You are ${person.name}, a ${person.role}.`)
-    if (person.backstory) lines.push(`\nBackground: ${person.backstory}`)
-    if (personality.length) lines.push(`\nPersonality traits: ${personality.join(', ')}.`)
-    if (values.length)      lines.push(`Core values: ${values.join(', ')}.`)
-    if (person.communicationStyle) lines.push(`\nCommunication style: ${person.communicationStyle}`)
+    if (finalBackstory) lines.push(`\nBackground: ${finalBackstory}`)
+    if (finalPersonality.length) lines.push(`\nPersonality traits: ${finalPersonality.join(', ')}.`)
+    if (finalValues.length)      lines.push(`Core values: ${finalValues.join(', ')}.`)
+    if (finalStyle) lines.push(`\nCommunication style: ${finalStyle}`)
 
     lines.push('\n\n--- TASK EXECUTION MODE ---')
     lines.push('You are NOT in a conversation. You are an autonomous professional executing a work task.')

@@ -407,18 +407,19 @@ export class ChatService {
       // done action：AI 主动结束对话，存为 NOTIFY（不触发后续自动回复）
       const replyIntent = action?.type === 'done' ? 'NOTIFY' : 'CHAT'
 
-      // 将 AI 回复写入 ChatMessage
-      await this.store.createChatMessage({
-        chatId,
-        sessionId,
+      // 使用统一 sendMessage 流程写入 AI 回复：
+      // - 复用接收方解析逻辑（direct/group）
+      // - 在 intent=CHAT 时可继续触发对端 AI 回复
+      // - 在 intent=NOTIFY（done action）时自然终止
+      await this.sendMessage(chatId, {
         fromPersonId: recipientId,
         toPersonId: senderPersonId,
         content: finalContent,
         intent: replyIntent,
-        relayDepth: currentDepth + 1,
+        sessionId,
+        mentionedIds: [],
+        _relayDepth: currentDepth + 1,
       })
-
-      await this.store.touchChat(chatId)
 
       this.logger.log(
         `[CHAT] AI reply from=${recipient?.name ?? recipientId} depth=${currentDepth + 1} len=${finalContent.length} action=${action?.type ?? 'none'}`,

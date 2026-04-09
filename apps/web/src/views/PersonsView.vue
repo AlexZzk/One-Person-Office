@@ -158,7 +158,24 @@
         <!-- ── 资料 tab ─────────────────────────────────────────────── -->
         <div v-if="activeTab === 'info'" class="tab-info">
           <section class="info-section">
-            <div class="section-label">SOUL</div>
+            <div class="section-label">
+              SOUL
+              <div class="soul-actions">
+                <el-button text size="small" @click="openSoulDialog">导入文件</el-button>
+                <el-button text size="small" @click="handleGenerateSoulProfile">生成文件</el-button>
+              </div>
+            </div>
+            <div class="info-row">
+              <span class="info-key">SOUL 文件</span>
+              <div class="soul-file-status">
+                <el-tag :type="soulProfile.exists ? 'success' : 'info'" size="small">
+                  {{ soulProfile.exists ? `已配置（${soulProfile.format === 'json' ? 'JSON' : 'Markdown'}）` : '未配置（使用内置SOUL）' }}
+                </el-tag>
+                <el-button v-if="soulProfile.exists" text type="danger" size="small" @click="handleDeleteSoulProfile">
+                  删除文件
+                </el-button>
+              </div>
+            </div>
             <div v-if="person.soul.backstory" class="info-row">
               <span class="info-key">背景故事</span>
               <p class="info-val backstory">{{ person.soul.backstory }}</p>
@@ -341,6 +358,44 @@
     />
     <CreatePersonDialog v-model="showCreate" @created="onCreated" />
 
+    <el-dialog
+      v-model="showSoulDialog"
+      title="导入 SOUL 文件"
+      width="640px"
+      append-to-body
+      :close-on-click-modal="false"
+    >
+      <el-alert
+        type="info"
+        :closable="false"
+        title="可上传或粘贴 SOUL 内容；未配置时系统会继续使用 Person 内置 SOUL 字段。"
+        style="margin-bottom: 12px"
+      />
+      <el-form label-position="top">
+        <el-form-item label="格式">
+          <el-radio-group v-model="soulFormat">
+            <el-radio-button label="markdown">Markdown</el-radio-button>
+            <el-radio-button label="json">JSON</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="本地文件">
+          <input type="file" accept=".md,.markdown,.json,.txt" @change="handleSoulFilePick" />
+        </el-form-item>
+        <el-form-item label="内容">
+          <el-input
+            v-model="soulContent"
+            type="textarea"
+            :rows="14"
+            placeholder="粘贴 SOUL 文件内容（支持 JSON / Markdown）"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="showSoulDialog = false">取消</el-button>
+        <el-button type="primary" :loading="savingSoulProfile" @click="handleSaveSoulProfile">保存</el-button>
+      </template>
+    </el-dialog>
+
     <!-- ── Tool grant dialog ────────────────────────────────────── -->
     <el-dialog v-model="showToolGrant" title="授权工具" width="480px" append-to-body>
       <div v-if="loadingAllTools" class="tab-loading">加载中…</div>
@@ -419,6 +474,7 @@ import TodoList from '@/components/person/TodoList.vue'
 import { usePersonsStore } from '@/stores/persons'
 import { cogTypeLabel } from '@/utils/misc'
 import { listPersonTools, listTools, grantToolToPerson, revokeToolFromPerson } from '@/api/tools'
+import { getSoulProfile, saveSoulProfile, generateSoulProfile, deleteSoulProfile } from '@/api/persons'
 import type { PersonDTO, Skill, ToolDTO, PersonToolDTO } from '@claw/shared'
 
 const route  = useRoute()
@@ -501,6 +557,11 @@ const configuringTool   = ref<ToolDTO | null>(null)
 const configFormValues  = ref<Record<string, string>>({})
 const savingConfig      = ref(false)
 const configGrantMode   = ref(false)
+const showSoulDialog    = ref(false)
+const soulContent       = ref('')
+const soulFormat        = ref<'json' | 'markdown'>('markdown')
+const savingSoulProfile = ref(false)
+const soulProfile       = ref<{ exists: boolean; format: 'json' | 'markdown' | null }>({ exists: false, format: null })
 
 const availableToolsForGrant = computed(() => allToolsForGrant.value.filter(t => t.enabled))
 
@@ -653,6 +714,73 @@ async function refreshPerson() {
   if (selectedId.value) await store.fetchOne(selectedId.value)
 }
 
+async function loadSoulProfileMeta() {
+  if (!selectedId.value) return
+  try {
+    const result = await getSoulProfile(selectedId.value)
+    soulProfile.value = { exists: !!result.exists, format: result.format ?? null }
+  } catch {
+    soulProfile.value = { exists: false, format: null }
+  }
+}
+
+function openSoulDialog() {
+  soulContent.value = ''
+  soulFormat.value = 'markdown'
+  showSoulDialog.value = true
+}
+
+async function handleSoulFilePick(event: Event) {
+  const target = event.target as HTMLInputElement
+  const file = target.files?.[0]
+  if (!file) return
+  const text = await file.text()
+  soulContent.value = text
+  const lower = file.name.toLowerCase()
+  soulFormat.value = lower.endsWith('.json') ? 'json' : 'markdown'
+}
+
+async function handleSaveSoulProfile() {
+  if (!selectedId.value || !soulContent.value.trim()) return
+  savingSoulProfile.value = true
+  try {
+    await saveSoulProfile(selectedId.value, {
+      content: soulContent.value,
+      format: soulFormat.value,
+      sourceName: 'web-upload',
+    })
+    showSoulDialog.value = false
+    await Promise.all([refreshPerson(), loadSoulProfileMeta()])
+    ElMessage.success('SOUL 文件已保存')
+  } catch (e: any) {
+    ElMessage.error(e.message)
+  } finally {
+    savingSoulProfile.value = false
+  }
+}
+
+async function handleGenerateSoulProfile() {
+  if (!selectedId.value) return
+  try {
+    await generateSoulProfile(selectedId.value)
+    await loadSoulProfileMeta()
+    ElMessage.success('已根据当前 Person 资料生成 SOUL 文件')
+  } catch (e: any) {
+    ElMessage.error(e.message)
+  }
+}
+
+async function handleDeleteSoulProfile() {
+  if (!selectedId.value) return
+  try {
+    await deleteSoulProfile(selectedId.value)
+    await loadSoulProfileMeta()
+    ElMessage.success('SOUL 文件已删除，已回退到内置 SOUL')
+  } catch (e: any) {
+    ElMessage.error(e.message)
+  }
+}
+
 async function handleDelete() {
   await ElMessageBox.confirm(
     `确定删除 ${person.value?.identity.name}？此操作不可撤销。`,
@@ -710,6 +838,7 @@ watch(selectedId, async (id) => {
   personTools.value = []
   try {
     await store.fetchOne(id)
+    await loadSoulProfileMeta()
     activeTab.value = 'info'
   } finally {
     detailLoading.value = false
@@ -1002,6 +1131,17 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+}
+.soul-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.soul-file-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
 }
 
 .info-row {
