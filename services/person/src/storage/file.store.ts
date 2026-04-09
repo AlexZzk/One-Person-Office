@@ -449,6 +449,17 @@ export class FileStore extends IStore {
     return this.data.companyMembers[id] ?? null
   }
 
+  async findPersonCompanies(personId: string): Promise<DbCompanyMember[]> {
+    return Object.values(this.data.companyMembers)
+      .filter((m: any) => m.personId === personId) as DbCompanyMember[]
+  }
+
+  async findCompanyGroupChat(companyId: string): Promise<DbChatWithDetails | null> {
+    const chat = Object.values(this.data.chats).find((c: any) => c.companyId === companyId)
+    if (!chat) return null
+    return this.attachChatDetails(chat)
+  }
+
   // ── Chat ───────────────────────────────────────────────────────────────────
 
   async findDirectChat(personAId: string, personBId: string): Promise<DbChat | null> {
@@ -463,7 +474,7 @@ export class FileStore extends IStore {
 
   async createChat(input: CreateChatInput): Promise<DbChatWithDetails> {
     const now = this.now()
-    const chat = { id: this.id(), type: input.type, name: input.name ?? null, createdAt: now, updatedAt: now }
+    const chat = { id: this.id(), type: input.type, name: input.name ?? null, companyId: input.companyId ?? null, createdAt: now, updatedAt: now }
     this.data.chats[chat.id] = chat
 
     const participants = input.participantIds.map((pid, i) => {

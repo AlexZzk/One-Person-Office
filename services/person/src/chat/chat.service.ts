@@ -30,7 +30,7 @@
  *      - 当发送方也是 AI Person 时，注入额外指令：避免无意义确认、防止往返循环
  */
 
-import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common'
+import { ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common'
 import { IStore } from '../storage/store.interface'
 import { CognitionService } from '../cognition/cognition.service'
 import { MemoryService } from '../memory/memory.service'
@@ -69,13 +69,17 @@ export class ChatService {
 
   // ── Chat 管理 ──────────────────────────────────────────────────────────────
 
-  /** 创建 Chat（direct / group），direct 类型会先查重 */
+  /** 创建 Chat（direct / group），direct 类型会先查重，并检查通信权限 */
   async createChat(dto: CreateChatDto) {
     if (dto.type === 'direct') {
       if (dto.participantIds.length !== 2) {
         throw new ConflictException('Direct chat requires exactly 2 participants')
       }
       const [a, b] = dto.participantIds
+      const allowed = await this.canCommunicate(a, b)
+      if (!allowed) {
+        throw new ForbiddenException(`Persons ${a} and ${b} are not in the same company and cannot communicate`)
+      }
       const existing = await this.store.findDirectChat(a, b)
       if (existing) {
         const chat = await this.store.findChat(existing.id)
@@ -89,12 +93,17 @@ export class ChatService {
       participantIds: dto.participantIds,
       initialSessionTopic: dto.type === 'direct' ? (dto.initialSessionTopic ?? 'default') : undefined,
       createdByPersonId: dto.createdByPersonId,
+      companyId: dto.companyId,
     })
     return mapChat(created)
   }
 
   /** 查找或创建两人之间的 Direct Chat，并确保存在指定 topic 的 Session */
   async findOrCreateDirectChat(personAId: string, personBId: string, topic: string, createdByPersonId: string) {
+    const allowed = await this.canCommunicate(personAId, personBId)
+    if (!allowed) {
+      throw new ForbiddenException(`Persons ${personAId} and ${personBId} are not in the same company and cannot communicate`)
+    }
     let chat = await this.store.findDirectChat(personAId, personBId)
     if (!chat) {
       const created = await this.store.createChat({
@@ -416,6 +425,13 @@ export class ChatService {
       persons.find(p => p.name.includes(targetPersonName) || targetPersonName.includes(p.name))
     if (!target || target.id === fromPersonId) return
 
+    // 检查通信权限（公司边界）
+    const allowed = await this.canCommunicate(fromPersonId, target.id)
+    if (!allowed) {
+      this.logger.warn(`[RELAY] blocked: ${fromPersonId} and ${target.id} are not in the same company`)
+      return
+    }
+
     // 确保两人之间存在 Direct Chat（用于通知目标 AI）
     let chat = await this.store.findDirectChat(fromPersonId, target.id)
     if (!chat) {
@@ -515,6 +531,38 @@ export class ChatService {
     }
 
     return Array.from(recipients)
+  }
+
+  // ── 通信权限检查 ───────────────────────────────────────────────────────────
+
+  /**
+   * 检查两人是否可以相互通信。
+   *
+   * 规则：
+   *  - 其中一方是 HUMAN → 始终可以（真人不受公司边界限制）
+   *  - 任意一方没有公司归属 → 可以（自由职业者不受限）
+   *  - 双方均有公司归属，且共享至少一个公司 → 可以
+   *  - 双方有公司但没有交集 → 不可以
+   */
+  async canCommunicate(personAId: string, personBId: string): Promise<boolean> {
+    const [personA, personB] = await Promise.all([
+      this.store.findPerson(personAId),
+      this.store.findPerson(personBId),
+    ])
+    if (!personA || !personB) return false
+    // HUMAN 不受限
+    if (personA.cognitiveType === 'HUMAN' || personB.cognitiveType === 'HUMAN') return true
+
+    const [companiesA, companiesB] = await Promise.all([
+      this.store.findPersonCompanies(personAId),
+      this.store.findPersonCompanies(personBId),
+    ])
+    // 自由职业者（无公司归属）不受限
+    if (companiesA.length === 0 || companiesB.length === 0) return true
+
+    // 检查是否共享至少一个公司
+    const setA = new Set(companiesA.map(m => m.companyId))
+    return companiesB.some(m => setA.has(m.companyId))
   }
 
   // ── Action Block 解析 ──────────────────────────────────────────────────────

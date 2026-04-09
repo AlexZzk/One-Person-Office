@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common'
 import { CompanyService } from './company.service'
 import { CreateCompanyDto } from './dto/create-company.dto'
@@ -63,6 +64,31 @@ export class CompanyController {
   @HttpCode(204)
   remove(@Param('id') id: string) {
     return this.companyService.remove(id)
+  }
+
+  // ─── Group Chat ────────────────────────────────────────────────────────────
+
+  /**
+   * 获取或创建公司官方群聊
+   * POST /companies/:id/group-chat
+   * Body: { creatorPersonId: string }
+   */
+  @Post(':id/group-chat')
+  @HttpCode(200)
+  getOrCreateGroupChat(
+    @Param('id') id: string,
+    @Body('creatorPersonId') creatorPersonId: string,
+  ) {
+    return this.companyService.getOrCreateGroupChat(id, creatorPersonId)
+  }
+
+  /**
+   * 工作区总览（成员活动状态 + 群聊信息）
+   * GET /companies/:id/workspace
+   */
+  @Get(':id/workspace')
+  getWorkspace(@Param('id') id: string) {
+    return this.companyService.getWorkspace(id)
   }
 
   // ─── Member management ─────────────────────────────────────────────────────

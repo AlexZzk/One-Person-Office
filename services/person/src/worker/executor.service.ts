@@ -214,6 +214,13 @@ export class ExecutorService {
       return `Person "${action.targetPersonName}" not found`
     }
 
+    // 检查通信权限（公司边界）
+    const allowed = await this.chatService.canCommunicate(person.id, target.id)
+    if (!allowed) {
+      this.logger.warn(`[Executor] send_message blocked: ${person.name} and ${target.name} not in same company`)
+      return `Cannot communicate with "${target.name}": not in the same company`
+    }
+
     // 找到或创建两人的 Direct Chat（严格绑定：from=person.id）
     let chat = await this.store.findDirectChat(person.id, target.id)
     if (!chat) {
@@ -279,6 +286,13 @@ export class ExecutorService {
     if (!target) {
       this.logger.warn(`[Executor] ask_colleague: target "${action.targetPersonName}" not found`)
       return `Person "${action.targetPersonName}" not found — cannot ask`
+    }
+
+    // 检查通信权限（公司边界）
+    const allowed = await this.chatService.canCommunicate(person.id, target.id)
+    if (!allowed) {
+      this.logger.warn(`[Executor] ask_colleague blocked: ${person.name} and ${target.name} not in same company`)
+      return `Cannot communicate with "${target.name}": not in the same company`
     }
 
     // ── 找到或创建 Direct Chat（保证 session 存在）

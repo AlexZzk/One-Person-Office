@@ -47,3 +47,13 @@ export function updateMember(companyId: string, memberId: string, dto: UpdateMem
 export function removeMember(companyId: string, memberId: string) {
   return client.delete(`/companies/${companyId}/members/${memberId}`)
 }
+
+// ─── Group Chat & Workspace ────────────────────────────────────────────────────
+
+export function getOrCreateGroupChat(companyId: string, creatorPersonId: string) {
+  return client.post<any>(`/companies/${companyId}/group-chat`, { creatorPersonId }).then((r) => r.data)
+}
+
+export function getWorkspace(companyId: string) {
+  return client.get<any>(`/companies/${companyId}/workspace`).then((r) => r.data)
+}

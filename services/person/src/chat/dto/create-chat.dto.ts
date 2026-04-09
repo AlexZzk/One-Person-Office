@@ -19,6 +19,10 @@ export class CreateChatDto {
 
   @IsString()
   createdByPersonId!: string
+
+  @IsOptional()
+  @IsString()
+  companyId?: string
 }
 
 export class CreateChatSessionDto {

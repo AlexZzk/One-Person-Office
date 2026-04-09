@@ -358,6 +358,18 @@ export class PrismaStore extends IStore {
     return this.db.companyMember.findUnique({ where: { id } }) as unknown as DbCompanyMember | null
   }
 
+  async findPersonCompanies(personId: string): Promise<DbCompanyMember[]> {
+    return this.db.companyMember.findMany({ where: { personId } }) as unknown as DbCompanyMember[]
+  }
+
+  async findCompanyGroupChat(companyId: string): Promise<DbChatWithDetails | null> {
+    const chat = await this.db.chat.findFirst({
+      where: { companyId },
+      include: this.CHAT_WITH_DETAILS,
+    })
+    return chat as unknown as DbChatWithDetails | null
+  }
+
   // ── Chat ───────────────────────────────────────────────────────────────────
 
   private readonly CHAT_WITH_DETAILS = {
@@ -388,6 +400,7 @@ export class PrismaStore extends IStore {
       data: {
         type: input.type,
         name: input.name ?? null,
+        ...(input.companyId ? { companyId: input.companyId } : {}),
         participants: {
           create: input.participantIds.map((pid, i) => ({
             personId: pid,
