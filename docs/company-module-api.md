@@ -12,7 +12,7 @@
 2. [数据模型](#2-数据模型)
 3. [Company CRUD](#3-company-crud)
 4. [成员管理](#4-成员管理)
-5. [Workspace 协作接口（骨架）](#5-workspace-协作接口骨架)
+5. [Workspace 协作接口](#5-workspace-协作接口)
 6. [错误处理](#6-错误处理)
 7. [设计说明](#7-设计说明)
 
@@ -317,9 +317,9 @@ DELETE /companies/:id/members/:memberId
 
 ---
 
-## 5. Workspace 协作接口（骨架）
+## 5. Workspace 协作接口
 
-> 这些接口目前为 **流程骨架**：支持状态流转与接口联调，后续会接入持久化、真实 diff、自动检查、冲突处理。
+> 工作流已支持：同步快照、分支提交、Push Request、审核、合并、审查记录留痕。
 
 ### 同步共享空间到个人工作空间
 
@@ -350,6 +350,8 @@ DELETE /companies/:id/members/:memberId
 
 `POST /companies/:id/workspace/push-requests`
 
+> 约束：`sourceBranch` 必须至少已有 1 条 commit，否则返回 `409 Conflict`。
+
 ### 查询 Push Request 列表
 
 `GET /companies/:id/workspace/push-requests?status=open|approved|merged|rejected`
@@ -358,9 +360,17 @@ DELETE /companies/:id/members/:memberId
 
 `POST /companies/:id/workspace/push-requests/:pushRequestId/reviews`
 
+> 决策：`approved` / `changes_requested` / `rejected`。每次审核都会写入审查记录。
+
+### 查询审核记录
+
+`GET /companies/:id/workspace/push-requests/:pushRequestId/reviews`
+
 ### 合并 Push Request
 
 `POST /companies/:id/workspace/push-requests/:pushRequestId/merge`
+
+> 约束：只有 `approved` 状态允许合并；合并后返回新的 `sharedSnapshotId`。
 
 ---
 

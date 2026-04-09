@@ -155,6 +155,18 @@ export class CompanyController {
   }
 
   /**
+   * 查询 Push Request 审核记录
+   * GET /companies/:id/workspace/push-requests/:pushRequestId/reviews
+   */
+  @Get(':id/workspace/push-requests/:pushRequestId/reviews')
+  listWorkspacePushRequestReviews(
+    @Param('id') id: string,
+    @Param('pushRequestId') pushRequestId: string,
+  ) {
+    return this.companyService.listWorkspacePushRequestReviews(id, pushRequestId)
+  }
+
+  /**
    * 合并 Push Request 到共享空间（接口骨架）
    * POST /companies/:id/workspace/push-requests/:pushRequestId/merge
    */

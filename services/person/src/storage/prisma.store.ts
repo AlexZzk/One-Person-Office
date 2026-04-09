@@ -10,6 +10,9 @@ import type {
   CreateEpisodicMemoryInput,
   CreatePersonInput,
   CreateReflectionRecordInput,
+  CreateWorkspaceCommitInput,
+  CreateWorkspacePushRequestInput,
+  CreateWorkspaceSnapshotInput,
   DbChat,
   DbChatMessage,
   DbChatParticipant,
@@ -27,6 +30,10 @@ import type {
   DbReflectionRecord,
   DbSkill,
   DbTodo,
+  DbWorkspaceCommit,
+  DbWorkspacePushRequest,
+  DbWorkspaceReview,
+  DbWorkspaceSnapshot,
   UpdateCompanyInput,
   UpdatePersonInput,
 } from './types'
@@ -372,6 +379,112 @@ export class PrismaStore extends IStore {
       include: this.CHAT_WITH_DETAILS,
     })
     return chat as unknown as DbChatWithDetails | null
+  }
+
+  // ── Workspace collaboration ────────────────────────────────────────────────
+
+  async createWorkspaceSnapshot(input: CreateWorkspaceSnapshotInput): Promise<DbWorkspaceSnapshot> {
+    return this.db.workspaceSnapshot.create({
+      data: {
+        companyId: input.companyId,
+        personId: input.personId,
+        refName: input.refName,
+        baseSnapshotId: input.baseSnapshotId,
+      },
+    }) as unknown as DbWorkspaceSnapshot
+  }
+
+  async findLatestWorkspaceSnapshot(companyId: string, refName: string): Promise<DbWorkspaceSnapshot | null> {
+    return this.db.workspaceSnapshot.findFirst({
+      where: { companyId, refName },
+      orderBy: { createdAt: 'desc' },
+    }) as unknown as DbWorkspaceSnapshot | null
+  }
+
+  async createWorkspaceCommit(input: CreateWorkspaceCommitInput): Promise<DbWorkspaceCommit> {
+    return this.db.workspaceCommit.create({
+      data: {
+        companyId: input.companyId,
+        personId: input.personId,
+        branch: input.branch,
+        message: input.message,
+        changedFiles: JSON.stringify(input.changedFiles ?? []),
+        taskId: input.taskId,
+      },
+    }) as unknown as DbWorkspaceCommit
+  }
+
+  async findWorkspaceCommitsByBranch(companyId: string, personId: string, branch: string): Promise<DbWorkspaceCommit[]> {
+    return this.db.workspaceCommit.findMany({
+      where: { companyId, personId, branch },
+      orderBy: { createdAt: 'desc' },
+    }) as unknown as DbWorkspaceCommit[]
+  }
+
+  async createWorkspacePushRequest(input: CreateWorkspacePushRequestInput): Promise<DbWorkspacePushRequest> {
+    return this.db.workspacePushRequest.create({
+      data: {
+        companyId: input.companyId,
+        personId: input.personId,
+        sourceBranch: input.sourceBranch,
+        targetRef: input.targetRef,
+        taskId: input.taskId,
+        summary: input.summary,
+      },
+    }) as unknown as DbWorkspacePushRequest
+  }
+
+  async listWorkspacePushRequests(companyId: string, status?: string): Promise<DbWorkspacePushRequest[]> {
+    return this.db.workspacePushRequest.findMany({
+      where: { companyId, ...(status ? { status } : {}) },
+      orderBy: { createdAt: 'desc' },
+    }) as unknown as DbWorkspacePushRequest[]
+  }
+
+  async findWorkspacePushRequest(id: string): Promise<DbWorkspacePushRequest | null> {
+    return this.db.workspacePushRequest.findUnique({ where: { id } }) as unknown as DbWorkspacePushRequest | null
+  }
+
+  async updateWorkspacePushRequest(
+    id: string,
+    data: Partial<{
+      status: string
+      reviewComment: string | null
+      reviewedByPersonId: string | null
+      reviewedAt: Date | null
+      mergedByPersonId: string | null
+      mergedAt: Date | null
+    }>,
+  ): Promise<DbWorkspacePushRequest> {
+    return this.db.workspacePushRequest.update({
+      where: { id },
+      data,
+    }) as unknown as DbWorkspacePushRequest
+  }
+
+  async createWorkspaceReview(data: {
+    companyId: string
+    pushRequestId: string
+    reviewerPersonId: string
+    decision: string
+    comment?: string | null
+  }): Promise<DbWorkspaceReview> {
+    return this.db.workspaceReview.create({
+      data: {
+        companyId: data.companyId,
+        pushRequestId: data.pushRequestId,
+        reviewerPersonId: data.reviewerPersonId,
+        decision: data.decision,
+        comment: data.comment,
+      },
+    }) as unknown as DbWorkspaceReview
+  }
+
+  async listWorkspaceReviews(pushRequestId: string): Promise<DbWorkspaceReview[]> {
+    return this.db.workspaceReview.findMany({
+      where: { pushRequestId },
+      orderBy: { createdAt: 'asc' },
+    }) as unknown as DbWorkspaceReview[]
   }
 
   // ── Chat ───────────────────────────────────────────────────────────────────

@@ -14,6 +14,8 @@ import type {
   CreateWorkspacePushRequestDTO,
   ReviewWorkspacePushRequestDTO,
   MergeWorkspacePushRequestDTO,
+  MergeWorkspacePushRequestResultDTO,
+  WorkspaceReviewDTO,
 } from '@claw/shared'
 
 // ─── Company CRUD ─────────────────────────────────────────────────────────────
@@ -94,7 +96,19 @@ export function reviewWorkspacePushRequest(
   pushRequestId: string,
   dto: ReviewWorkspacePushRequestDTO,
 ) {
-  return client.post<WorkspacePushRequestDTO>(`/companies/${companyId}/workspace/push-requests/${pushRequestId}/reviews`, dto).then((r) => r.data)
+  return client.post<WorkspacePushRequestDTO & { reviews: WorkspaceReviewDTO[] }>(
+    `/companies/${companyId}/workspace/push-requests/${pushRequestId}/reviews`,
+    dto,
+  ).then((r) => r.data)
+}
+
+export function listWorkspacePushRequestReviews(
+  companyId: string,
+  pushRequestId: string,
+) {
+  return client.get<WorkspaceReviewDTO[]>(
+    `/companies/${companyId}/workspace/push-requests/${pushRequestId}/reviews`,
+  ).then((r) => r.data)
 }
 
 export function mergeWorkspacePushRequest(
@@ -102,7 +116,7 @@ export function mergeWorkspacePushRequest(
   pushRequestId: string,
   dto: MergeWorkspacePushRequestDTO,
 ) {
-  return client.post<WorkspacePushRequestDTO & { sharedSnapshotId: string; mergedRef: string }>(
+  return client.post<MergeWorkspacePushRequestResultDTO>(
     `/companies/${companyId}/workspace/push-requests/${pushRequestId}/merge`,
     dto,
   ).then((r) => r.data)

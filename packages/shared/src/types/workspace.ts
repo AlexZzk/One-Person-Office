@@ -59,6 +59,16 @@ export interface WorkspacePushRequestDTO {
   mergedAt?: Date
 }
 
+export interface WorkspaceReviewDTO {
+  id: string
+  companyId: string
+  pushRequestId: string
+  reviewerPersonId: string
+  decision: WorkspaceReviewDecision
+  comment?: string
+  createdAt: Date
+}
+
 export interface ReviewWorkspacePushRequestDTO {
   reviewerPersonId: string
   decision: WorkspaceReviewDecision
@@ -67,4 +77,9 @@ export interface ReviewWorkspacePushRequestDTO {
 
 export interface MergeWorkspacePushRequestDTO {
   mergedByPersonId: string
+}
+
+export interface MergeWorkspacePushRequestResultDTO extends WorkspacePushRequestDTO {
+  sharedSnapshotId: string
+  mergedRef: string
 }

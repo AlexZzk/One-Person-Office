@@ -4,7 +4,6 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common'
-import { randomUUID } from 'crypto'
 import { IStore } from '../storage/store.interface'
 import { ChatService } from '../chat/chat.service'
 import { mapChat } from '../chat/chat.mapper'
@@ -19,40 +18,8 @@ import type {
   SyncWorkspaceDto,
 } from './dto/workspace.dto'
 
-type WorkspacePushRequestStatus = 'open' | 'approved' | 'merged' | 'rejected'
-
-type WorkspacePushRequestRecord = {
-  id: string
-  companyId: string
-  personId: string
-  sourceBranch: string
-  targetRef: string
-  taskId: string
-  summary: string
-  status: WorkspacePushRequestStatus
-  reviewComment?: string
-  reviewedByPersonId?: string
-  mergedByPersonId?: string
-  createdAt: Date
-  reviewedAt?: Date
-  mergedAt?: Date
-}
-
 @Injectable()
 export class CompanyService {
-  private readonly workspaceCommits: Array<{
-    id: string
-    companyId: string
-    personId: string
-    branch: string
-    message: string
-    changedFiles: string[]
-    taskId: string
-    createdAt: Date
-  }> = []
-
-  private readonly workspacePushRequests = new Map<string, WorkspacePushRequestRecord>()
-
   constructor(
     @Inject(IStore) private readonly store: IStore,
     private readonly chatService: ChatService,
@@ -214,20 +181,28 @@ export class CompanyService {
     }
   }
 
-  // ─── Workspace Collaboration Skeleton ──────────────────────────────────────
+  // ─── Workspace Collaboration ───────────────────────────────────────────────
 
   async syncWorkspace(companyId: string, dto: SyncWorkspaceDto) {
     await this.assertExists(companyId)
     await this.assertPersonInCompany(companyId, dto.personId)
-    const now = new Date()
+
+    const refName = dto.fromRef ?? 'shared/main'
+    const latest = await this.store.findLatestWorkspaceSnapshot(companyId, refName)
+    const snapshot = await this.store.createWorkspaceSnapshot({
+      companyId,
+      personId: dto.personId,
+      refName,
+      baseSnapshotId: latest?.id ?? null,
+    })
 
     return {
       companyId,
       personId: dto.personId,
-      fromRef: dto.fromRef ?? 'shared/main',
-      workspaceSnapshotId: `ws_${randomUUID()}`,
-      baseSnapshotId: `base_${randomUUID()}`,
-      syncedAt: now,
+      fromRef: refName,
+      workspaceSnapshotId: snapshot.id,
+      baseSnapshotId: snapshot.baseSnapshotId ?? snapshot.id,
+      syncedAt: snapshot.createdAt,
     }
   }
 
@@ -235,83 +210,115 @@ export class CompanyService {
     await this.assertExists(companyId)
     await this.assertPersonInCompany(companyId, dto.personId)
 
-    const commit = {
-      id: `wsc_${randomUUID()}`,
+    const commit = await this.store.createWorkspaceCommit({
       companyId,
       personId: dto.personId,
       branch: dto.branch,
       message: dto.message,
       changedFiles: dto.changedFiles,
       taskId: dto.taskId,
-      createdAt: new Date(),
+    })
+    return {
+      ...commit,
+      changedFiles: this.parseJsonArray(commit.changedFiles),
     }
-    this.workspaceCommits.push(commit)
-    return commit
   }
 
   async createWorkspacePushRequest(companyId: string, dto: CreateWorkspacePushRequestDto) {
     await this.assertExists(companyId)
     await this.assertPersonInCompany(companyId, dto.personId)
 
-    const pr: WorkspacePushRequestRecord = {
-      id: `wpr_${randomUUID()}`,
+    const commits = await this.store.findWorkspaceCommitsByBranch(companyId, dto.personId, dto.sourceBranch)
+    if (!commits.length) {
+      throw new ConflictException(
+        `Branch ${dto.sourceBranch} has no commits for person ${dto.personId}. ` +
+        'Please create at least one commit before opening a push request.',
+      )
+    }
+
+    const pr = await this.store.createWorkspacePushRequest({
       companyId,
       personId: dto.personId,
       sourceBranch: dto.sourceBranch,
       targetRef: dto.targetRef ?? 'shared/main',
       taskId: dto.taskId,
       summary: dto.summary,
-      status: 'open',
-      createdAt: new Date(),
-    }
-    this.workspacePushRequests.set(pr.id, pr)
-    return pr
+    })
+
+    return this.toWorkspacePushRequestDto(pr)
   }
 
-  async listWorkspacePushRequests(companyId: string, status?: WorkspacePushRequestStatus) {
+  async listWorkspacePushRequests(companyId: string, status?: 'open' | 'approved' | 'merged' | 'rejected') {
     await this.assertExists(companyId)
-    return [...this.workspacePushRequests.values()]
-      .filter(pr => pr.companyId === companyId)
-      .filter(pr => (status ? pr.status === status : true))
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+    const prs = await this.store.listWorkspacePushRequests(companyId, status)
+    return prs.map(pr => this.toWorkspacePushRequestDto(pr))
   }
 
   async reviewWorkspacePushRequest(companyId: string, pushRequestId: string, dto: ReviewWorkspacePushRequestDto) {
     await this.assertExists(companyId)
     await this.assertPersonInCompany(companyId, dto.reviewerPersonId)
-    const pr = this.assertPushRequestBelongsToCompany(companyId, pushRequestId)
+    const pr = await this.assertPushRequestBelongsToCompany(companyId, pushRequestId)
 
     if (pr.status === 'merged') {
       throw new ConflictException(`Push request ${pushRequestId} is already merged`)
     }
 
-    pr.status = dto.decision === 'approved' ? 'approved' : 'rejected'
-    if (dto.decision === 'changes_requested') pr.status = 'open'
-    pr.reviewComment = dto.comment
-    pr.reviewedByPersonId = dto.reviewerPersonId
-    pr.reviewedAt = new Date()
-    this.workspacePushRequests.set(pr.id, pr)
-    return pr
+    await this.store.createWorkspaceReview({
+      companyId,
+      pushRequestId,
+      reviewerPersonId: dto.reviewerPersonId,
+      decision: dto.decision,
+      comment: dto.comment,
+    })
+
+    const updated = await this.store.updateWorkspacePushRequest(pushRequestId, {
+      status: dto.decision === 'approved'
+        ? 'approved'
+        : dto.decision === 'changes_requested'
+          ? 'open'
+          : 'rejected',
+      reviewComment: dto.comment ?? null,
+      reviewedByPersonId: dto.reviewerPersonId,
+      reviewedAt: new Date(),
+    })
+    const reviews = await this.store.listWorkspaceReviews(pushRequestId)
+    return {
+      ...this.toWorkspacePushRequestDto(updated),
+      reviews,
+    }
+  }
+
+  async listWorkspacePushRequestReviews(companyId: string, pushRequestId: string) {
+    await this.assertExists(companyId)
+    await this.assertPushRequestBelongsToCompany(companyId, pushRequestId)
+    return this.store.listWorkspaceReviews(pushRequestId)
   }
 
   async mergeWorkspacePushRequest(companyId: string, pushRequestId: string, dto: MergeWorkspacePushRequestDto) {
     await this.assertExists(companyId)
     await this.assertPersonInCompany(companyId, dto.mergedByPersonId)
-    const pr = this.assertPushRequestBelongsToCompany(companyId, pushRequestId)
+    const pr = await this.assertPushRequestBelongsToCompany(companyId, pushRequestId)
 
     if (pr.status !== 'approved') {
       throw new ConflictException(`Push request ${pushRequestId} must be approved before merge`)
     }
 
-    pr.status = 'merged'
-    pr.mergedByPersonId = dto.mergedByPersonId
-    pr.mergedAt = new Date()
-    this.workspacePushRequests.set(pr.id, pr)
+    const merged = await this.store.updateWorkspacePushRequest(pushRequestId, {
+      status: 'merged',
+      mergedByPersonId: dto.mergedByPersonId,
+      mergedAt: new Date(),
+    })
+    const snapshot = await this.store.createWorkspaceSnapshot({
+      companyId,
+      personId: dto.mergedByPersonId,
+      refName: pr.targetRef,
+      baseSnapshotId: pr.id,
+    })
 
     return {
-      ...pr,
-      sharedSnapshotId: `shared_${randomUUID()}`,
-      mergedRef: pr.targetRef,
+      ...this.toWorkspacePushRequestDto(merged),
+      sharedSnapshotId: snapshot.id,
+      mergedRef: merged.targetRef,
     }
   }
 
@@ -334,12 +341,56 @@ export class CompanyService {
     }
   }
 
-  private assertPushRequestBelongsToCompany(companyId: string, pushRequestId: string) {
-    const pr = this.workspacePushRequests.get(pushRequestId)
+  private async assertPushRequestBelongsToCompany(companyId: string, pushRequestId: string) {
+    const pr = await this.store.findWorkspacePushRequest(pushRequestId)
     if (!pr || pr.companyId !== companyId) {
       throw new NotFoundException(`Push request ${pushRequestId} not found in Company ${companyId}`)
     }
     return pr
+  }
+
+  private parseJsonArray(input: string | null | undefined): string[] {
+    if (!input) return []
+    try {
+      const parsed = JSON.parse(input)
+      return Array.isArray(parsed) ? parsed.map(x => String(x)) : []
+    } catch {
+      return []
+    }
+  }
+
+  private toWorkspacePushRequestDto(pr: {
+    id: string
+    companyId: string
+    personId: string
+    sourceBranch: string
+    targetRef: string
+    taskId: string
+    summary: string
+    status: string
+    reviewComment: string | null
+    reviewedByPersonId: string | null
+    mergedByPersonId: string | null
+    createdAt: Date
+    reviewedAt: Date | null
+    mergedAt: Date | null
+  }) {
+    return {
+      id: pr.id,
+      companyId: pr.companyId,
+      personId: pr.personId,
+      sourceBranch: pr.sourceBranch,
+      targetRef: pr.targetRef,
+      taskId: pr.taskId,
+      summary: pr.summary,
+      status: pr.status,
+      reviewComment: pr.reviewComment ?? undefined,
+      reviewedByPersonId: pr.reviewedByPersonId ?? undefined,
+      mergedByPersonId: pr.mergedByPersonId ?? undefined,
+      createdAt: pr.createdAt,
+      reviewedAt: pr.reviewedAt ?? undefined,
+      mergedAt: pr.mergedAt ?? undefined,
+    }
   }
 
   private async assertMemberBelongsToCompany(companyId: string, memberId: string) {
