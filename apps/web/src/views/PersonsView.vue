@@ -359,6 +359,31 @@
           </section>
 
           <section v-if="soulProfile.exists && soulProfileContent" class="soul-workbench-card">
+            <div v-if="skillSoulView.isSkill" class="skill-visual">
+              <div class="section-label">Skill 结构化可视化</div>
+              <div class="skill-head">
+                <div class="skill-name">{{ skillSoulView.name }}</div>
+                <div class="skill-desc">{{ skillSoulView.description || '暂无描述' }}</div>
+              </div>
+              <div class="skill-section-tags">
+                <el-tag
+                  v-for="section in skillSoulView.sections"
+                  :key="section.key"
+                  size="small"
+                  effect="plain"
+                >{{ section.title }}</el-tag>
+              </div>
+              <el-collapse v-model="skillSectionsExpanded">
+                <el-collapse-item
+                  v-for="section in skillSoulView.sections"
+                  :key="section.key"
+                  :name="section.key"
+                  :title="section.title"
+                >
+                  <div class="skill-section-body">{{ section.body }}</div>
+                </el-collapse-item>
+              </el-collapse>
+            </div>
             <div class="section-label">SOUL 文件内容（只读）</div>
             <el-input v-model="soulProfileContent" type="textarea" :rows="8" readonly />
           </section>
@@ -501,7 +526,7 @@
       <el-alert
         type="info"
         :closable="false"
-        title="可上传或粘贴 SOUL 内容；未配置时系统会继续使用 Person 内置 SOUL 字段。"
+        title="可上传或粘贴 SOUL 内容（支持 JSON、传统 Markdown、Skill 风格 Markdown）；未配置时系统会继续使用 Person 内置 SOUL 字段。"
         style="margin-bottom: 12px"
       />
       <el-form label-position="top">
@@ -700,12 +725,20 @@ const soulProfileContent = ref('')
 const savingSoulInline   = ref(false)
 const personalityDraft   = ref('')
 const valuesDraft        = ref('')
+const skillSectionsExpanded = ref<string[]>([])
 const soulEditor = ref({
   backstory: '',
   communicationStyle: '',
   personality: [] as string[],
   values: [] as string[],
 })
+type SkillSection = {
+  key: string
+  title: string
+  body: string
+}
+
+const skillSoulView = computed(() => parseSkillSoulProfile(soulProfileContent.value))
 
 const availableToolsForGrant = computed(() => allToolsForGrant.value.filter(t => t.enabled))
 
@@ -1014,6 +1047,76 @@ function buildSoulMarkdown() {
   return lines.join('\n')
 }
 
+function parseSkillSoulProfile(content: string): {
+  isSkill: boolean
+  name: string
+  description: string
+  sections: SkillSection[]
+} {
+  if (!content.trim()) return { isSkill: false, name: '', description: '', sections: [] }
+  const { meta, body } = extractFrontMatter(content)
+  const sections = extractMarkdownSections(body)
+  const isSkill =
+    !!meta.name ||
+    !!meta.description ||
+    sections.some(s => /使用说明|角色扮演规则|回答工作流|核心心智模型|决策启发式|表达dna|身份卡/i.test(s.title))
+
+  if (!isSkill) return { isSkill: false, name: '', description: '', sections: [] }
+  return {
+    isSkill: true,
+    name: meta.name || sections[0]?.title || '未命名 Skill',
+    description: meta.description || '',
+    sections,
+  }
+}
+
+function extractFrontMatter(content: string): { meta: Record<string, string>; body: string } {
+  const matched = content.match(/^---\n([\s\S]*?)\n---\n?/)
+  if (!matched) return { meta: {}, body: content }
+  const meta: Record<string, string> = {}
+  const lines = matched[1].split('\n')
+  let i = 0
+  while (i < lines.length) {
+    const row = lines[i]
+    const m = row.match(/^([A-Za-z0-9_-]+):\s*(.*)$/)
+    if (!m) { i += 1; continue }
+    const key = m[1]
+    const val = m[2]
+    if (val === '|') {
+      i += 1
+      const block: string[] = []
+      while (i < lines.length && (/^\s{2,}/.test(lines[i]) || lines[i] === '')) {
+        block.push(lines[i].replace(/^\s{0,2}/, ''))
+        i += 1
+      }
+      meta[key] = block.join('\n').trim()
+      continue
+    }
+    meta[key] = val.trim().replace(/^['"]|['"]$/g, '')
+    i += 1
+  }
+  return { meta, body: content.slice(matched[0].length) }
+}
+
+function extractMarkdownSections(body: string): SkillSection[] {
+  const sections: SkillSection[] = []
+  const regex = /(?:^|\n)#{2,3}\s*([^\n#]+)\n([\s\S]*?)(?=\n#{2,3}\s|$)/g
+  let match: RegExpExecArray | null = regex.exec(body)
+  while (match) {
+    const title = match[1].trim()
+    const sectionBody = match[2].trim()
+    if (sectionBody) {
+      sections.push({
+        key: `${title}-${sections.length}`,
+        title,
+        body: sectionBody,
+      })
+    }
+    match = regex.exec(body)
+  }
+  return sections
+}
+
 async function saveSoulAsProfileMarkdown() {
   if (!selectedId.value) return
   savingSoulProfile.value = true
@@ -1106,6 +1209,10 @@ watch(showToolGrant, (v) => {
 
 watch(person, () => {
   syncSoulEditorFromPerson()
+}, { immediate: true })
+
+watch(skillSoulView, (next) => {
+  skillSectionsExpanded.value = next.isSkill ? next.sections.slice(0, 2).map(s => s.key) : []
 }, { immediate: true })
 
 // ── Activity status polling (refreshes every 15s to reflect Worker Engine changes) ─
@@ -1483,6 +1590,39 @@ onUnmounted(() => {
 .soul-tag-editor { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .editable-tag { cursor: default; }
 .soul-editor-actions { display: flex; gap: var(--space-2); justify-content: flex-end; }
+.skill-visual {
+  margin-bottom: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-3);
+  background: var(--color-bg-subtle, #fafafa);
+}
+.skill-head {
+  margin-bottom: var(--space-3);
+}
+.skill-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+.skill-desc {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  white-space: pre-wrap;
+}
+.skill-section-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: var(--space-3);
+}
+.skill-section-body {
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--color-text-primary);
+  white-space: pre-wrap;
+}
 
 @media (max-width: 900px) {
   .soul-visual-grid { grid-template-columns: 1fr; }
