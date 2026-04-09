@@ -12,6 +12,13 @@ import {
 import { CompanyService } from './company.service'
 import { CreateCompanyDto } from './dto/create-company.dto'
 import { AddMemberDto, UpdateCompanyDto, UpdateMemberDto } from './dto/update-company.dto'
+import {
+  CreateWorkspaceCommitDto,
+  CreateWorkspacePushRequestDto,
+  MergeWorkspacePushRequestDto,
+  ReviewWorkspacePushRequestDto,
+  SyncWorkspaceDto,
+} from './dto/workspace.dto'
 
 @Controller('companies')
 export class CompanyController {
@@ -36,6 +43,19 @@ export class CompanyController {
   @Get()
   findAll() {
     return this.companyService.findAll()
+  }
+
+  /**
+   * 全局 PR 列表（按公司/项目聚合）
+   * GET /companies/workspace/push-requests
+   */
+  @Get('workspace/push-requests')
+  listGlobalWorkspacePushRequests(
+    @Query('companyId') companyId?: string,
+    @Query('status') status?: 'open' | 'approved' | 'merged' | 'rejected',
+    @Query('projectPath') projectPath?: string,
+  ) {
+    return this.companyService.listGlobalWorkspacePushRequests({ companyId, status, projectPath })
   }
 
   /**
@@ -89,6 +109,88 @@ export class CompanyController {
   @Get(':id/workspace')
   getWorkspace(@Param('id') id: string) {
     return this.companyService.getWorkspace(id)
+  }
+
+  /**
+   * 同步公司共享空间到个人工作空间（接口骨架）
+   * POST /companies/:id/workspace/sync
+   */
+  @Post(':id/workspace/sync')
+  @HttpCode(200)
+  syncWorkspace(@Param('id') id: string, @Body() dto: SyncWorkspaceDto) {
+    return this.companyService.syncWorkspace(id, dto)
+  }
+
+  /**
+   * 提交个人工作空间 commit（接口骨架）
+   * POST /companies/:id/workspace/commits
+   */
+  @Post(':id/workspace/commits')
+  @HttpCode(201)
+  createWorkspaceCommit(@Param('id') id: string, @Body() dto: CreateWorkspaceCommitDto) {
+    return this.companyService.createWorkspaceCommit(id, dto)
+  }
+
+  /**
+   * 发起 Push Request（接口骨架）
+   * POST /companies/:id/workspace/push-requests
+   */
+  @Post(':id/workspace/push-requests')
+  @HttpCode(201)
+  createWorkspacePushRequest(@Param('id') id: string, @Body() dto: CreateWorkspacePushRequestDto) {
+    return this.companyService.createWorkspacePushRequest(id, dto)
+  }
+
+  /**
+   * 查询 Push Request 列表（接口骨架）
+   * GET /companies/:id/workspace/push-requests?status=open|approved|merged|rejected
+   */
+  @Get(':id/workspace/push-requests')
+  listWorkspacePushRequests(
+    @Param('id') id: string,
+    @Query('status') status?: 'open' | 'approved' | 'merged' | 'rejected',
+  ) {
+    return this.companyService.listWorkspacePushRequests(id, status)
+  }
+
+  /**
+   * 审核 Push Request（接口骨架）
+   * POST /companies/:id/workspace/push-requests/:pushRequestId/reviews
+   */
+  @Post(':id/workspace/push-requests/:pushRequestId/reviews')
+  @HttpCode(200)
+  reviewWorkspacePushRequest(
+    @Param('id') id: string,
+    @Param('pushRequestId') pushRequestId: string,
+    @Body() dto: ReviewWorkspacePushRequestDto,
+  ) {
+    return this.companyService.reviewWorkspacePushRequest(id, pushRequestId, dto)
+  }
+
+  /**
+   * 查询 Push Request 审核记录
+   * GET /companies/:id/workspace/push-requests/:pushRequestId/reviews
+   */
+  @Get(':id/workspace/push-requests/:pushRequestId/reviews')
+  listWorkspacePushRequestReviews(
+    @Param('id') id: string,
+    @Param('pushRequestId') pushRequestId: string,
+  ) {
+    return this.companyService.listWorkspacePushRequestReviews(id, pushRequestId)
+  }
+
+  /**
+   * 合并 Push Request 到共享空间（接口骨架）
+   * POST /companies/:id/workspace/push-requests/:pushRequestId/merge
+   */
+  @Post(':id/workspace/push-requests/:pushRequestId/merge')
+  @HttpCode(200)
+  mergeWorkspacePushRequest(
+    @Param('id') id: string,
+    @Param('pushRequestId') pushRequestId: string,
+    @Body() dto: MergeWorkspacePushRequestDto,
+  ) {
+    return this.companyService.mergeWorkspacePushRequest(id, pushRequestId, dto)
   }
 
   // ─── Member management ─────────────────────────────────────────────────────

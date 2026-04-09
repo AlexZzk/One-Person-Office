@@ -38,6 +38,11 @@ const router = createRouter({
           component: () => import('@/views/CompaniesView.vue'),
         },
         {
+          path: 'pull-requests',
+          name: 'PullRequests',
+          component: () => import('@/views/PullRequestsView.vue'),
+        },
+        {
           path: 'companies/:id',
           name: 'CompanyDetail',
           component: () => import('@/views/CompanyDetailView.vue'),
