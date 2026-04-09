@@ -159,11 +159,8 @@
         <div v-if="activeTab === 'info'" class="tab-info">
           <section class="info-section">
             <div class="section-label">
-              SOUL
-              <div class="soul-actions">
-                <el-button text size="small" @click="openSoulDialog">导入文件</el-button>
-                <el-button text size="small" @click="handleGenerateSoulProfile">生成文件</el-button>
-              </div>
+              SOUL 概览
+              <el-button text size="small" @click="activeTab = 'soul'">进入 SOUL 工作台</el-button>
             </div>
             <div class="info-row">
               <span class="info-key">SOUL 文件</span>
@@ -228,6 +225,167 @@
               未配置大脑
               <el-button text size="small" @click="showCognitionEdit = true">立即配置</el-button>
             </div>
+          </section>
+        </div>
+
+        <!-- ── SOUL tab ────────────────────────────────────────────────────── -->
+        <div v-else-if="activeTab === 'soul'" class="tab-soul">
+          <section class="soul-workbench-card">
+            <div class="soul-head">
+              <div>
+                <h3>SOUL 工作台</h3>
+                <p>通过可视化方式引导生成、查看并修改 Person 的 SOUL。</p>
+              </div>
+              <div class="soul-actions">
+                <el-button text size="small" @click="openSoulDialog">导入文件</el-button>
+                <el-button text size="small" @click="handleGenerateSoulProfile">生成文件</el-button>
+                <el-button
+                  v-if="soulProfile.exists"
+                  text
+                  type="danger"
+                  size="small"
+                  @click="handleDeleteSoulProfile"
+                >删除文件</el-button>
+              </div>
+            </div>
+            <div class="soul-metrics">
+              <div class="metric-item">
+                <span class="metric-label">性格标签</span>
+                <span class="metric-value">{{ soulEditor.personality.length }}</span>
+              </div>
+              <div class="metric-item">
+                <span class="metric-label">价值观</span>
+                <span class="metric-value">{{ soulEditor.values.length }}</span>
+              </div>
+              <div class="metric-item">
+                <span class="metric-label">文件状态</span>
+                <el-tag :type="soulProfile.exists ? 'success' : 'info'" size="small">
+                  {{ soulProfile.exists ? `已配置（${soulProfile.format === 'json' ? 'JSON' : 'Markdown'}）` : '未配置' }}
+                </el-tag>
+              </div>
+            </div>
+          </section>
+
+          <section class="soul-workbench-card">
+            <div class="section-label">SOUL 可视化</div>
+            <div class="soul-visual-grid">
+              <div class="soul-block">
+                <div class="soul-block-title">背景故事</div>
+                <p class="soul-block-text">{{ soulEditor.backstory || '暂无背景故事，建议补充成长经历和关键事件。' }}</p>
+              </div>
+              <div class="soul-block">
+                <div class="soul-block-title">沟通风格</div>
+                <p class="soul-block-text">{{ soulEditor.communicationStyle || '暂无沟通风格，建议描述表达偏好。' }}</p>
+              </div>
+              <div class="soul-block">
+                <div class="soul-block-title">性格特质</div>
+                <div v-if="soulEditor.personality.length" class="tag-cloud">
+                  <el-tag v-for="trait in soulEditor.personality" :key="trait" size="small" class="soul-chip">{{ trait }}</el-tag>
+                </div>
+                <div v-else class="info-empty">暂无性格特质</div>
+              </div>
+              <div class="soul-block">
+                <div class="soul-block-title">核心价值观</div>
+                <div v-if="soulEditor.values.length" class="tag-cloud">
+                  <el-tag v-for="value in soulEditor.values" :key="value" size="small" type="warning">{{ value }}</el-tag>
+                </div>
+                <div v-else class="info-empty">暂无核心价值观</div>
+              </div>
+            </div>
+          </section>
+
+          <section class="soul-workbench-card">
+            <div class="section-label">编辑 SOUL</div>
+            <el-form label-position="top">
+              <el-form-item label="背景故事">
+                <el-input
+                  v-model="soulEditor.backstory"
+                  type="textarea"
+                  :rows="4"
+                  placeholder="这个人的背景、成长路径、关键经历..."
+                />
+              </el-form-item>
+              <el-form-item label="沟通风格">
+                <el-input
+                  v-model="soulEditor.communicationStyle"
+                  placeholder="例如：简洁直接，先结论后理由"
+                />
+              </el-form-item>
+              <el-form-item label="性格特质">
+                <div class="soul-tag-editor">
+                  <el-tag
+                    v-for="(trait, index) in soulEditor.personality"
+                    :key="trait"
+                    closable
+                    size="small"
+                    class="editable-tag"
+                    @close="soulEditor.personality.splice(index, 1)"
+                  >{{ trait }}</el-tag>
+                  <el-input
+                    v-model="personalityDraft"
+                    size="small"
+                    placeholder="输入后回车"
+                    style="width: 180px"
+                    @keyup.enter="addSoulTag('personality')"
+                  />
+                </div>
+              </el-form-item>
+              <el-form-item label="核心价值观">
+                <div class="soul-tag-editor">
+                  <el-tag
+                    v-for="(value, index) in soulEditor.values"
+                    :key="value"
+                    closable
+                    size="small"
+                    type="warning"
+                    class="editable-tag"
+                    @close="soulEditor.values.splice(index, 1)"
+                  >{{ value }}</el-tag>
+                  <el-input
+                    v-model="valuesDraft"
+                    size="small"
+                    placeholder="输入后回车"
+                    style="width: 180px"
+                    @keyup.enter="addSoulTag('values')"
+                  />
+                </div>
+              </el-form-item>
+            </el-form>
+            <div class="soul-editor-actions">
+              <el-button @click="resetSoulEditor">重置</el-button>
+              <el-button type="primary" :loading="savingSoulInline" @click="saveSoulToPerson">保存到 Person</el-button>
+              <el-button :loading="savingSoulProfile" @click="saveSoulAsProfileMarkdown">另存为 SOUL 文件</el-button>
+            </div>
+          </section>
+
+          <section v-if="soulProfile.exists && soulProfileContent" class="soul-workbench-card">
+            <div v-if="skillSoulView.isSkill" class="skill-visual">
+              <div class="section-label">Skill 结构化可视化</div>
+              <div class="skill-head">
+                <div class="skill-name">{{ skillSoulView.name }}</div>
+                <div class="skill-desc">{{ skillSoulView.description || '暂无描述' }}</div>
+              </div>
+              <div class="skill-section-tags">
+                <el-tag
+                  v-for="section in skillSoulView.sections"
+                  :key="section.key"
+                  size="small"
+                  effect="plain"
+                >{{ section.title }}</el-tag>
+              </div>
+              <el-collapse v-model="skillSectionsExpanded">
+                <el-collapse-item
+                  v-for="section in skillSoulView.sections"
+                  :key="section.key"
+                  :name="section.key"
+                  :title="section.title"
+                >
+                  <div class="skill-section-body">{{ section.body }}</div>
+                </el-collapse-item>
+              </el-collapse>
+            </div>
+            <div class="section-label">SOUL 文件内容（只读）</div>
+            <el-input v-model="soulProfileContent" type="textarea" :rows="8" readonly />
           </section>
         </div>
 
@@ -368,7 +526,7 @@
       <el-alert
         type="info"
         :closable="false"
-        title="可上传或粘贴 SOUL 内容；未配置时系统会继续使用 Person 内置 SOUL 字段。"
+        title="可上传或粘贴 SOUL 内容（支持 JSON、传统 Markdown、Skill 风格 Markdown）；未配置时系统会继续使用 Person 内置 SOUL 字段。"
         style="margin-bottom: 12px"
       />
       <el-form label-position="top">
@@ -540,6 +698,7 @@ const person = computed(() => store.current)
 
 const detailTabs = [
   { key: 'info',     label: '资料',   icon: '📋' },
+  { key: 'soul',     label: 'SOUL',  icon: '🧠' },
   { key: 'skills',   label: '技能',   icon: '⚡' },
   { key: 'tools',    label: '工具',   icon: '🔧' },
   { key: 'settings', label: '配置',   icon: '⚙️' },
@@ -562,6 +721,24 @@ const soulContent       = ref('')
 const soulFormat        = ref<'json' | 'markdown'>('markdown')
 const savingSoulProfile = ref(false)
 const soulProfile       = ref<{ exists: boolean; format: 'json' | 'markdown' | null }>({ exists: false, format: null })
+const soulProfileContent = ref('')
+const savingSoulInline   = ref(false)
+const personalityDraft   = ref('')
+const valuesDraft        = ref('')
+const skillSectionsExpanded = ref<string[]>([])
+const soulEditor = ref({
+  backstory: '',
+  communicationStyle: '',
+  personality: [] as string[],
+  values: [] as string[],
+})
+type SkillSection = {
+  key: string
+  title: string
+  body: string
+}
+
+const skillSoulView = computed(() => parseSkillSoulProfile(soulProfileContent.value))
 
 const availableToolsForGrant = computed(() => allToolsForGrant.value.filter(t => t.enabled))
 
@@ -688,18 +865,40 @@ async function handleRevokePersonTool(toolId: string) {
 }
 
 // ── Computed person metadata ─────────────────────────────────────────────────
-const statusTagType = computed(() =>
-  ({ ACTIVE: 'success', INACTIVE: 'info', PENDING_ACTIVATION: 'warning' } as const)[person.value?.status ?? ''] ?? 'info',
-)
-const statusLabel = computed(() =>
-  ({ ACTIVE: '活跃', INACTIVE: '停用', PENDING_ACTIVATION: '待激活' })[person.value?.status ?? ''] ?? '',
-)
-const typeColor = computed(() =>
-  ({ AI: '#5E6AD2', HUMAN: '#0EA5E9', ROBOT: '#8B5CF6' })[person.value?.cognitiveType ?? ''] ?? '#6B7280',
-)
-const activityTagType = computed(() =>
-  ({ idle: 'info', busy: 'warning', reflecting: 'success', offline: '' })[person.value?.state.activityStatus ?? ''] ?? '',
-)
+const statusTagType = computed(() => {
+  const map: Record<string, 'success' | 'info' | 'warning'> = {
+    ACTIVE: 'success',
+    INACTIVE: 'info',
+    PENDING_ACTIVATION: 'warning',
+  }
+  return map[person.value?.status ?? ''] ?? 'info'
+})
+const statusLabel = computed(() => {
+  const map: Record<string, string> = {
+    ACTIVE: '活跃',
+    INACTIVE: '停用',
+    PENDING_ACTIVATION: '待激活',
+  }
+  return map[person.value?.status ?? ''] ?? ''
+})
+const typeColor = computed(() => {
+  const map: Record<string, string> = {
+    AI: '#5E6AD2',
+    HUMAN: '#0EA5E9',
+    ROBOT: '#8B5CF6',
+  }
+  return map[person.value?.cognitiveType ?? ''] ?? '#6B7280'
+})
+const activityTagType = computed(() => {
+  const map: Record<string, '' | 'info' | 'warning' | 'success'> = {
+    idle: 'info',
+    busy: 'warning',
+    reflecting: 'success',
+    wandering: 'warning',
+    offline: '',
+  }
+  return map[person.value?.state.activityStatus ?? ''] ?? ''
+})
 
 // ── Navigation ───────────────────────────────────────────────────────────────
 function selectPerson(id: string) {
@@ -719,8 +918,10 @@ async function loadSoulProfileMeta() {
   try {
     const result = await getSoulProfile(selectedId.value)
     soulProfile.value = { exists: !!result.exists, format: result.format ?? null }
+    soulProfileContent.value = result.content ?? ''
   } catch {
     soulProfile.value = { exists: false, format: null }
+    soulProfileContent.value = ''
   }
 }
 
@@ -763,7 +964,7 @@ async function handleGenerateSoulProfile() {
   if (!selectedId.value) return
   try {
     await generateSoulProfile(selectedId.value)
-    await loadSoulProfileMeta()
+    await Promise.all([refreshPerson(), loadSoulProfileMeta()])
     ElMessage.success('已根据当前 Person 资料生成 SOUL 文件')
   } catch (e: any) {
     ElMessage.error(e.message)
@@ -774,10 +975,163 @@ async function handleDeleteSoulProfile() {
   if (!selectedId.value) return
   try {
     await deleteSoulProfile(selectedId.value)
-    await loadSoulProfileMeta()
+    await Promise.all([refreshPerson(), loadSoulProfileMeta()])
     ElMessage.success('SOUL 文件已删除，已回退到内置 SOUL')
   } catch (e: any) {
     ElMessage.error(e.message)
+  }
+}
+
+function syncSoulEditorFromPerson() {
+  const raw = person.value?.soul
+  soulEditor.value = {
+    backstory: raw?.backstory ?? '',
+    communicationStyle: raw?.communicationStyle ?? '',
+    personality: [...(raw?.personality ?? [])],
+    values: [...(raw?.values ?? [])],
+  }
+}
+
+function resetSoulEditor() {
+  syncSoulEditorFromPerson()
+  personalityDraft.value = ''
+  valuesDraft.value = ''
+}
+
+function addSoulTag(type: 'personality' | 'values') {
+  const draft = (type === 'personality' ? personalityDraft.value : valuesDraft.value).trim()
+  if (!draft) return
+  const next = draft.split(/[，,\n]/).map(v => v.trim()).filter(Boolean)
+  for (const item of next) {
+    if (!soulEditor.value[type].includes(item)) soulEditor.value[type].push(item)
+  }
+  if (type === 'personality') personalityDraft.value = ''
+  else valuesDraft.value = ''
+}
+
+async function saveSoulToPerson() {
+  if (!selectedId.value) return
+  savingSoulInline.value = true
+  try {
+    await store.update(selectedId.value, {
+      soul: {
+        backstory: soulEditor.value.backstory || undefined,
+        personality: soulEditor.value.personality,
+        values: soulEditor.value.values,
+        communicationStyle: soulEditor.value.communicationStyle || undefined,
+      },
+    })
+    ElMessage.success('SOUL 已保存到 Person')
+  } catch (e: any) {
+    ElMessage.error(e.message)
+  } finally {
+    savingSoulInline.value = false
+  }
+}
+
+function buildSoulMarkdown() {
+  const lines = [
+    '# Backstory',
+    soulEditor.value.backstory || '暂无',
+    '',
+    '# Personality',
+    ...(soulEditor.value.personality.length ? soulEditor.value.personality.map(v => `- ${v}`) : ['- 暂无']),
+    '',
+    '# Values',
+    ...(soulEditor.value.values.length ? soulEditor.value.values.map(v => `- ${v}`) : ['- 暂无']),
+    '',
+    '# Communication Style',
+    soulEditor.value.communicationStyle || '暂无',
+    '',
+  ]
+  return lines.join('\n')
+}
+
+function parseSkillSoulProfile(content: string): {
+  isSkill: boolean
+  name: string
+  description: string
+  sections: SkillSection[]
+} {
+  if (!content.trim()) return { isSkill: false, name: '', description: '', sections: [] }
+  const { meta, body } = extractFrontMatter(content)
+  const sections = extractMarkdownSections(body)
+  const isSkill =
+    !!meta.name ||
+    !!meta.description ||
+    sections.some(s => /使用说明|角色扮演规则|回答工作流|核心心智模型|决策启发式|表达dna|身份卡/i.test(s.title))
+
+  if (!isSkill) return { isSkill: false, name: '', description: '', sections: [] }
+  return {
+    isSkill: true,
+    name: meta.name || sections[0]?.title || '未命名 Skill',
+    description: meta.description || '',
+    sections,
+  }
+}
+
+function extractFrontMatter(content: string): { meta: Record<string, string>; body: string } {
+  const matched = content.match(/^---\n([\s\S]*?)\n---\n?/)
+  if (!matched) return { meta: {}, body: content }
+  const meta: Record<string, string> = {}
+  const lines = matched[1].split('\n')
+  let i = 0
+  while (i < lines.length) {
+    const row = lines[i]
+    const m = row.match(/^([A-Za-z0-9_-]+):\s*(.*)$/)
+    if (!m) { i += 1; continue }
+    const key = m[1]
+    const val = m[2]
+    if (val === '|') {
+      i += 1
+      const block: string[] = []
+      while (i < lines.length && (/^\s{2,}/.test(lines[i]) || lines[i] === '')) {
+        block.push(lines[i].replace(/^\s{0,2}/, ''))
+        i += 1
+      }
+      meta[key] = block.join('\n').trim()
+      continue
+    }
+    meta[key] = val.trim().replace(/^['"]|['"]$/g, '')
+    i += 1
+  }
+  return { meta, body: content.slice(matched[0].length) }
+}
+
+function extractMarkdownSections(body: string): SkillSection[] {
+  const sections: SkillSection[] = []
+  const regex = /(?:^|\n)#{2,3}\s*([^\n#]+)\n([\s\S]*?)(?=\n#{2,3}\s|$)/g
+  let match: RegExpExecArray | null = regex.exec(body)
+  while (match) {
+    const title = match[1].trim()
+    const sectionBody = match[2].trim()
+    if (sectionBody) {
+      sections.push({
+        key: `${title}-${sections.length}`,
+        title,
+        body: sectionBody,
+      })
+    }
+    match = regex.exec(body)
+  }
+  return sections
+}
+
+async function saveSoulAsProfileMarkdown() {
+  if (!selectedId.value) return
+  savingSoulProfile.value = true
+  try {
+    await saveSoulProfile(selectedId.value, {
+      content: buildSoulMarkdown(),
+      format: 'markdown',
+      sourceName: 'visual-editor',
+    })
+    await Promise.all([refreshPerson(), loadSoulProfileMeta()])
+    ElMessage.success('SOUL 文件已保存')
+  } catch (e: any) {
+    ElMessage.error(e.message)
+  } finally {
+    savingSoulProfile.value = false
   }
 }
 
@@ -852,6 +1206,14 @@ watch(activeTab, (tab) => {
 watch(showToolGrant, (v) => {
   if (v) loadAllToolsForGrantDialog()
 })
+
+watch(person, () => {
+  syncSoulEditorFromPerson()
+}, { immediate: true })
+
+watch(skillSoulView, (next) => {
+  skillSectionsExpanded.value = next.isSkill ? next.sections.slice(0, 2).map(s => s.key) : []
+}, { immediate: true })
 
 // ── Activity status polling (refreshes every 15s to reflect Worker Engine changes) ─
 let pollTimer: ReturnType<typeof setInterval> | null = null
@@ -1116,6 +1478,7 @@ onUnmounted(() => {
 
 /* ── Tab: 资料 ───────────────────────────────────────────────────────────── */
 .tab-info { max-width: 680px; }
+.tab-soul { max-width: 920px; display: flex; flex-direction: column; gap: var(--space-4); }
 
 .info-section {
   margin-bottom: var(--space-8);
@@ -1179,6 +1542,90 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+}
+
+.soul-workbench-card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-surface);
+  padding: var(--space-4);
+}
+.soul-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.soul-head h3 { margin: 0; font-size: 16px; color: var(--color-text-primary); }
+.soul-head p { margin: 4px 0 0; font-size: 12px; color: var(--color-text-secondary); }
+.soul-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--space-3);
+}
+.metric-item {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.metric-label { font-size: 12px; color: var(--color-text-tertiary); }
+.metric-value { font-size: 20px; font-weight: 700; color: var(--color-text-primary); line-height: 1; }
+.soul-visual-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+.soul-block {
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-3);
+  min-height: 120px;
+}
+.soul-block-title { font-size: 12px; font-weight: 600; color: var(--color-text-secondary); margin-bottom: var(--space-2); }
+.soul-block-text { margin: 0; font-size: 13px; color: var(--color-text-primary); line-height: 1.6; white-space: pre-wrap; }
+.soul-tag-editor { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.editable-tag { cursor: default; }
+.soul-editor-actions { display: flex; gap: var(--space-2); justify-content: flex-end; }
+.skill-visual {
+  margin-bottom: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-3);
+  background: var(--color-bg-subtle, #fafafa);
+}
+.skill-head {
+  margin-bottom: var(--space-3);
+}
+.skill-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+.skill-desc {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  white-space: pre-wrap;
+}
+.skill-section-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: var(--space-3);
+}
+.skill-section-body {
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--color-text-primary);
+  white-space: pre-wrap;
+}
+
+@media (max-width: 900px) {
+  .soul-visual-grid { grid-template-columns: 1fr; }
 }
 
 /* ── Tab: 技能 ───────────────────────────────────────────────────────────── */
