@@ -89,9 +89,19 @@
       <main class="main-content">
         <div class="section-header">
           <h3 class="section-title">成员列表</h3>
-          <el-button type="primary" size="small" :icon="Plus" @click="showAddMember = true">
-            添加成员
-          </el-button>
+          <div class="section-actions">
+            <el-button
+              size="small"
+              :icon="ChatDotRound"
+              :loading="openingGroupChat"
+              @click="handleOpenGroupChat"
+            >
+              进入群聊
+            </el-button>
+            <el-button type="primary" size="small" :icon="Plus" @click="showAddMember = true">
+              添加成员
+            </el-button>
+          </div>
         </div>
 
         <div v-if="!company.members?.length" class="empty-members">
@@ -133,8 +143,10 @@
 
             <!-- Status -->
             <div class="member-status">
-              <div class="status-dot" :class="member.person.isOnline ? 'online' : 'offline'" />
-              <span>{{ member.person.activityStatus }}</span>
+              <div class="status-dot" :class="activityClass(member.person.activityStatus, member.person.isOnline)" />
+              <span :style="{ color: activityColor(member.person.activityStatus, member.person.isOnline) }">
+                {{ activityLabel(member.person.activityStatus) }}
+              </span>
             </div>
 
             <!-- Actions -->
@@ -201,22 +213,26 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  ArrowLeft, Delete, Edit, Plus, User, OfficeBuilding, Position, Close,
+  ArrowLeft, Delete, Edit, Plus, User, OfficeBuilding, Position, Close, ChatDotRound,
 } from '@element-plus/icons-vue'
 import { ElMessageBox, ElMessage } from 'element-plus'
 import AddMemberDialog from '@/components/company/AddMemberDialog.vue'
 import { useCompaniesStore } from '@/stores/companies'
+import { useIdentityStore } from '@/stores/identity'
+import { getOrCreateGroupChat } from '@/api/companies'
 import type { CompanyMemberDTO } from '@claw/shared'
 
-const route  = useRoute()
-const router = useRouter()
-const store  = useCompaniesStore()
+const route         = useRoute()
+const router        = useRouter()
+const store         = useCompaniesStore()
+const identityStore = useIdentityStore()
 
-const loading       = ref(false)
-const showEdit      = ref(false)
-const showAddMember = ref(false)
-const saving        = ref(false)
-const editFormRef   = ref()
+const loading          = ref(false)
+const showEdit         = ref(false)
+const showAddMember    = ref(false)
+const saving           = ref(false)
+const openingGroupChat = ref(false)
+const editFormRef      = ref()
 
 const company = computed(() => store.current)
 
@@ -269,6 +285,46 @@ function roleLabel(role: string) {
 
 function roleTagType(role: string): 'danger' | 'warning' | 'info' {
   return { owner: 'danger', admin: 'warning', member: 'info' }[role] as any ?? 'info'
+}
+
+// Activity status helpers
+const ACTIVITY_META: Record<string, { label: string; color: string; dotClass: string }> = {
+  idle:       { label: '空闲',   color: 'var(--color-success)',      dotClass: 'status-idle' },
+  busy:       { label: '忙碌',   color: 'var(--color-warning)',      dotClass: 'status-busy' },
+  reflecting: { label: '反思中', color: '#8B5CF6',                   dotClass: 'status-reflecting' },
+  wandering:  { label: '游荡',   color: 'var(--color-text-tertiary)', dotClass: 'status-wandering' },
+  offline:    { label: '离线',   color: 'var(--color-text-tertiary)', dotClass: 'status-offline' },
+}
+
+function activityLabel(status: string) {
+  return ACTIVITY_META[status]?.label ?? status
+}
+
+function activityColor(status: string, isOnline: boolean) {
+  if (!isOnline && status !== 'offline') return 'var(--color-text-tertiary)'
+  return ACTIVITY_META[status]?.color ?? 'var(--color-text-tertiary)'
+}
+
+function activityClass(status: string, isOnline: boolean) {
+  if (!isOnline) return 'status-offline'
+  return ACTIVITY_META[status]?.dotClass ?? 'status-offline'
+}
+
+async function handleOpenGroupChat() {
+  const creatorPersonId = identityStore.personId
+  if (!creatorPersonId) {
+    ElMessage.warning('请先设置你的身份（进入「身份」选择），再创建群聊')
+    return
+  }
+  openingGroupChat.value = true
+  try {
+    const chat = await getOrCreateGroupChat(company.value!.id, creatorPersonId)
+    router.push({ path: '/chat', query: { chatId: chat.id } })
+  } catch (err: any) {
+    ElMessage.error(err?.response?.data?.message ?? '创建群聊失败')
+  } finally {
+    openingGroupChat.value = false
+  }
 }
 
 async function handleSave() {
@@ -478,6 +534,7 @@ onMounted(async () => {
   margin-bottom: var(--space-5);
 }
 .section-title { font-size: 15px; font-weight: 600; color: var(--color-text-primary); margin: 0; }
+.section-actions { display: flex; gap: var(--space-2); }
 
 .empty-members { padding: var(--space-8) 0; }
 
@@ -534,8 +591,16 @@ onMounted(async () => {
   border-radius: 50%;
   flex-shrink: 0;
 }
-.status-dot.online  { background: var(--color-success); }
-.status-dot.offline { background: var(--color-border); }
+.status-dot.status-idle       { background: var(--color-success); }
+.status-dot.status-busy       { background: var(--color-warning); animation: pulse 1.5s infinite; }
+.status-dot.status-reflecting { background: #8B5CF6; }
+.status-dot.status-wandering  { background: var(--color-text-tertiary); }
+.status-dot.status-offline    { background: var(--color-border); }
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.4; }
+}
 
 .member-actions { display: flex; gap: 2px; flex-shrink: 0; }
 

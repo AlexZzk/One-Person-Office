@@ -214,6 +214,8 @@ export type DbChat = {
   id: string
   type: string        // "direct" | "group"
   name: string | null
+  /** 公司官方团队群聊时设置（Company Group Chat） */
+  companyId: string | null
   createdAt: Date
   updatedAt: Date
 }
@@ -262,6 +264,8 @@ export interface CreateChatInput {
   participantIds: string[]
   initialSessionTopic?: string  // direct chat 的初始话题
   createdByPersonId: string
+  /** 公司官方群聊时传入，标记归属 */
+  companyId?: string
 }
 
 export interface CreateChatMessageInput {

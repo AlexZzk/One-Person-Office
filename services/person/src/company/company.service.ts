@@ -5,13 +5,18 @@ import {
   NotFoundException,
 } from '@nestjs/common'
 import { IStore } from '../storage/store.interface'
+import { ChatService } from '../chat/chat.service'
+import { mapChat } from '../chat/chat.mapper'
 import { toCompanyDto, toCompanyWithMembersDto, toMemberDto } from './company.mapper'
 import type { CreateCompanyDto } from './dto/create-company.dto'
 import type { AddMemberDto, UpdateCompanyDto, UpdateMemberDto } from './dto/update-company.dto'
 
 @Injectable()
 export class CompanyService {
-  constructor(@Inject(IStore) private readonly store: IStore) {}
+  constructor(
+    @Inject(IStore) private readonly store: IStore,
+    private readonly chatService: ChatService,
+  ) {}
 
   // ─── Company CRUD ──────────────────────────────────────────────────────────
 
@@ -99,6 +104,59 @@ export class CompanyService {
   async removeMember(companyId: string, memberId: string) {
     await this.assertMemberBelongsToCompany(companyId, memberId)
     await this.store.removeMember(memberId)
+  }
+
+  // ─── Group Chat ────────────────────────────────────────────────────────────
+
+  /**
+   * 获取或创建公司官方群聊。
+   * 若已存在则直接返回；否则以所有成员为参与者新建 group chat，
+   * 并将 companyId 写入 Chat 记录。
+   * creatorPersonId：群聊的创建者（通常是 HUMAN 或公司管理员）。
+   */
+  async getOrCreateGroupChat(companyId: string, creatorPersonId: string) {
+    const company = await this.store.findCompany(companyId)
+    if (!company) throw new NotFoundException(`Company ${companyId} not found`)
+
+    // 已有官方群聊
+    const existing = await this.store.findCompanyGroupChat(companyId)
+    if (existing) return mapChat(existing)
+
+    // 创建群聊，参与者 = 所有成员
+    const memberIds = company.members.map(m => m.personId)
+    if (!memberIds.includes(creatorPersonId)) {
+      memberIds.push(creatorPersonId)
+    }
+
+    const created = await this.store.createChat({
+      type: 'group',
+      name: company.name,
+      participantIds: memberIds,
+      createdByPersonId: creatorPersonId,
+      companyId,
+    })
+
+    return mapChat(created)
+  }
+
+  // ─── Workspace ─────────────────────────────────────────────────────────────
+
+  /**
+   * 工作区总览：返回公司所有成员的当前状态 + 官方群聊信息。
+   */
+  async getWorkspace(companyId: string) {
+    const company = await this.store.findCompany(companyId)
+    if (!company) throw new NotFoundException(`Company ${companyId} not found`)
+
+    const members = company.members.map(m => toMemberDto(m, m.person))
+    const groupChat = await this.store.findCompanyGroupChat(companyId)
+
+    return {
+      companyId,
+      companyName: company.name,
+      members,
+      groupChat: groupChat ? mapChat(groupChat) : null,
+    }
   }
 
   // ─── Internal helpers ──────────────────────────────────────────────────────

@@ -131,6 +131,10 @@ export abstract class IStore {
   abstract removeMember(id: string): Promise<void>
   abstract findMember(companyId: string, personId: string): Promise<DbCompanyMember | null>
   abstract findMemberById(id: string): Promise<DbCompanyMember | null>
+  /** 查询某 Person 所属的所有公司成员记录（含 companyId） */
+  abstract findPersonCompanies(personId: string): Promise<DbCompanyMember[]>
+  /** 查询某公司的官方团队群聊（companyId 标记） */
+  abstract findCompanyGroupChat(companyId: string): Promise<DbChatWithDetails | null>
 
   // ── Chat ───────────────────────────────────────────────────────────────────
   abstract findDirectChat(personAId: string, personBId: string): Promise<DbChat | null>
