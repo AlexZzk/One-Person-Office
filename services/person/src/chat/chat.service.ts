@@ -45,6 +45,7 @@ const MAX_RELAY_DEPTH = 20
 
 // Intent 列表：不需要 AI 自动回复的意图
 const SILENT_INTENTS = new Set(['NOTIFY', 'RESULT_REPORT', 'FEEDBACK', 'SYSTEM_NOTICE'])
+const ACK_ONLY_RE = /^(?:收到(?:了)?|明白(?:了)?|好的?|ok|okay|了解|嗯|嗯嗯|已知悉|继续推进|保持沟通|有问题随时沟通)[。！!，,\s]*$/i
 
 export interface ChatMessageResult {
   messageId: string
@@ -282,7 +283,11 @@ export class ChatService {
     // ── 触发 AI 自动回复
     const replies: ChatMessageResult['replies'] = []
 
-    const shouldAutoReply = !SILENT_INTENTS.has(intent) && relayDepth < MAX_RELAY_DEPTH
+    const sender = await this.store.findPerson(dto.fromPersonId)
+    const senderIsAI = !!sender && sender.cognitiveType !== 'HUMAN'
+    const suppressBecauseAckLoop = senderIsAI && this.shouldSuppressAutoReplyForAck(dto.content)
+
+    const shouldAutoReply = !SILENT_INTENTS.has(intent) && relayDepth < MAX_RELAY_DEPTH && !suppressBecauseAckLoop
     if (shouldAutoReply) {
       const recipientIds = this.resolveRecipients(chat, dto)
       this.logger.log(`[CHAT] recipients=${recipientIds.join(',')} chat=${chatId}`)
@@ -310,6 +315,17 @@ export class ChatService {
     }
 
     return { messageId: msg.id, chatId, sessionId, fromPersonId: dto.fromPersonId, replies }
+  }
+
+  /**
+   * 防止 AI↔AI 在“仅确认/无新增信息”语句上反复互相回复。
+   * 仅做轻量启发式判断，避免误伤正常讨论。
+   */
+  private shouldSuppressAutoReplyForAck(content: string): boolean {
+    const trimmed = content.trim()
+    if (!trimmed) return true
+    if (trimmed.includes('?') || trimmed.includes('？')) return false
+    return ACK_ONLY_RE.test(trimmed)
   }
 
   // ── AI 回复生成 ────────────────────────────────────────────────────────────
