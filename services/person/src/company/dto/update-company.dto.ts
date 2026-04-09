@@ -21,6 +21,11 @@ export class UpdateCompanyDto {
   logoUrl?: string
 
   @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  sharedWorkspacePath?: string
+
+  @IsOptional()
   @IsIn(['ACTIVE', 'INACTIVE'])
   status?: string
 }
@@ -37,6 +42,11 @@ export class AddMemberDto {
   @IsString()
   @MaxLength(100)
   title?: string
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  workspacePath?: string
 }
 
 export class UpdateMemberDto {
@@ -48,4 +58,9 @@ export class UpdateMemberDto {
   @IsString()
   @MaxLength(100)
   title?: string
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  workspacePath?: string
 }

@@ -18,4 +18,9 @@ export class CreateCompanyDto {
   @IsOptional()
   @IsString()
   logoUrl?: string
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  sharedWorkspacePath?: string
 }

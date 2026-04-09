@@ -8,6 +8,7 @@ export function toCompanyDto(company: DbCompany, memberCount = 0): CompanyDTO {
     description: company.description ?? undefined,
     industry: company.industry ?? undefined,
     logoUrl: company.logoUrl ?? undefined,
+    sharedWorkspacePath: company.sharedWorkspacePath ?? undefined,
     status: company.status as CompanyDTO['status'],
     memberCount,
     createdAt: company.createdAt,
@@ -30,6 +31,7 @@ export function toMemberDto(member: DbCompanyMember, person: DbPerson): CompanyM
     personId: member.personId,
     role: member.role as CompanyMemberDTO['role'],
     title: member.title ?? undefined,
+    workspacePath: member.workspacePath ?? undefined,
     joinedAt: member.joinedAt,
     person: {
       id: person.id,
