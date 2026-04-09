@@ -83,6 +83,19 @@ export abstract class IStore {
     interruptable: boolean
     dueAt?: Date | null
   }): Promise<DbTodo>
+  abstract updateTodo(id: string, data: {
+    status?: string
+    startedAt?: Date | null
+    completedAt?: Date | null
+  }): Promise<DbTodo>
+
+  // ── Person Activity (Worker Engine) ───────────────────────────────────────
+  abstract updatePersonActivity(id: string, data: {
+    activityStatus: string
+    currentActivity?: string | null
+    isOnline?: boolean
+    lastSeenAt?: Date
+  }): Promise<void>
 
   // ── Conversations ──────────────────────────────────────────────────────────
   abstract findConversation(personId: string, sessionId: string): Promise<DbConversation | null>

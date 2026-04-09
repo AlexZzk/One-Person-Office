@@ -21,6 +21,13 @@ export const usePersonsStore = defineStore('persons', () => {
     }
   }
 
+  /** Silent background refresh — no loading spinner, used for activity status polling */
+  async function refreshAll() {
+    try {
+      list.value = await personsApi.listPersons()
+    } catch { /* ignore */ }
+  }
+
   async function fetchOne(id: string) {
     loading.value = true
     try {
@@ -54,6 +61,6 @@ export const usePersonsStore = defineStore('persons', () => {
   return {
     list, current, loading,
     aiPersons, humanPersons, activeCount,
-    fetchAll, fetchOne, create, update, remove,
+    fetchAll, refreshAll, fetchOne, create, update, remove,
   }
 })
