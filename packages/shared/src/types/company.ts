@@ -24,6 +24,7 @@ export interface CompanyDTO {
   description?: string
   industry?: string
   logoUrl?: string
+  sharedWorkspacePath?: string
   status: CompanyStatus
   memberCount: number
   createdAt: Date
@@ -38,6 +39,7 @@ export interface CompanyMemberDTO {
   personId: string
   role: MemberRole
   title?: string
+  workspacePath?: string
   joinedAt: Date
   // 关联 Person 基础信息（列表展示用）
   person: {
@@ -58,6 +60,7 @@ export interface CreateCompanyDTO {
   description?: string
   industry?: string
   logoUrl?: string
+  sharedWorkspacePath?: string
 }
 
 export interface UpdateCompanyDTO {
@@ -65,6 +68,7 @@ export interface UpdateCompanyDTO {
   description?: string
   industry?: string
   logoUrl?: string
+  sharedWorkspacePath?: string
   status?: CompanyStatus
 }
 
@@ -72,9 +76,11 @@ export interface AddMemberDTO {
   personId: string
   role?: MemberRole
   title?: string
+  workspacePath?: string
 }
 
 export interface UpdateMemberDTO {
   role?: MemberRole
   title?: string
+  workspacePath?: string
 }

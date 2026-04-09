@@ -281,6 +281,7 @@ export class PrismaStore extends IStore {
         description: input.description,
         industry: input.industry,
         logoUrl: input.logoUrl,
+        sharedWorkspacePath: input.sharedWorkspacePath,
       },
     }) as unknown as DbCompany
   }
@@ -312,6 +313,7 @@ export class PrismaStore extends IStore {
         ...(data.description !== undefined && { description: data.description }),
         ...(data.industry !== undefined && { industry: data.industry }),
         ...(data.logoUrl !== undefined && { logoUrl: data.logoUrl }),
+        ...(data.sharedWorkspacePath !== undefined && { sharedWorkspacePath: data.sharedWorkspacePath }),
         ...(data.status !== undefined && { status: data.status }),
       },
     }) as unknown as DbCompany
@@ -330,16 +332,18 @@ export class PrismaStore extends IStore {
         personId: input.personId,
         role: input.role,
         title: input.title,
+        workspacePath: input.workspacePath,
       },
     }) as unknown as DbCompanyMember
   }
 
-  async updateMember(id: string, data: { role?: string; title?: string }): Promise<DbCompanyMember> {
+  async updateMember(id: string, data: { role?: string; title?: string; workspacePath?: string }): Promise<DbCompanyMember> {
     return this.db.companyMember.update({
       where: { id },
       data: {
         ...(data.role !== undefined && { role: data.role }),
         ...(data.title !== undefined && { title: data.title }),
+        ...(data.workspacePath !== undefined && { workspacePath: data.workspacePath }),
       },
     }) as unknown as DbCompanyMember
   }

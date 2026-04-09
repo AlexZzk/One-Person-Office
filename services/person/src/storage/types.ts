@@ -168,6 +168,7 @@ export type DbCompany = {
   description: string | null
   industry: string | null
   logoUrl: string | null
+  sharedWorkspacePath: string | null
   status: string
   createdAt: Date
   updatedAt: Date
@@ -179,6 +180,7 @@ export type DbCompanyMember = {
   personId: string
   role: string
   title: string | null
+  workspacePath: string | null
   joinedAt: Date
 }
 
@@ -191,6 +193,7 @@ export interface CreateCompanyInput {
   description?: string
   industry?: string
   logoUrl?: string
+  sharedWorkspacePath?: string
 }
 
 export interface UpdateCompanyInput {
@@ -198,6 +201,7 @@ export interface UpdateCompanyInput {
   description?: string
   industry?: string
   logoUrl?: string
+  sharedWorkspacePath?: string
   status?: string
 }
 
@@ -206,6 +210,7 @@ export interface AddMemberInput {
   personId: string
   role: string
   title?: string
+  workspacePath?: string
 }
 
 // ─── Chat types ───────────────────────────────────────────────────────────────

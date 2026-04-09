@@ -452,6 +452,7 @@ model Company {
   description String?
   industry    String?
   logoUrl     String?
+  sharedWorkspacePath String?
   status      String   @default("ACTIVE")
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -467,6 +468,7 @@ model CompanyMember {
   personId  String
   role      String   @default("member")
   title     String?
+  workspacePath String?
   joinedAt  DateTime @default(now())
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)

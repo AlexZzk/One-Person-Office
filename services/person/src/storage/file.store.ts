@@ -378,7 +378,7 @@ export class FileStore extends IStore {
     const company = {
       id: this.id(), name: input.name,
       description: input.description ?? null, industry: input.industry ?? null,
-      logoUrl: input.logoUrl ?? null, status: 'ACTIVE',
+      logoUrl: input.logoUrl ?? null, sharedWorkspacePath: input.sharedWorkspacePath ?? null, status: 'ACTIVE',
       createdAt: now, updatedAt: now,
     }
     this.data.companies[company.id] = company
@@ -427,14 +427,14 @@ export class FileStore extends IStore {
 
     const member = {
       id: this.id(), companyId: input.companyId, personId: input.personId,
-      role: input.role, title: input.title ?? null, joinedAt: this.now(),
+      role: input.role, title: input.title ?? null, workspacePath: input.workspacePath ?? null, joinedAt: this.now(),
     }
     this.data.companyMembers[member.id] = member
     this.save()
     return member
   }
 
-  async updateMember(id: string, data: { role?: string; title?: string }): Promise<DbCompanyMember> {
+  async updateMember(id: string, data: { role?: string; title?: string; workspacePath?: string }): Promise<DbCompanyMember> {
     const m = this.data.companyMembers[id]
     Object.assign(m, data)
     this.save()

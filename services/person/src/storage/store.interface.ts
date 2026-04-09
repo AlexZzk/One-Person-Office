@@ -127,7 +127,7 @@ export abstract class IStore {
 
   // ── CompanyMember ──────────────────────────────────────────────────────────
   abstract addMember(input: AddMemberInput): Promise<DbCompanyMember>
-  abstract updateMember(id: string, data: { role?: string; title?: string }): Promise<DbCompanyMember>
+  abstract updateMember(id: string, data: { role?: string; title?: string; workspacePath?: string }): Promise<DbCompanyMember>
   abstract removeMember(id: string): Promise<void>
   abstract findMember(companyId: string, personId: string): Promise<DbCompanyMember | null>
   abstract findMemberById(id: string): Promise<DbCompanyMember | null>

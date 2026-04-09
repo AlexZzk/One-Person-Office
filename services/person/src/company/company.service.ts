@@ -26,6 +26,7 @@ export class CompanyService {
       description: dto.description,
       industry: dto.industry,
       logoUrl: dto.logoUrl,
+      sharedWorkspacePath: dto.sharedWorkspacePath,
     })
     return toCompanyDto(company, 0)
   }
@@ -48,6 +49,7 @@ export class CompanyService {
       ...(dto.description !== undefined && { description: dto.description }),
       ...(dto.industry !== undefined && { industry: dto.industry }),
       ...(dto.logoUrl !== undefined && { logoUrl: dto.logoUrl }),
+      ...(dto.sharedWorkspacePath !== undefined && { sharedWorkspacePath: dto.sharedWorkspacePath }),
       ...(dto.status !== undefined && { status: dto.status }),
     })
     return toCompanyDto(company)
@@ -89,6 +91,7 @@ export class CompanyService {
       personId: dto.personId,
       role: dto.role ?? 'member',
       title: dto.title,
+      workspacePath: dto.workspacePath,
     })
 
     // Need person for DTO — fetch basic info
@@ -103,6 +106,7 @@ export class CompanyService {
     const member = await this.store.updateMember(memberId, {
       ...(dto.role !== undefined && { role: dto.role }),
       ...(dto.title !== undefined && { title: dto.title }),
+      ...(dto.workspacePath !== undefined && { workspacePath: dto.workspacePath }),
     })
 
     // Re-fetch with person data

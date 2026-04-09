@@ -54,6 +54,7 @@ Person ──┘
   description?: string          // 公司简介
   industry?:    string          // 所属行业
   logoUrl?:     string          // 图标 URL
+  sharedWorkspacePath?: string  // 公司共享工作空间目录
   status:       "ACTIVE" | "INACTIVE"
   memberCount:  number          // 当前成员数量
   createdAt:    string          // ISO 8601
@@ -70,6 +71,7 @@ Person ──┘
   personId:  string
   role:      "owner" | "admin" | "member"
   title?:    string             // 在该公司的职位名称，如 "CTO"、"前端工程师"
+  workspacePath?: string        // 该成员在公司内的个人工作空间目录
   joinedAt:  string             // ISO 8601
 
   // 关联 Person 的基础信息（只读，来自 Person 表）
@@ -111,7 +113,8 @@ POST /companies
 {
   "name": "Alpha Labs",
   "industry": "人工智能",
-  "description": "专注于 AI Agent 研发与落地的创业公司"
+  "description": "专注于 AI Agent 研发与落地的创业公司",
+  "sharedWorkspacePath": "/workspace/alpha-labs/shared"
 }
 ```
 
@@ -123,6 +126,7 @@ POST /companies
 | `description` | 否 | 最长 500 字符 |
 | `industry` | 否 | 最长 100 字符 |
 | `logoUrl` | 否 | URL 字符串 |
+| `sharedWorkspacePath` | 否 | 共享工作空间目录，最长 300 字符 |
 
 **响应**：`201 Created` → `CompanyDTO`（`memberCount: 0`）
 
@@ -210,6 +214,7 @@ PATCH /companies/:id
 | `description` | string | 最长 500 字符 |
 | `industry` | string | 最长 100 字符 |
 | `logoUrl` | string | URL |
+| `sharedWorkspacePath` | string | 共享工作空间目录，最长 300 字符 |
 | `status` | `"ACTIVE"` \| `"INACTIVE"` | 公司状态 |
 
 **响应**：`200 OK` → 更新后的 `CompanyDTO`
@@ -254,7 +259,8 @@ POST /companies/:id/members
 {
   "personId": "per_alice",
   "role": "owner",
-  "title": "CEO"
+  "title": "CEO",
+  "workspacePath": "/workspace/alpha-labs/members/per_alice"
 }
 ```
 
@@ -265,6 +271,7 @@ POST /companies/:id/members
 | `personId` | ✅ | 必须是已存在的 Person ID |
 | `role` | 否 | `owner` \| `admin` \| `member`，默认 `member` |
 | `title` | 否 | 在该公司的职位名称，最长 100 字符 |
+| `workspacePath` | 否 | 成员个人工作空间目录，最长 300 字符 |
 
 **响应**：`201 Created` → `CompanyMemberDTO`
 
@@ -288,7 +295,8 @@ PATCH /companies/:id/members/:memberId
 ```json
 {
   "role": "admin",
-  "title": "技术总监"
+  "title": "技术总监",
+  "workspacePath": "/workspace/alpha-labs/members/per_alice"
 }
 ```
 
