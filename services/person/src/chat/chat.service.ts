@@ -55,6 +55,10 @@ export interface ChatMessageResult {
   replies?: Array<{ personId: string; personName: string; content: string }>
 }
 
+type RelayResult =
+  | { ok: true }
+  | { ok: false; reason: 'target_not_found' | 'target_is_self' | 'cross_company' }
+
 @Injectable()
 export class ChatService {
   private readonly logger = new Logger(ChatService.name)
@@ -347,36 +351,16 @@ export class ChatService {
 
       // 解析 action block
       const { reply: cleanReply, action } = this.extractAction(rawReply)
-      if (!cleanReply) return null
+      if (!cleanReply && !action) return null
 
       // 群聊回复：确保内容以 @发送者姓名 开头，让消息读者清晰知道回复对象
-      let finalContent = cleanReply
+      let finalContent = cleanReply || ''
       if (chatType === 'group' && sender?.name) {
         const expectedPrefix = `@${sender.name}`
-        if (!cleanReply.trimStart().startsWith('@')) {
-          finalContent = `${expectedPrefix}，${cleanReply}`
+        if (finalContent && !finalContent.trimStart().startsWith('@')) {
+          finalContent = `${expectedPrefix}，${finalContent}`
         }
       }
-
-      // done action：AI 主动结束对话，存为 NOTIFY（不触发后续自动回复）
-      const replyIntent = action?.type === 'done' ? 'NOTIFY' : 'CHAT'
-
-      // 将 AI 回复写入 ChatMessage
-      await this.store.createChatMessage({
-        chatId,
-        sessionId,
-        fromPersonId: recipientId,
-        toPersonId: senderPersonId,
-        content: finalContent,
-        intent: replyIntent,
-        relayDepth: currentDepth + 1,
-      })
-
-      await this.store.touchChat(chatId)
-
-      this.logger.log(
-        `[CHAT] AI reply from=${recipient?.name ?? recipientId} depth=${currentDepth + 1} len=${cleanReply.length} action=${action?.type ?? 'none'}`,
-      )
 
       // 处理 action：todo
       if (action?.type === 'todo' && action.title) {
@@ -398,10 +382,49 @@ export class ChatService {
       // 处理 action：relay（在同一 Chat 系统内转发；done action 不触发 relay）
       if (action?.type === 'relay' && action.targetPersonName && action.message && currentDepth + 1 < MAX_RELAY_DEPTH) {
         this.logger.log(`[CHAT] relay requested target="${action.targetPersonName}" from=${recipientId}`)
-        await this.relayToPerson(recipientId, action.targetPersonName, action.message, currentDepth + 1, chatId, chatType)
+        const relayResult = await this.relayToPerson(
+          recipientId,
+          action.targetPersonName,
+          action.message,
+          currentDepth + 1,
+          chatId,
+          chatType,
+        )
+
+        if (!relayResult.ok) {
+          if (relayResult.reason === 'cross_company' || relayResult.reason === 'target_not_found') {
+            finalContent = `我在当前公司找不到员工「${action.targetPersonName}」，请确认姓名或成员归属。`
+          } else if (relayResult.reason === 'target_is_self') {
+            finalContent = '我无法把消息转发给自己，请指定其他同事。'
+          }
+        }
       }
 
-      return cleanReply
+      if (!finalContent) {
+        finalContent = action?.type === 'relay' ? '好的，我来处理。' : '收到。'
+      }
+
+      // done action：AI 主动结束对话，存为 NOTIFY（不触发后续自动回复）
+      const replyIntent = action?.type === 'done' ? 'NOTIFY' : 'CHAT'
+
+      // 将 AI 回复写入 ChatMessage
+      await this.store.createChatMessage({
+        chatId,
+        sessionId,
+        fromPersonId: recipientId,
+        toPersonId: senderPersonId,
+        content: finalContent,
+        intent: replyIntent,
+        relayDepth: currentDepth + 1,
+      })
+
+      await this.store.touchChat(chatId)
+
+      this.logger.log(
+        `[CHAT] AI reply from=${recipient?.name ?? recipientId} depth=${currentDepth + 1} len=${finalContent.length} action=${action?.type ?? 'none'}`,
+      )
+
+      return finalContent
     } catch (err: any) {
       this.logger.warn(`[CHAT] AI reply failed for person=${recipientId}: ${err?.message}`)
       return null
@@ -418,18 +441,19 @@ export class ChatService {
     relayDepth: number,
     sourceChatId?: string,
     sourceChatType?: 'direct' | 'group',
-  ) {
+  ): Promise<RelayResult> {
     const persons = await this.store.findPersons()
     const target =
       persons.find(p => p.name === targetPersonName) ??
       persons.find(p => p.name.includes(targetPersonName) || targetPersonName.includes(p.name))
-    if (!target || target.id === fromPersonId) return
+    if (!target) return { ok: false, reason: 'target_not_found' }
+    if (target.id === fromPersonId) return { ok: false, reason: 'target_is_self' }
 
     // 检查通信权限（公司边界）
     const allowed = await this.canCommunicate(fromPersonId, target.id)
     if (!allowed) {
       this.logger.warn(`[RELAY] blocked: ${fromPersonId} and ${target.id} are not in the same company`)
-      return
+      return { ok: false, reason: 'cross_company' }
     }
 
     // 确保两人之间存在 Direct Chat（用于通知目标 AI）
@@ -474,7 +498,7 @@ export class ChatService {
 
     if (target.cognitiveType !== 'HUMAN' && relayDepth < MAX_RELAY_DEPTH) {
       const targetPerson = await this.store.findPerson(target.id)
-      if (!targetPerson?.cognition) return
+      if (!targetPerson?.cognition) return { ok: true }
 
       // 如果来源是群聊，且目标 AI 是群成员，则让目标 AI 直接在群里回复
       if (sourceChatType === 'group' && sourceChatId) {
@@ -483,13 +507,14 @@ export class ChatService {
         if (isGroupMember) {
           this.logger.log(`[RELAY] target=${target.name} is group member → posting to group chat=${sourceChatId}`)
           await this.generateAIReply(sourceChatId, null, target.id, fromPersonId, content, relayDepth, 'group')
-          return
+          return { ok: true }
         }
       }
 
       // 默认：在 P2P 直聊中触发回复
       await this.generateAIReply(chat.id, sessionId, target.id, fromPersonId, content, relayDepth, 'direct')
     }
+    return { ok: true }
   }
 
   // ── 确定接收方 ─────────────────────────────────────────────────────────────
@@ -593,7 +618,7 @@ export class ChatService {
       }
       if (parsed.type === 'todo' || parsed.type === 'relay' || parsed.type === 'done') {
         return {
-          reply: cleanedReply || rawReply.trim(),
+          reply: cleanedReply,
           action: {
             type: parsed.type as 'todo' | 'relay' | 'done',
             title: parsed.title,
@@ -604,9 +629,9 @@ export class ChatService {
           },
         }
       }
-      return { reply: cleanedReply || rawReply.trim() }
+      return { reply: cleanedReply }
     } catch {
-      return { reply: cleanedReply || rawReply.trim() }
+      return { reply: cleanedReply }
     }
   }
 
