@@ -164,6 +164,20 @@ export class PersonController {
     return this.personService.getTodos(id, status)
   }
 
+  /**
+   * 更新 Todo 状态（供前端手动调整）
+   * PATCH /persons/:id/todos/:todoId
+   * Body: { status: 'pending' | 'in_progress' | 'done' | 'deferred' | 'cancelled' }
+   */
+  @Patch(':id/todos/:todoId')
+  updateTodo(
+    @Param('id') id: string,
+    @Param('todoId') todoId: string,
+    @Body() dto: { status: string },
+  ) {
+    return this.personService.updateTodoStatus(id, todoId, dto.status)
+  }
+
   // ─── Reflections (Phase E3) ───────────────────────────────────────────────
 
   /**
