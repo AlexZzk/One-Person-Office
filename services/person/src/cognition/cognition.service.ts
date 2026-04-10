@@ -262,6 +262,12 @@ export class CognitionService {
       '<action>{"type":"done"}</action>',
     )
     lines.push('Never output more than one <action> block. Omit the block entirely if no action is needed.')
+    lines.push(
+      'Do not claim code has been committed/pushed, files have been created, or PR has been opened unless those actions are system-confirmed.',
+    )
+    lines.push(
+      'If you are not sure whether such actions succeeded, explicitly say they are pending verification.',
+    )
 
     // Phase T1: 注入工具能力声明
     if (toolDescriptions && toolDescriptions.length > 0) {
