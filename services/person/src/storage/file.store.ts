@@ -983,7 +983,7 @@ export class FileStore extends IStore {
 
   async createProject(input: import('./types').CreateProjectInput): Promise<import('./types').DbProject> {
     const now = this.now()
-    const rec: import('./types').DbProject = { id: this.uid(), companyId: input.companyId, name: input.name, description: input.description ?? null, status: 'active', createdByPersonId: input.createdByPersonId, createdAt: now, updatedAt: now }
+    const rec: import('./types').DbProject = { id: this.id(), companyId: input.companyId, name: input.name, description: input.description ?? null, status: 'active', createdByPersonId: input.createdByPersonId, createdAt: now, updatedAt: now }
     ;(this.data as any).projects = (this.data as any).projects ?? {}
     ;(this.data as any).projects[rec.id] = rec
     this.save(); return rec
@@ -1012,7 +1012,7 @@ export class FileStore extends IStore {
 
   async createProjectDocument(input: import('./types').CreateProjectDocumentInput): Promise<import('./types').DbProjectDocument> {
     const now = this.now()
-    const rec: import('./types').DbProjectDocument = { id: this.uid(), projectId: input.projectId, title: input.title, contentType: input.contentType ?? 'markdown', content: input.content ?? '', orderIndex: input.orderIndex ?? 0, createdByPersonId: input.createdByPersonId, createdAt: now, updatedAt: now }
+    const rec: import('./types').DbProjectDocument = { id: this.id(), projectId: input.projectId, title: input.title, contentType: input.contentType ?? 'markdown', content: input.content ?? '', orderIndex: input.orderIndex ?? 0, createdByPersonId: input.createdByPersonId, createdAt: now, updatedAt: now }
     ;(this.data as any).projectDocuments = (this.data as any).projectDocuments ?? {}
     ;(this.data as any).projectDocuments[rec.id] = rec
     this.save(); return rec
@@ -1041,7 +1041,7 @@ export class FileStore extends IStore {
 
   async createPersonalProjectCopy(input: import('./types').CreatePersonalProjectCopyInput): Promise<import('./types').DbPersonalProjectCopy> {
     const now = this.now()
-    const rec: import('./types').DbPersonalProjectCopy = { id: this.uid(), projectId: input.projectId, companyId: input.companyId, personId: input.personId, workspaceSnapshotId: input.workspaceSnapshotId ?? null, branch: input.branch, status: 'active', clonedAt: now, updatedAt: now }
+    const rec: import('./types').DbPersonalProjectCopy = { id: this.id(), projectId: input.projectId, companyId: input.companyId, personId: input.personId, workspaceSnapshotId: input.workspaceSnapshotId ?? null, branch: input.branch, status: 'active', clonedAt: now, updatedAt: now }
     ;(this.data as any).personalProjectCopies = (this.data as any).personalProjectCopies ?? {}
     ;(this.data as any).personalProjectCopies[rec.id] = rec
     this.save(); return rec
@@ -1070,7 +1070,7 @@ export class FileStore extends IStore {
 
   async createPersonalDocument(input: import('./types').CreatePersonalDocumentInput): Promise<import('./types').DbPersonalDocument> {
     const now = this.now()
-    const rec: import('./types').DbPersonalDocument = { id: this.uid(), copyId: input.copyId, originalDocId: input.originalDocId ?? null, title: input.title, contentType: input.contentType ?? 'markdown', content: input.content ?? '', hasChanges: false, createdAt: now, updatedAt: now }
+    const rec: import('./types').DbPersonalDocument = { id: this.id(), copyId: input.copyId, originalDocId: input.originalDocId ?? null, title: input.title, contentType: input.contentType ?? 'markdown', content: input.content ?? '', hasChanges: false, createdAt: now, updatedAt: now }
     ;(this.data as any).personalDocuments = (this.data as any).personalDocuments ?? {}
     ;(this.data as any).personalDocuments[rec.id] = rec
     this.save(); return rec
