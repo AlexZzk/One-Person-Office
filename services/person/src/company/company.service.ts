@@ -17,6 +17,14 @@ import type {
   ReviewWorkspacePushRequestDto,
   SyncWorkspaceDto,
 } from './dto/workspace.dto'
+import type {
+  CloneProjectDto,
+  CreateProjectDocumentDto,
+  CreateProjectDto,
+  UpdatePersonalDocumentDto,
+  UpdateProjectDocumentDto,
+  UpdateProjectDto,
+} from './dto/project.dto'
 
 @Injectable()
 export class CompanyService {
@@ -310,13 +318,241 @@ export class CompanyService {
     return this.store.listWorkspaceReviews(pushRequestId)
   }
 
-  async mergeWorkspacePushRequest(companyId: string, pushRequestId: string, dto: MergeWorkspacePushRequestDto) {
+  // ─── Project (Phase P1) ────────────────────────────────────────────────────
+
+  async createProject(companyId: string, dto: CreateProjectDto) {
+    await this.assertExists(companyId)
+    await this.assertPersonExists(dto.createdByPersonId)
+    const project = await this.store.createProject({ companyId, name: dto.name, description: dto.description, createdByPersonId: dto.createdByPersonId })
+    return this.toProjectDto(project, 0)
+  }
+
+  async listProjects(companyId: string, status?: string) {
+    await this.assertExists(companyId)
+    const projects = await this.store.findProjects(companyId, status)
+    const withCounts = await Promise.all(
+      projects.map(async (p) => {
+        const docs = await this.store.findProjectDocuments(p.id)
+        return this.toProjectDto(p, docs.length)
+      }),
+    )
+    return withCounts
+  }
+
+  async getProject(companyId: string, projectId: string) {
+    await this.assertExists(companyId)
+    const project = await this.assertProjectBelongsToCompany(companyId, projectId)
+    const docs = await this.store.findProjectDocuments(projectId)
+    return { ...this.toProjectDto(project, docs.length), documents: docs }
+  }
+
+  async updateProject(companyId: string, projectId: string, dto: UpdateProjectDto) {
+    await this.assertExists(companyId)
+    await this.assertProjectBelongsToCompany(companyId, projectId)
+    const updated = await this.store.updateProject(projectId, { name: dto.name, description: dto.description, status: dto.status })
+    const docs = await this.store.findProjectDocuments(projectId)
+    return this.toProjectDto(updated, docs.length)
+  }
+
+  async deleteProject(companyId: string, projectId: string) {
+    await this.assertExists(companyId)
+    await this.assertProjectBelongsToCompany(companyId, projectId)
+    await this.store.deleteProject(projectId)
+  }
+
+  async createProjectDocument(companyId: string, projectId: string, dto: CreateProjectDocumentDto) {
+    await this.assertExists(companyId)
+    await this.assertProjectBelongsToCompany(companyId, projectId)
+    return this.store.createProjectDocument({ projectId, title: dto.title, contentType: dto.contentType, content: dto.content, orderIndex: dto.orderIndex, createdByPersonId: dto.createdByPersonId })
+  }
+
+  async listProjectDocuments(companyId: string, projectId: string) {
+    await this.assertExists(companyId)
+    await this.assertProjectBelongsToCompany(companyId, projectId)
+    return this.store.findProjectDocuments(projectId)
+  }
+
+  async updateProjectDocument(companyId: string, projectId: string, docId: string, dto: UpdateProjectDocumentDto) {
+    await this.assertExists(companyId)
+    await this.assertProjectBelongsToCompany(companyId, projectId)
+    const doc = await this.store.findProjectDocument(docId)
+    if (!doc || doc.projectId !== projectId) throw new NotFoundException(`Document ${docId} not found in Project ${projectId}`)
+    return this.store.updateProjectDocument(docId, { title: dto.title, content: dto.content, contentType: dto.contentType, orderIndex: dto.orderIndex })
+  }
+
+  async deleteProjectDocument(companyId: string, projectId: string, docId: string) {
+    await this.assertExists(companyId)
+    await this.assertProjectBelongsToCompany(companyId, projectId)
+    const doc = await this.store.findProjectDocument(docId)
+    if (!doc || doc.projectId !== projectId) throw new NotFoundException(`Document ${docId} not found in Project ${projectId}`)
+    await this.store.deleteProjectDocument(docId)
+  }
+
+  /**
+   * Clone 项目到个人工作空间：
+   *  1. 记录 WorkspaceSnapshot（clone 基线）
+   *  2. 创建 PersonalProjectCopy
+   *  3. 复制所有 ProjectDocument 到 PersonalDocument
+   */
+  async cloneProject(companyId: string, projectId: string, dto: CloneProjectDto) {
+    await this.assertExists(companyId)
+    await this.assertPersonInCompany(companyId, dto.personId)
+    const project = await this.assertProjectBelongsToCompany(companyId, projectId)
+
+    // 同一个项目同一个人只允许有一个 active 副本
+    const existing = await this.store.findActivePersonalProjectCopy(projectId, dto.personId)
+    if (existing) throw new ConflictException(`Person ${dto.personId} already has an active copy of Project ${projectId} (copyId: ${existing.id})`)
+
+    // 1. Workspace Snapshot（clone 基线）
+    const snapshot = await this.store.createWorkspaceSnapshot({ companyId, personId: dto.personId, refName: 'shared/main', baseSnapshotId: null })
+
+    // 2. Personal copy 记录
+    const branch = `project/${projectId.slice(0, 8)}-${Date.now()}`
+    const copy = await this.store.createPersonalProjectCopy({ projectId, companyId, personId: dto.personId, workspaceSnapshotId: snapshot.id, branch })
+
+    // 3. 复制文档内容
+    const sharedDocs = await this.store.findProjectDocuments(projectId)
+    await Promise.all(sharedDocs.map((doc) =>
+      this.store.createPersonalDocument({ copyId: copy.id, originalDocId: doc.id, title: doc.title, contentType: doc.contentType, content: doc.content }),
+    ))
+
+    return {
+      copyId: copy.id,
+      projectId,
+      projectName: project.name,
+      personId: dto.personId,
+      branch: copy.branch,
+      workspaceSnapshotId: snapshot.id,
+      documentCount: sharedDocs.length,
+      clonedAt: copy.clonedAt,
+    }
+  }
+
+  /**
+   * 获取某 Person 在所有公司（或指定公司）的工作空间副本列表。
+   * 用于 Person 详情页「工作区」Tab。
+   */
+  async getPersonWorkspaceCopies(personId: string, companyId?: string) {
+    const copies = await this.store.findPersonalProjectCopies(personId, companyId)
+    return Promise.all(copies.map(async (copy) => {
+      const project = await this.store.findProject(copy.projectId)
+      const company = project ? await this.store.findCompany(copy.companyId) : null
+      const docs = await this.store.findPersonalDocuments(copy.id)
+      const changedCount = docs.filter((d) => d.hasChanges).length
+      return {
+        id: copy.id,
+        projectId: copy.projectId,
+        projectName: project?.name ?? copy.projectId,
+        companyId: copy.companyId,
+        companyName: (company as any)?.name ?? copy.companyId,
+        personId: copy.personId,
+        workspaceSnapshotId: copy.workspaceSnapshotId ?? undefined,
+        branch: copy.branch,
+        status: copy.status as 'active' | 'pr_submitted' | 'merged' | 'closed',
+        documentCount: docs.length,
+        changedDocumentCount: changedCount,
+        clonedAt: copy.clonedAt,
+        updatedAt: copy.updatedAt,
+      }
+    }))
+  }
+
+  async getPersonalCopyDocuments(copyId: string) {
+    const copy = await this.store.findPersonalProjectCopy(copyId)
+    if (!copy) throw new NotFoundException(`PersonalProjectCopy ${copyId} not found`)
+    return this.store.findPersonalDocuments(copyId)
+  }
+
+  async updatePersonalDocument(copyId: string, docId: string, dto: UpdatePersonalDocumentDto) {
+    const doc = await this.store.findPersonalDocument(docId)
+    if (!doc || doc.copyId !== copyId) throw new NotFoundException(`PersonalDocument ${docId} not found in copy ${copyId}`)
+    return this.store.updatePersonalDocument(docId, { title: dto.title, content: dto.content, hasChanges: true })
+  }
+
+  /**
+   * PR Diff：对比个人副本文档与共享文档的差异。
+   * 用于 PR 详情页展示修改内容。
+   */
+  async getWorkspacePRDiff(companyId: string, pushRequestId: string) {
+    await this.assertExists(companyId)
+    const pr = await this.assertPushRequestBelongsToCompany(companyId, pushRequestId)
+
+    // 通过 projectPath 找到对应的副本（PR 创建时 projectPath = copyId）
+    const copy = await this.store.findPersonalProjectCopy(pr.projectPath)
+    if (!copy) {
+      return { pushRequestId, projectId: null, projectName: null, copyId: pr.projectPath, changedDocuments: [], newDocuments: [], totalChanges: 0 }
+    }
+
+    const project = await this.store.findProject(copy.projectId)
+    const personalDocs = await this.store.findPersonalDocuments(copy.id)
+    const changedDocuments = []
+    const newDocuments = []
+
+    for (const pd of personalDocs) {
+      if (pd.originalDocId) {
+        const original = await this.store.findProjectDocument(pd.originalDocId)
+        const originalContent = original?.content ?? ''
+        if (pd.hasChanges || pd.content !== originalContent) {
+          changedDocuments.push({
+            personalDocId: pd.id,
+            originalDocId: pd.originalDocId,
+            title: pd.title,
+            contentType: pd.contentType,
+            originalContent,
+            personalContent: pd.content,
+            isNew: false,
+            isModified: true,
+          })
+        }
+      } else {
+        newDocuments.push({
+          personalDocId: pd.id,
+          originalDocId: undefined,
+          title: pd.title,
+          contentType: pd.contentType,
+          originalContent: '',
+          personalContent: pd.content,
+          isNew: true,
+          isModified: true,
+        })
+      }
+    }
+
+    return {
+      pushRequestId,
+      projectId: copy.projectId,
+      projectName: project?.name ?? copy.projectId,
+      copyId: copy.id,
+      changedDocuments,
+      newDocuments,
+      totalChanges: changedDocuments.length + newDocuments.length,
+    }
+  }
+
+  /**
+   * 合并 PR 时，将 PersonalDocument 内容同步回 ProjectDocument。
+   */
+  async mergeWorkspacePushRequest(companyId: string, pushRequestId: string, dto: import('./dto/workspace.dto').MergeWorkspacePushRequestDto) {
     await this.assertExists(companyId)
     await this.assertPersonInCompany(companyId, dto.mergedByPersonId)
     const pr = await this.assertPushRequestBelongsToCompany(companyId, pushRequestId)
 
     if (pr.status !== 'approved') {
       throw new ConflictException(`Push request ${pushRequestId} must be approved before merge`)
+    }
+
+    // 同步文档内容
+    const copy = await this.store.findPersonalProjectCopy(pr.projectPath)
+    if (copy) {
+      const personalDocs = await this.store.findPersonalDocuments(copy.id)
+      await Promise.all(personalDocs.map(async (pd) => {
+        if (pd.originalDocId && pd.hasChanges) {
+          await this.store.updateProjectDocument(pd.originalDocId, { content: pd.content, title: pd.title })
+        } else if (!pd.originalDocId) {
+          await this.store.createProjectDocument({ projectId: copy.projectId, title: pd.title, contentType: pd.contentType, content: pd.content, createdByPersonId: pr.personId })
+        }
+      }))
+      await this.store.updatePersonalProjectCopy(copy.id, { status: 'merged' })
     }
 
     const merged = await this.store.updateWorkspacePushRequest(pushRequestId, {
@@ -417,5 +653,27 @@ export class CompanyService {
       throw new NotFoundException(`Member ${memberId} not found in Company ${companyId}`)
     }
     return member
+  }
+
+  private async assertProjectBelongsToCompany(companyId: string, projectId: string) {
+    const project = await this.store.findProject(projectId)
+    if (!project || project.companyId !== companyId) {
+      throw new NotFoundException(`Project ${projectId} not found in Company ${companyId}`)
+    }
+    return project
+  }
+
+  private toProjectDto(project: import('../storage/types').DbProject, documentCount: number) {
+    return {
+      id: project.id,
+      companyId: project.companyId,
+      name: project.name,
+      description: project.description ?? undefined,
+      status: project.status as 'active' | 'archived',
+      createdByPersonId: project.createdByPersonId,
+      documentCount,
+      createdAt: project.createdAt,
+      updatedAt: project.updatedAt,
+    }
   }
 }

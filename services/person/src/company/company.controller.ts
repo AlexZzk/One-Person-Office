@@ -19,6 +19,14 @@ import {
   ReviewWorkspacePushRequestDto,
   SyncWorkspaceDto,
 } from './dto/workspace.dto'
+import {
+  CloneProjectDto,
+  CreateProjectDocumentDto,
+  CreateProjectDto,
+  UpdatePersonalDocumentDto,
+  UpdateProjectDocumentDto,
+  UpdateProjectDto,
+} from './dto/project.dto'
 
 @Controller('companies')
 export class CompanyController {
@@ -235,5 +243,136 @@ export class CompanyController {
   @HttpCode(204)
   removeMember(@Param('id') id: string, @Param('memberId') memberId: string) {
     return this.companyService.removeMember(id, memberId)
+  }
+
+  // ─── Project management (Phase P1) ────────────────────────────────────────
+
+  /** GET /companies/:id/projects */
+  @Get(':id/projects')
+  listProjects(@Param('id') id: string, @Query('status') status?: string) {
+    return this.companyService.listProjects(id, status)
+  }
+
+  /** POST /companies/:id/projects */
+  @Post(':id/projects')
+  @HttpCode(201)
+  createProject(@Param('id') id: string, @Body() dto: CreateProjectDto) {
+    return this.companyService.createProject(id, dto)
+  }
+
+  /** GET /companies/:id/projects/:projectId */
+  @Get(':id/projects/:projectId')
+  getProject(@Param('id') id: string, @Param('projectId') projectId: string) {
+    return this.companyService.getProject(id, projectId)
+  }
+
+  /** PATCH /companies/:id/projects/:projectId */
+  @Patch(':id/projects/:projectId')
+  updateProject(@Param('id') id: string, @Param('projectId') projectId: string, @Body() dto: UpdateProjectDto) {
+    return this.companyService.updateProject(id, projectId, dto)
+  }
+
+  /** DELETE /companies/:id/projects/:projectId */
+  @Delete(':id/projects/:projectId')
+  @HttpCode(204)
+  deleteProject(@Param('id') id: string, @Param('projectId') projectId: string) {
+    return this.companyService.deleteProject(id, projectId)
+  }
+
+  /** GET /companies/:id/projects/:projectId/documents */
+  @Get(':id/projects/:projectId/documents')
+  listProjectDocuments(@Param('id') id: string, @Param('projectId') projectId: string) {
+    return this.companyService.listProjectDocuments(id, projectId)
+  }
+
+  /** POST /companies/:id/projects/:projectId/documents */
+  @Post(':id/projects/:projectId/documents')
+  @HttpCode(201)
+  createProjectDocument(
+    @Param('id') id: string,
+    @Param('projectId') projectId: string,
+    @Body() dto: CreateProjectDocumentDto,
+  ) {
+    return this.companyService.createProjectDocument(id, projectId, dto)
+  }
+
+  /** PATCH /companies/:id/projects/:projectId/documents/:docId */
+  @Patch(':id/projects/:projectId/documents/:docId')
+  updateProjectDocument(
+    @Param('id') id: string,
+    @Param('projectId') projectId: string,
+    @Param('docId') docId: string,
+    @Body() dto: UpdateProjectDocumentDto,
+  ) {
+    return this.companyService.updateProjectDocument(id, projectId, docId, dto)
+  }
+
+  /** DELETE /companies/:id/projects/:projectId/documents/:docId */
+  @Delete(':id/projects/:projectId/documents/:docId')
+  @HttpCode(204)
+  deleteProjectDocument(
+    @Param('id') id: string,
+    @Param('projectId') projectId: string,
+    @Param('docId') docId: string,
+  ) {
+    return this.companyService.deleteProjectDocument(id, projectId, docId)
+  }
+
+  /**
+   * Clone 项目到个人工作空间
+   * POST /companies/:id/projects/:projectId/clone
+   */
+  @Post(':id/projects/:projectId/clone')
+  @HttpCode(200)
+  cloneProject(
+    @Param('id') id: string,
+    @Param('projectId') projectId: string,
+    @Body() dto: CloneProjectDto,
+  ) {
+    return this.companyService.cloneProject(id, projectId, dto)
+  }
+
+  /**
+   * 获取某 Person 在此公司的工作空间副本列表
+   * GET /companies/:id/workspace/my-copies?personId=xxx
+   */
+  @Get(':id/workspace/my-copies')
+  getPersonWorkspaceCopies(@Param('id') id: string, @Query('personId') personId: string) {
+    return this.companyService.getPersonWorkspaceCopies(personId, id)
+  }
+
+  /**
+   * 获取副本中的文档列表
+   * GET /companies/:id/workspace/copies/:copyId/documents
+   */
+  @Get(':id/workspace/copies/:copyId/documents')
+  getPersonalCopyDocuments(
+    @Param('id') _id: string,
+    @Param('copyId') copyId: string,
+  ) {
+    return this.companyService.getPersonalCopyDocuments(copyId)
+  }
+
+  /**
+   * 编辑个人副本中的文档
+   * PATCH /companies/:id/workspace/copies/:copyId/documents/:docId
+   */
+  @Patch(':id/workspace/copies/:copyId/documents/:docId')
+  updatePersonalDocument(
+    @Param('id') _id: string,
+    @Param('copyId') copyId: string,
+    @Param('docId') docId: string,
+    @Body() dto: UpdatePersonalDocumentDto,
+  ) {
+    return this.companyService.updatePersonalDocument(copyId, docId, dto)
+  }
+
+  /**
+   * PR Diff：获取 PR 中文档变更对比
+   * GET /companies/:id/workspace/push-requests/:pushRequestId/diff
+   */
+  @Get(':id/workspace/push-requests/:pushRequestId/diff')
+  getWorkspacePRDiff(@Param('id') id: string, @Param('pushRequestId') pushRequestId: string) {
+    return this.companyService.getWorkspacePRDiff(id, pushRequestId)
   }
 }

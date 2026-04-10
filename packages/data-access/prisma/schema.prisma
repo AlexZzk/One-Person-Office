@@ -541,3 +541,86 @@ model WorkspaceReview {
   @@index([pushRequestId, createdAt])
   @@map("workspace_reviews")
 }
+
+// =============================================================================
+// 项目模块 Phase P1
+// 项目（Project）是公司共享工作空间中的核心工作单元。
+// AI Person 可以 clone 项目到个人工作空间进行开发，完成后通过 PR 合入共享空间。
+// =============================================================================
+
+// 公司共享项目
+model Project {
+  id                String   @id @default(cuid())
+  companyId         String
+  name              String
+  description       String?
+  status            String   @default("active")  // "active" | "archived"
+  createdByPersonId String
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  documents ProjectDocument[]
+  copies    PersonalProjectCopy[]
+
+  @@index([companyId, status])
+  @@map("projects")
+}
+
+// 项目文档（公司共享版本，是 source of truth）
+model ProjectDocument {
+  id                String   @id @default(cuid())
+  projectId         String
+  title             String
+  contentType       String   @default("markdown")  // "markdown" | "text"
+  content           String   @default("")
+  orderIndex        Int      @default(0)
+  createdByPersonId String
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  project           Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  personalDocuments PersonalDocument[]
+
+  @@index([projectId, orderIndex])
+  @@map("project_documents")
+}
+
+// 个人工作空间中的项目副本（Person clone 后产生）
+model PersonalProjectCopy {
+  id                  String   @id @default(cuid())
+  projectId           String
+  companyId           String
+  personId            String
+  workspaceSnapshotId String?  // 关联 WorkspaceSnapshot（clone 时的基线）
+  branch              String   // 个人开发分支，如 task/{copyId}
+  // "active" | "pr_submitted" | "merged" | "closed"
+  status              String   @default("active")
+  clonedAt            DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  project   Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  documents PersonalDocument[]
+
+  @@index([personId, companyId, status])
+  @@index([projectId])
+  @@map("personal_project_copies")
+}
+
+// 个人工作空间中的文档版本（可编辑，与原版本独立）
+model PersonalDocument {
+  id            String   @id @default(cuid())
+  copyId        String
+  originalDocId String?  // 对应 ProjectDocument.id（null = 新建文档）
+  title         String
+  contentType   String   @default("markdown")
+  content       String   @default("")
+  hasChanges    Boolean  @default(false)  // 相对原版本是否有改动
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  copy        PersonalProjectCopy @relation(fields: [copyId], references: [id], onDelete: Cascade)
+  originalDoc ProjectDocument?    @relation(fields: [originalDocId], references: [id])
+
+  @@index([copyId])
+  @@map("personal_documents")
+}

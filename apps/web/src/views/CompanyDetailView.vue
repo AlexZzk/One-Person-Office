@@ -85,87 +85,117 @@
         </div>
       </aside>
 
-      <!-- Right: Members -->
+      <!-- Right: Main content with tabs -->
       <main class="main-content">
-        <div class="section-header">
-          <h3 class="section-title">成员列表</h3>
-          <div class="section-actions">
-            <el-button
-              size="small"
-              :icon="ChatDotRound"
-              :loading="openingGroupChat"
-              @click="handleOpenGroupChat"
-            >
-              进入群聊
-            </el-button>
-            <el-button type="primary" size="small" :icon="Plus" @click="showAddMember = true">
-              添加成员
-            </el-button>
+        <!-- Tab bar -->
+        <div class="tab-bar">
+          <button
+            v-for="t in mainTabs"
+            :key="t.key"
+            class="tab-btn"
+            :class="{ active: activeMainTab === t.key }"
+            @click="activeMainTab = t.key"
+          >{{ t.label }}</button>
+        </div>
+
+        <!-- ── 成员 tab ────────────────────────────────────────────────── -->
+        <div v-if="activeMainTab === 'members'">
+          <div class="section-header">
+            <h3 class="section-title">成员列表</h3>
+            <div class="section-actions">
+              <el-button
+                size="small"
+                :icon="ChatDotRound"
+                :loading="openingGroupChat"
+                @click="handleOpenGroupChat"
+              >
+                进入群聊
+              </el-button>
+              <el-button type="primary" size="small" :icon="Plus" @click="showAddMember = true">
+                添加成员
+              </el-button>
+            </div>
+          </div>
+
+          <div v-if="!company.members?.length" class="empty-members">
+            <el-empty description="暂无成员，点击「添加成员」将 Person 加入公司" :image-size="60" />
+          </div>
+
+          <div v-else class="members-list">
+            <div v-for="member in company.members" :key="member.id" class="member-row">
+              <div class="member-identity">
+                <div class="member-avatar" :style="{ background: typeColor(member.person.cognitiveType) + '20' }">
+                  <span class="member-avatar-text" :style="{ color: typeColor(member.person.cognitiveType) }">
+                    {{ member.person.name.charAt(0).toUpperCase() }}
+                  </span>
+                </div>
+                <div class="member-info">
+                  <div class="member-name">
+                    {{ member.person.name }}
+                    <el-tag v-if="member.title" size="small" class="member-title-tag">{{ member.title }}</el-tag>
+                  </div>
+                  <div class="member-sub">{{ member.person.role }}</div>
+                </div>
+              </div>
+              <div class="member-tags">
+                <el-tag :color="typeColor(member.person.cognitiveType)" size="small" class="type-tag">
+                  {{ member.person.cognitiveType }}
+                </el-tag>
+                <el-tag :type="roleTagType(member.role)" size="small">{{ roleLabel(member.role) }}</el-tag>
+              </div>
+              <div class="member-status">
+                <div class="status-dot" :class="activityClass(member.person.activityStatus, member.person.isOnline)" />
+                <span :style="{ color: activityColor(member.person.activityStatus, member.person.isOnline) }">
+                  {{ activityLabel(member.person.activityStatus) }}
+                </span>
+              </div>
+              <div class="member-actions">
+                <el-button text size="small" :icon="Position" @click="router.push(`/persons/${member.personId}`)" title="查看 Person 详情" />
+                <el-button text size="small" type="danger" :icon="Close" @click="handleRemoveMember(member.id, member.person.name)" title="移除成员" />
+              </div>
+            </div>
           </div>
         </div>
 
-        <div v-if="!company.members?.length" class="empty-members">
-          <el-empty description="暂无成员，点击「添加成员」将 Person 加入公司" :image-size="60" />
-        </div>
+        <!-- ── 工作空间 tab ─────────────────────────────────────────────── -->
+        <div v-else-if="activeMainTab === 'workspace'">
+          <!-- 共享工作空间路径配置 -->
+          <div class="workspace-config-bar">
+            <span class="ws-label">共享空间路径：</span>
+            <code class="ws-path">{{ company.sharedWorkspacePath || '（未配置）' }}</code>
+            <el-button size="small" text type="primary" @click="showEdit = true">配置</el-button>
+          </div>
 
-        <div v-else class="members-list">
-          <div v-for="member in company.members" :key="member.id" class="member-row">
-            <!-- Avatar / Identity -->
-            <div class="member-identity">
-              <div class="member-avatar" :style="{ background: typeColor(member.person.cognitiveType) + '20' }">
-                <span class="member-avatar-text" :style="{ color: typeColor(member.person.cognitiveType) }">
-                  {{ member.person.name.charAt(0).toUpperCase() }}
-                </span>
+          <!-- 项目列表头部 -->
+          <div class="section-header" style="margin-top: 16px">
+            <h3 class="section-title">项目列表</h3>
+            <el-button type="primary" size="small" :icon="Plus" @click="showCreateProject = true">
+              新建项目
+            </el-button>
+          </div>
+
+          <div v-if="loadingProjects" style="padding: 24px 0">
+            <el-skeleton :rows="3" animated />
+          </div>
+          <div v-else-if="!projects.length" class="empty-members">
+            <el-empty description="暂无项目，点击「新建项目」创建第一个" :image-size="60" />
+          </div>
+          <div v-else class="projects-list">
+            <div v-for="proj in projects" :key="proj.id" class="project-row">
+              <div class="project-info">
+                <div class="project-name">{{ proj.name }}</div>
+                <div v-if="proj.description" class="project-desc">{{ proj.description }}</div>
               </div>
-              <div class="member-info">
-                <div class="member-name">
-                  {{ member.person.name }}
-                  <el-tag
-                    v-if="member.title"
-                    size="small"
-                    class="member-title-tag"
-                  >{{ member.title }}</el-tag>
-                </div>
-                <div class="member-sub">{{ member.person.role }}</div>
+              <div class="project-meta">
+                <el-tag size="small" type="info">{{ proj.documentCount }} 个文档</el-tag>
+                <el-tag size="small" :type="proj.status === 'active' ? 'success' : 'info'">
+                  {{ proj.status === 'active' ? '进行中' : '已归档' }}
+                </el-tag>
               </div>
-            </div>
-
-            <!-- Type & Role -->
-            <div class="member-tags">
-              <el-tag :color="typeColor(member.person.cognitiveType)" size="small" class="type-tag">
-                {{ member.person.cognitiveType }}
-              </el-tag>
-              <el-tag
-                :type="roleTagType(member.role)"
-                size="small"
-              >{{ roleLabel(member.role) }}</el-tag>
-            </div>
-
-            <!-- Status -->
-            <div class="member-status">
-              <div class="status-dot" :class="activityClass(member.person.activityStatus, member.person.isOnline)" />
-              <span :style="{ color: activityColor(member.person.activityStatus, member.person.isOnline) }">
-                {{ activityLabel(member.person.activityStatus) }}
-              </span>
-            </div>
-
-            <!-- Actions -->
-            <div class="member-actions">
-              <el-button
-                text
-                size="small"
-                :icon="Position"
-                @click="router.push(`/persons/${member.personId}`)"
-                title="查看 Person 详情"
-              />
-              <el-button
-                text
-                size="small"
-                type="danger"
-                :icon="Close"
-                @click="handleRemoveMember(member.id, member.person.name)"
-                title="移除成员"
-              />
+              <div class="project-actions">
+                <el-button size="small" text type="primary" @click="openProject(proj)">打开</el-button>
+                <el-button size="small" text type="danger" @click="handleDeleteProject(proj)">删除</el-button>
+              </div>
             </div>
           </div>
         </div>
@@ -202,6 +232,80 @@
       :company-id="company.id"
       @added="onMemberAdded"
     />
+
+    <!-- 新建项目对话框 -->
+    <el-dialog v-model="showCreateProject" title="新建项目" width="440px" :close-on-click-modal="false">
+      <el-form label-position="top">
+        <el-form-item label="项目名称" required>
+          <el-input v-model="newProjectForm.name" placeholder="例：Q2 营销策划" />
+        </el-form-item>
+        <el-form-item label="项目描述">
+          <el-input v-model="newProjectForm.description" type="textarea" :rows="3" placeholder="可选" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="showCreateProject = false">取消</el-button>
+        <el-button type="primary" :loading="creatingProject" :disabled="!newProjectForm.name" @click="handleCreateProject">创建</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 项目文档弹窗 -->
+    <el-dialog v-model="showProjectDetail" :title="activeProject?.name" width="780px" :close-on-click-modal="false" top="5vh">
+      <div v-if="activeProject">
+        <div style="display:flex; gap:8px; margin-bottom:16px; align-items:center">
+          <span style="font-size:13px; color:var(--color-text-secondary)">共享项目文档</span>
+          <el-button size="small" type="primary" :icon="Plus" @click="showAddDoc = true">添加文档</el-button>
+        </div>
+        <div v-if="!projectDocs.length" style="text-align:center;padding:24px 0">
+          <el-empty description="暂无文档" :image-size="48" />
+        </div>
+        <div v-else class="doc-list">
+          <div v-for="doc in projectDocs" :key="doc.id" class="doc-row">
+            <div class="doc-title">{{ doc.title }}</div>
+            <el-tag size="small" type="info">{{ doc.contentType }}</el-tag>
+            <div class="doc-actions">
+              <el-button size="small" text type="primary" @click="editSharedDoc(doc)">编辑</el-button>
+              <el-button size="small" text type="danger" @click="handleDeleteDoc(doc)">删除</el-button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </el-dialog>
+
+    <!-- 新增/编辑文档弹窗 -->
+    <el-dialog v-model="showDocEditor" :title="editingDoc ? '编辑文档' : '新建文档'" width="680px" :close-on-click-modal="false">
+      <el-form label-position="top">
+        <el-form-item label="文档标题">
+          <el-input v-model="docForm.title" />
+        </el-form-item>
+        <el-form-item label="内容">
+          <el-input v-model="docForm.content" type="textarea" :rows="12" style="font-family:monospace" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="showDocEditor = false">取消</el-button>
+        <el-button type="primary" :loading="savingDoc" @click="handleSaveDoc">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 新增文档弹窗 (add doc in project) -->
+    <el-dialog v-model="showAddDoc" title="添加文档" width="440px" :close-on-click-modal="false">
+      <el-form label-position="top">
+        <el-form-item label="标题" required>
+          <el-input v-model="newDocForm.title" />
+        </el-form-item>
+        <el-form-item label="格式">
+          <el-radio-group v-model="newDocForm.contentType">
+            <el-radio value="markdown">Markdown</el-radio>
+            <el-radio value="text">纯文本</el-radio>
+          </el-radio-group>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="showAddDoc = false">取消</el-button>
+        <el-button type="primary" :loading="addingDoc" :disabled="!newDocForm.title" @click="handleAddDoc">创建</el-button>
+      </template>
+    </el-dialog>
   </div>
 
   <div v-else-if="loading" class="loading-center">
@@ -219,8 +323,17 @@ import { ElMessageBox, ElMessage } from 'element-plus'
 import AddMemberDialog from '@/components/company/AddMemberDialog.vue'
 import { useCompaniesStore } from '@/stores/companies'
 import { useIdentityStore } from '@/stores/identity'
-import { getOrCreateGroupChat } from '@/api/companies'
-import type { CompanyMemberDTO } from '@claw/shared'
+import {
+  getOrCreateGroupChat,
+  listProjects,
+  createProject,
+  deleteProject,
+  listProjectDocuments,
+  createProjectDocument,
+  updateProjectDocument,
+  deleteProjectDocument,
+} from '@/api/companies'
+import type { CompanyMemberDTO, ProjectDTO, ProjectDocumentDTO } from '@claw/shared'
 
 const route         = useRoute()
 const router        = useRouter()
@@ -233,6 +346,25 @@ const showAddMember    = ref(false)
 const saving           = ref(false)
 const openingGroupChat = ref(false)
 const editFormRef      = ref()
+
+// ── Workspace / Project state ────────────────────────────────────────────────
+const activeMainTab   = ref<'members' | 'workspace'>('members')
+const mainTabs        = [{ key: 'members', label: '成员' }, { key: 'workspace', label: '工作空间' }]
+const projects        = ref<ProjectDTO[]>([])
+const loadingProjects = ref(false)
+const showCreateProject  = ref(false)
+const creatingProject    = ref(false)
+const newProjectForm  = ref({ name: '', description: '' })
+const activeProject   = ref<ProjectDTO | null>(null)
+const projectDocs     = ref<ProjectDocumentDTO[]>([])
+const showProjectDetail = ref(false)
+const showDocEditor   = ref(false)
+const editingDoc      = ref<ProjectDocumentDTO | null>(null)
+const savingDoc       = ref(false)
+const docForm         = ref({ title: '', content: '', contentType: 'markdown' as 'markdown' | 'text' })
+const showAddDoc      = ref(false)
+const addingDoc       = ref(false)
+const newDocForm      = ref({ title: '', contentType: 'markdown' as 'markdown' | 'text' })
 
 const company = computed(() => store.current)
 
@@ -369,6 +501,109 @@ function onMemberAdded(_member: CompanyMemberDTO) {
   showAddMember.value = false
   ElMessage.success('成员已添加')
 }
+
+// ── Workspace / Project handlers ─────────────────────────────────────────────
+
+async function loadProjects() {
+  if (!company.value) return
+  loadingProjects.value = true
+  try {
+    projects.value = await listProjects(company.value.id)
+  } finally {
+    loadingProjects.value = false
+  }
+}
+
+async function handleCreateProject() {
+  const identityPersonId = identityStore.personId
+  if (!identityPersonId) {
+    ElMessage.warning('请先在「身份」中设置你的 Person，才能创建项目')
+    return
+  }
+  creatingProject.value = true
+  try {
+    const p = await createProject(company.value!.id, {
+      name: newProjectForm.value.name,
+      description: newProjectForm.value.description || undefined,
+      createdByPersonId: identityPersonId,
+    })
+    projects.value.unshift(p)
+    showCreateProject.value = false
+    newProjectForm.value = { name: '', description: '' }
+    ElMessage.success('项目已创建')
+  } catch (err: any) {
+    ElMessage.error(err?.response?.data?.message ?? '创建失败')
+  } finally {
+    creatingProject.value = false
+  }
+}
+
+async function openProject(proj: ProjectDTO) {
+  activeProject.value = proj
+  showProjectDetail.value = true
+  projectDocs.value = await listProjectDocuments(company.value!.id, proj.id)
+}
+
+async function handleDeleteProject(proj: ProjectDTO) {
+  await ElMessageBox.confirm(`确认删除项目「${proj.name}」？此操作不可撤销。`, '删除项目', { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning', confirmButtonClass: 'el-button--danger' })
+  await deleteProject(company.value!.id, proj.id)
+  projects.value = projects.value.filter((p) => p.id !== proj.id)
+  ElMessage.success('项目已删除')
+}
+
+function editSharedDoc(doc: ProjectDocumentDTO) {
+  editingDoc.value = doc
+  docForm.value = { title: doc.title, content: doc.content, contentType: doc.contentType as 'markdown' | 'text' }
+  showDocEditor.value = true
+}
+
+async function handleSaveDoc() {
+  if (!activeProject.value || !editingDoc.value) return
+  savingDoc.value = true
+  try {
+    const updated = await updateProjectDocument(company.value!.id, activeProject.value.id, editingDoc.value.id, { title: docForm.value.title, content: docForm.value.content })
+    const idx = projectDocs.value.findIndex((d) => d.id === editingDoc.value!.id)
+    if (idx >= 0) projectDocs.value[idx] = updated
+    showDocEditor.value = false
+    ElMessage.success('文档已保存')
+  } catch (err: any) {
+    ElMessage.error(err?.response?.data?.message ?? '保存失败')
+  } finally {
+    savingDoc.value = false
+  }
+}
+
+async function handleDeleteDoc(doc: ProjectDocumentDTO) {
+  await ElMessageBox.confirm(`确认删除文档「${doc.title}」？`, '删除文档', { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' })
+  await deleteProjectDocument(company.value!.id, activeProject.value!.id, doc.id)
+  projectDocs.value = projectDocs.value.filter((d) => d.id !== doc.id)
+  ElMessage.success('文档已删除')
+}
+
+async function handleAddDoc() {
+  const identityPersonId = identityStore.personId
+  if (!identityPersonId) { ElMessage.warning('请先设置身份'); return }
+  addingDoc.value = true
+  try {
+    const doc = await createProjectDocument(company.value!.id, activeProject.value!.id, {
+      title: newDocForm.value.title,
+      contentType: newDocForm.value.contentType,
+      createdByPersonId: identityPersonId,
+    })
+    projectDocs.value.push(doc)
+    showAddDoc.value = false
+    newDocForm.value = { title: '', contentType: 'markdown' }
+    ElMessage.success('文档已添加')
+  } catch (err: any) {
+    ElMessage.error(err?.response?.data?.message ?? '添加失败')
+  } finally {
+    addingDoc.value = false
+  }
+}
+
+watch(activeMainTab, (tab) => {
+  if (tab === 'workspace') loadProjects()
+})
 
 onMounted(async () => {
   loading.value = true
@@ -609,4 +844,69 @@ onMounted(async () => {
   max-width: 800px;
   margin: 0 auto;
 }
+
+/* ── Tab bar ─────────────────────────────────────────────────────────────── */
+.tab-bar {
+  display: flex;
+  gap: 2px;
+  margin-bottom: var(--space-5);
+  border-bottom: 1px solid var(--color-border);
+}
+.tab-btn {
+  padding: var(--space-2) var(--space-4);
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--color-text-secondary);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  transition: all var(--transition-fast);
+}
+.tab-btn:hover { color: var(--color-primary); }
+.tab-btn.active { color: var(--color-primary); border-bottom-color: var(--color-primary); font-weight: 600; }
+
+/* ── Workspace config bar ───────────────────────────────────────────────── */
+.workspace-config-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-border-light);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+}
+.ws-label { color: var(--color-text-secondary); flex-shrink: 0; }
+.ws-path { font-family: monospace; color: var(--color-text-primary); flex: 1; }
+
+/* ── Project list ────────────────────────────────────────────────────────── */
+.projects-list { display: flex; flex-direction: column; gap: 2px; }
+.project-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  transition: background var(--transition-fast);
+}
+.project-row:hover { background: var(--color-border-light); }
+.project-info { flex: 1; min-width: 0; }
+.project-name { font-size: 14px; font-weight: 500; color: var(--color-text-primary); }
+.project-desc { font-size: 12px; color: var(--color-text-secondary); margin-top: 2px; }
+.project-meta { display: flex; gap: var(--space-2); flex-shrink: 0; }
+.project-actions { display: flex; gap: 2px; flex-shrink: 0; }
+
+/* ── Doc list ────────────────────────────────────────────────────────────── */
+.doc-list { display: flex; flex-direction: column; gap: 2px; }
+.doc-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  transition: background var(--transition-fast);
+}
+.doc-row:hover { background: var(--color-border-light); }
+.doc-title { flex: 1; font-size: 14px; color: var(--color-text-primary); }
+.doc-actions { display: flex; gap: 2px; }
 </style>

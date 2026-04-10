@@ -492,6 +492,35 @@
           <TodoList :person-id="person.id" />
         </div>
 
+        <!-- ── 工作区 tab ────────────────────────────────────────────── -->
+        <div v-else-if="activeTab === 'workspace'" class="tab-workspace">
+          <div v-if="loadingWorkspace" style="padding:16px 0">
+            <el-skeleton :rows="3" animated />
+          </div>
+          <div v-else-if="!workspaceCopies.length" style="padding:24px 0">
+            <el-empty description="暂无工作空间副本" :image-size="48" />
+          </div>
+          <div v-else class="workspace-copy-list">
+            <div v-for="copy in workspaceCopies" :key="copy.id" class="workspace-copy-row">
+              <div class="wc-main">
+                <div class="wc-project">{{ copy.projectName }}</div>
+                <div class="wc-company">{{ copy.companyName }}</div>
+                <code class="wc-branch">{{ copy.branch }}</code>
+              </div>
+              <div class="wc-meta">
+                <el-tag size="small" type="info">{{ copy.documentCount }} 个文档</el-tag>
+                <el-tag v-if="copy.changedDocumentCount > 0" size="small" type="warning">
+                  {{ copy.changedDocumentCount }} 处修改
+                </el-tag>
+              </div>
+              <div class="wc-status">
+                <el-tag size="small" :type="copyStatusType(copy.status)">{{ copyStatusLabel(copy.status) }}</el-tag>
+              </div>
+              <div class="wc-time">{{ formatDateTime(copy.clonedAt) }}</div>
+            </div>
+          </div>
+        </div>
+
       </div><!-- /detail-tab-content -->
     </main>
 
@@ -697,13 +726,39 @@ const sidebarFiltered = computed(() => {
 const person = computed(() => store.current)
 
 const detailTabs = [
-  { key: 'info',     label: '资料',   icon: '📋' },
-  { key: 'soul',     label: 'SOUL',  icon: '🧠' },
-  { key: 'skills',   label: '技能',   icon: '⚡' },
-  { key: 'tools',    label: '工具',   icon: '🔧' },
-  { key: 'settings', label: '配置',   icon: '⚙️' },
-  { key: 'todos',    label: '待办',   icon: '✅' },
+  { key: 'info',      label: '资料',    icon: '📋' },
+  { key: 'soul',      label: 'SOUL',   icon: '🧠' },
+  { key: 'skills',    label: '技能',    icon: '⚡' },
+  { key: 'tools',     label: '工具',    icon: '🔧' },
+  { key: 'settings',  label: '配置',    icon: '⚙️' },
+  { key: 'todos',     label: '待办',    icon: '✅' },
+  { key: 'workspace', label: '工作区',  icon: '📁' },
 ]
+
+// ── Workspace tab state ──────────────────────────────────────────────────────
+const workspaceCopies   = ref<import('@claw/shared').PersonalProjectCopyDTO[]>([])
+const loadingWorkspace  = ref(false)
+
+async function loadWorkspaceCopies() {
+  if (!person.value) return
+  loadingWorkspace.value = true
+  try {
+    const { getPersonWorkspaceCopies } = await import('@/api/persons')
+    workspaceCopies.value = await getPersonWorkspaceCopies(person.value.id)
+  } finally {
+    loadingWorkspace.value = false
+  }
+}
+
+function copyStatusLabel(status: string) {
+  return ({ active: '开发中', pr_submitted: 'PR 审核中', merged: '已合并', closed: '已关闭' } as any)[status] ?? status
+}
+function copyStatusType(status: string): 'success' | 'warning' | 'info' | 'danger' {
+  return ({ active: 'info', pr_submitted: 'warning', merged: 'success', closed: 'info' } as any)[status] ?? 'info'
+}
+function formatDateTime(d: Date | string) {
+  return new Date(d).toLocaleString('zh-CN')
+}
 
 // ── Tool tab state ────────────────────────────────────────────────────────────
 const personTools       = ref<PersonToolDTO[]>([])
@@ -1201,6 +1256,7 @@ watch(selectedId, async (id) => {
 
 watch(activeTab, (tab) => {
   if (tab === 'tools') loadPersonToolsTab()
+  if (tab === 'workspace') loadWorkspaceCopies()
 })
 
 watch(showToolGrant, (v) => {
@@ -1805,4 +1861,25 @@ onUnmounted(() => {
   line-height: 1.6;
 }
 .field-hint { font-size: 11px; color: var(--color-text-tertiary); margin-bottom: 4px; line-height: 1.4; }
+
+/* ── Workspace tab ─────────────────────────────────────────────────────────── */
+.tab-workspace { padding: var(--space-2) 0; }
+.workspace-copy-list { display: flex; flex-direction: column; gap: 4px; }
+.workspace-copy-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  transition: background var(--transition-fast);
+}
+.workspace-copy-row:hover { background: var(--color-border-light); }
+.wc-main { flex: 1; min-width: 0; }
+.wc-project { font-size: 14px; font-weight: 500; color: var(--color-text-primary); }
+.wc-company { font-size: 12px; color: var(--color-text-tertiary); }
+.wc-branch { font-size: 11px; font-family: monospace; color: var(--color-text-secondary); background: var(--color-border-light); padding: 1px 5px; border-radius: 3px; margin-top: 2px; display: inline-block; }
+.wc-meta { display: flex; gap: var(--space-2); flex-shrink: 0; }
+.wc-status { flex-shrink: 0; }
+.wc-time { font-size: 12px; color: var(--color-text-tertiary); flex-shrink: 0; }
 </style>
