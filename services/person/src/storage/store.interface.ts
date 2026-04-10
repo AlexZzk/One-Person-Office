@@ -7,6 +7,10 @@ import type {
   CreateCompanyInput,
   CreateEpisodicMemoryInput,
   CreatePersonInput,
+  CreatePersonalDocumentInput,
+  CreatePersonalProjectCopyInput,
+  CreateProjectDocumentInput,
+  CreateProjectInput,
   CreateReflectionRecordInput,
   CreateWorkspaceCommitInput,
   CreateWorkspacePushRequestInput,
@@ -26,6 +30,10 @@ import type {
   DbMessage,
   DbPersonToolAuth,
   DbPersonWithRelations,
+  DbPersonalDocument,
+  DbPersonalProjectCopy,
+  DbProject,
+  DbProjectDocument,
   DbReflectionRecord,
   DbSkill,
   DbTodo,
@@ -182,6 +190,30 @@ export abstract class IStore {
     comment?: string | null
   }): Promise<DbWorkspaceReview>
   abstract listWorkspaceReviews(pushRequestId: string): Promise<DbWorkspaceReview[]>
+
+  // ── Project (Phase P1) ─────────────────────────────────────────────────────
+  abstract createProject(input: CreateProjectInput): Promise<DbProject>
+  abstract findProjects(companyId: string, status?: string): Promise<DbProject[]>
+  abstract findProject(id: string): Promise<DbProject | null>
+  abstract updateProject(id: string, data: { name?: string; description?: string; status?: string }): Promise<DbProject>
+  abstract deleteProject(id: string): Promise<void>
+
+  abstract createProjectDocument(input: CreateProjectDocumentInput): Promise<DbProjectDocument>
+  abstract findProjectDocuments(projectId: string): Promise<DbProjectDocument[]>
+  abstract findProjectDocument(id: string): Promise<DbProjectDocument | null>
+  abstract updateProjectDocument(id: string, data: { title?: string; content?: string; contentType?: string; orderIndex?: number }): Promise<DbProjectDocument>
+  abstract deleteProjectDocument(id: string): Promise<void>
+
+  abstract createPersonalProjectCopy(input: CreatePersonalProjectCopyInput): Promise<DbPersonalProjectCopy>
+  abstract findPersonalProjectCopies(personId: string, companyId?: string): Promise<DbPersonalProjectCopy[]>
+  abstract findPersonalProjectCopy(id: string): Promise<DbPersonalProjectCopy | null>
+  abstract findActivePersonalProjectCopy(projectId: string, personId: string): Promise<DbPersonalProjectCopy | null>
+  abstract updatePersonalProjectCopy(id: string, data: { status?: string; workspaceSnapshotId?: string }): Promise<DbPersonalProjectCopy>
+
+  abstract createPersonalDocument(input: CreatePersonalDocumentInput): Promise<DbPersonalDocument>
+  abstract findPersonalDocuments(copyId: string): Promise<DbPersonalDocument[]>
+  abstract findPersonalDocument(id: string): Promise<DbPersonalDocument | null>
+  abstract updatePersonalDocument(id: string, data: { title?: string; content?: string; hasChanges?: boolean }): Promise<DbPersonalDocument>
 
   // ── Chat ───────────────────────────────────────────────────────────────────
   abstract findDirectChat(personAId: string, personBId: string): Promise<DbChat | null>

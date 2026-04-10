@@ -510,3 +510,84 @@ export interface CreateEpisodicMemoryInput {
   embedding?: number[]     // vector (optional; stored via raw SQL if provided)
   importance?: number      // 0-1, default 0.5
 }
+
+// ─── Project types (Phase P1) ────────────────────────────────────────────────
+
+export type DbProject = {
+  id: string
+  companyId: string
+  name: string
+  description: string | null
+  status: string            // "active" | "archived"
+  createdByPersonId: string
+  createdAt: Date
+  updatedAt: Date
+}
+
+export type DbProjectDocument = {
+  id: string
+  projectId: string
+  title: string
+  contentType: string       // "markdown" | "text"
+  content: string
+  orderIndex: number
+  createdByPersonId: string
+  createdAt: Date
+  updatedAt: Date
+}
+
+export type DbPersonalProjectCopy = {
+  id: string
+  projectId: string
+  companyId: string
+  personId: string
+  workspaceSnapshotId: string | null
+  branch: string
+  status: string            // "active" | "pr_submitted" | "merged" | "closed"
+  clonedAt: Date
+  updatedAt: Date
+}
+
+export type DbPersonalDocument = {
+  id: string
+  copyId: string
+  originalDocId: string | null
+  title: string
+  contentType: string
+  content: string
+  hasChanges: boolean
+  createdAt: Date
+  updatedAt: Date
+}
+
+export interface CreateProjectInput {
+  companyId: string
+  name: string
+  description?: string
+  createdByPersonId: string
+}
+
+export interface CreateProjectDocumentInput {
+  projectId: string
+  title: string
+  contentType?: string
+  content?: string
+  orderIndex?: number
+  createdByPersonId: string
+}
+
+export interface CreatePersonalProjectCopyInput {
+  projectId: string
+  companyId: string
+  personId: string
+  workspaceSnapshotId?: string
+  branch: string
+}
+
+export interface CreatePersonalDocumentInput {
+  copyId: string
+  originalDocId?: string | null
+  title: string
+  contentType?: string
+  content?: string
+}

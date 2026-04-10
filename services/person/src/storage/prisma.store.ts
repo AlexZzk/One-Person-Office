@@ -883,4 +883,82 @@ export class PrismaStore extends IStore {
     }
     await this.db.personToolAuthorization.deleteMany({ where: { personId, toolId: resolvedId } })
   }
+
+  // ── Project (Phase P1) ─────────────────────────────────────────────────────
+
+  async createProject(input: import('./types').CreateProjectInput): Promise<import('./types').DbProject> {
+    return this.db.project.create({ data: { companyId: input.companyId, name: input.name, description: input.description, createdByPersonId: input.createdByPersonId } }) as unknown as import('./types').DbProject
+  }
+
+  async findProjects(companyId: string, status?: string): Promise<import('./types').DbProject[]> {
+    return this.db.project.findMany({ where: { companyId, ...(status ? { status } : {}) }, orderBy: { createdAt: 'desc' } }) as unknown as import('./types').DbProject[]
+  }
+
+  async findProject(id: string): Promise<import('./types').DbProject | null> {
+    return this.db.project.findUnique({ where: { id } }) as unknown as import('./types').DbProject | null
+  }
+
+  async updateProject(id: string, data: { name?: string; description?: string; status?: string }): Promise<import('./types').DbProject> {
+    return this.db.project.update({ where: { id }, data }) as unknown as import('./types').DbProject
+  }
+
+  async deleteProject(id: string): Promise<void> {
+    await this.db.project.delete({ where: { id } })
+  }
+
+  async createProjectDocument(input: import('./types').CreateProjectDocumentInput): Promise<import('./types').DbProjectDocument> {
+    return this.db.projectDocument.create({ data: { projectId: input.projectId, title: input.title, contentType: input.contentType ?? 'markdown', content: input.content ?? '', orderIndex: input.orderIndex ?? 0, createdByPersonId: input.createdByPersonId } }) as unknown as import('./types').DbProjectDocument
+  }
+
+  async findProjectDocuments(projectId: string): Promise<import('./types').DbProjectDocument[]> {
+    return this.db.projectDocument.findMany({ where: { projectId }, orderBy: { orderIndex: 'asc' } }) as unknown as import('./types').DbProjectDocument[]
+  }
+
+  async findProjectDocument(id: string): Promise<import('./types').DbProjectDocument | null> {
+    return this.db.projectDocument.findUnique({ where: { id } }) as unknown as import('./types').DbProjectDocument | null
+  }
+
+  async updateProjectDocument(id: string, data: { title?: string; content?: string; contentType?: string; orderIndex?: number }): Promise<import('./types').DbProjectDocument> {
+    return this.db.projectDocument.update({ where: { id }, data }) as unknown as import('./types').DbProjectDocument
+  }
+
+  async deleteProjectDocument(id: string): Promise<void> {
+    await this.db.projectDocument.delete({ where: { id } })
+  }
+
+  async createPersonalProjectCopy(input: import('./types').CreatePersonalProjectCopyInput): Promise<import('./types').DbPersonalProjectCopy> {
+    return this.db.personalProjectCopy.create({ data: { projectId: input.projectId, companyId: input.companyId, personId: input.personId, workspaceSnapshotId: input.workspaceSnapshotId, branch: input.branch } }) as unknown as import('./types').DbPersonalProjectCopy
+  }
+
+  async findPersonalProjectCopies(personId: string, companyId?: string): Promise<import('./types').DbPersonalProjectCopy[]> {
+    return this.db.personalProjectCopy.findMany({ where: { personId, ...(companyId ? { companyId } : {}) }, orderBy: { clonedAt: 'desc' } }) as unknown as import('./types').DbPersonalProjectCopy[]
+  }
+
+  async findPersonalProjectCopy(id: string): Promise<import('./types').DbPersonalProjectCopy | null> {
+    return this.db.personalProjectCopy.findUnique({ where: { id } }) as unknown as import('./types').DbPersonalProjectCopy | null
+  }
+
+  async findActivePersonalProjectCopy(projectId: string, personId: string): Promise<import('./types').DbPersonalProjectCopy | null> {
+    return this.db.personalProjectCopy.findFirst({ where: { projectId, personId, status: 'active' }, orderBy: { clonedAt: 'desc' } }) as unknown as import('./types').DbPersonalProjectCopy | null
+  }
+
+  async updatePersonalProjectCopy(id: string, data: { status?: string; workspaceSnapshotId?: string }): Promise<import('./types').DbPersonalProjectCopy> {
+    return this.db.personalProjectCopy.update({ where: { id }, data }) as unknown as import('./types').DbPersonalProjectCopy
+  }
+
+  async createPersonalDocument(input: import('./types').CreatePersonalDocumentInput): Promise<import('./types').DbPersonalDocument> {
+    return this.db.personalDocument.create({ data: { copyId: input.copyId, originalDocId: input.originalDocId ?? null, title: input.title, contentType: input.contentType ?? 'markdown', content: input.content ?? '' } }) as unknown as import('./types').DbPersonalDocument
+  }
+
+  async findPersonalDocuments(copyId: string): Promise<import('./types').DbPersonalDocument[]> {
+    return this.db.personalDocument.findMany({ where: { copyId }, orderBy: { createdAt: 'asc' } }) as unknown as import('./types').DbPersonalDocument[]
+  }
+
+  async findPersonalDocument(id: string): Promise<import('./types').DbPersonalDocument | null> {
+    return this.db.personalDocument.findUnique({ where: { id } }) as unknown as import('./types').DbPersonalDocument | null
+  }
+
+  async updatePersonalDocument(id: string, data: { title?: string; content?: string; hasChanges?: boolean }): Promise<import('./types').DbPersonalDocument> {
+    return this.db.personalDocument.update({ where: { id }, data }) as unknown as import('./types').DbPersonalDocument
+  }
 }

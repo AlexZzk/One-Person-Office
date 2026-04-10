@@ -1,5 +1,5 @@
 import client from './client'
-import type { PersonDTO, CreatePersonDTO, UpdatePersonDTO } from '@claw/shared'
+import type { PersonDTO, CreatePersonDTO, UpdatePersonDTO, PersonalProjectCopyDTO } from '@claw/shared'
 
 // ─── Person CRUD ─────────────────────────────────────────────────────────────
 
@@ -91,4 +91,10 @@ export function getReflections(personId: string, limit = 20) {
 
 export function getTodos(personId: string, status?: string) {
   return client.get(`/persons/${personId}/todos`, { params: { status } }).then((r) => r.data)
+}
+
+// ─── Workspace ────────────────────────────────────────────────────────────────
+
+export function getPersonWorkspaceCopies(personId: string, companyId?: string) {
+  return client.get<PersonalProjectCopyDTO[]>(`/persons/${personId}/workspace/copies`, { params: { companyId } }).then((r) => r.data)
 }

@@ -18,6 +18,7 @@ import {
   UpdateSkillDto,
 } from './dto/update-person.dto'
 import { ToolService } from '../tool/tool.service'
+import { CompanyService } from '../company/company.service'
 import type { GrantToolDTO } from '@claw/shared'
 
 @Controller('persons')
@@ -25,6 +26,7 @@ export class PersonController {
   constructor(
     private readonly personService: PersonService,
     private readonly toolService: ToolService,
+    private readonly companyService: CompanyService,
   ) {}
 
   // ─── Person CRUD ──────────────────────────────────────────────────────────
@@ -269,5 +271,14 @@ export class PersonController {
   @HttpCode(204)
   revokeTool(@Param('id') id: string, @Param('toolId') toolId: string) {
     return this.toolService.revokeTool(id, toolId)
+  }
+
+  /**
+   * 获取 Person 的工作空间副本（所有公司）
+   * GET /persons/:id/workspace/copies?companyId=xxx
+   */
+  @Get(':id/workspace/copies')
+  getWorkspaceCopies(@Param('id') id: string, @Query('companyId') companyId?: string) {
+    return this.companyService.getPersonWorkspaceCopies(id, companyId)
   }
 }
