@@ -20,7 +20,7 @@
 
 import { Inject, Injectable, Logger } from '@nestjs/common'
 import { IStore } from '../storage/store.interface'
-import { ExecutionCognitionService, TaskExecutionContext } from '../cognition/execution-cognition.service'
+import { ExecutionCognitionService, TaskExecutionContext, WorkspaceContext } from '../cognition/execution-cognition.service'
 import { ToolService } from '../tool/tool.service'
 import { PersonStateService } from '../person-state/person-state.service'
 import type { DbPersonWithRelations, DbTodo } from '../storage/types'
@@ -86,6 +86,9 @@ export class ExecutorService {
     // ── 若 todo 从 waiting_reply 恢复，找出触发恢复的那条新回复
     const resumedWithReply = await this.loadResumedReply(person.id, todo)
 
+    // ── 加载 workspace 上下文（给编码任务提供 workspace 路径、API 端点等）
+    const workspace = await this.loadWorkspaceContext(person)
+
     // ── 超时保障
     const timeoutHandle = setTimeout(async () => {
       if (!completed) {
@@ -103,6 +106,7 @@ export class ExecutorService {
           recentMessages,
           executionHistory,
           resumedWithReply: step === 1 ? resumedWithReply : undefined,
+          workspace,
         }
 
         // ── LLM 思考
@@ -509,6 +513,60 @@ export class ExecutorService {
     }
     const s = await this.store.createChatSession({ chatId, topic: 'default', createdByPersonId })
     return s.id
+  }
+
+  /**
+   * 加载 Person 的 workspace 上下文。
+   *
+   * 从公司成员信息中获取：
+   *   - workspacePath（个人工作目录）
+   *   - sharedWorkspacePath（公司共享目录）
+   *   - companyId（用于 workspace API 调用）
+   *   - branch（分支名，基于 person.name 生成）
+   *
+   * 若 person 不属于任何公司，返回 undefined（无 workspace 指引）。
+   */
+  private async loadWorkspaceContext(person: DbPersonWithRelations): Promise<WorkspaceContext | undefined> {
+    try {
+      const memberships = await this.store.findPersonCompanies(person.id)
+      if (memberships.length === 0) return undefined
+
+      // 取第一个公司（若有多个，优先取有 workspacePath 的）
+      const membership = memberships.find(m => m.workspacePath) ?? memberships[0]
+      const company = await this.store.findCompany(membership.companyId)
+      if (!company) return undefined
+
+      const branch = `feature/${this.toSlug(person.name)}`
+      const personServiceUrl = (process.env.PERSON_SERVICE_URL ?? 'http://localhost:8081').replace(/\/+$/, '')
+
+      return {
+        companyId: company.id,
+        companyName: company.name,
+        workspacePath: membership.workspacePath ?? `${company.sharedWorkspacePath ?? '/workspace'}/${this.toSlug(person.name)}`,
+        sharedWorkspacePath: company.sharedWorkspacePath ?? '/workspace/shared',
+        branch,
+        personServiceUrl,
+      }
+    } catch (err: any) {
+      this.logger.warn(`[Executor] loadWorkspaceContext failed: ${err?.message}`)
+      return undefined
+    }
+  }
+
+  /** 将人名转为 URL/分支友好的 slug（支持中英文） */
+  private toSlug(name: string): string {
+    return name
+      .toLowerCase()
+      .replace(/[\u4e00-\u9fa5]+/g, s => {
+        // 中文字符用 pinyin 首字母近似处理（简单截取）
+        // 实际项目可引入 pinyin 库；此处直接用 hex 编码前缀代替
+        return `cjk-${s.codePointAt(0)?.toString(16) ?? 'x'}`
+      })
+      .replace(/\s+/g, '-')
+      .replace(/[^a-z0-9-]/g, '')
+      .replace(/--+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      || 'dev'
   }
 
   /** 从 LLM 输出中解析 <execution>...</execution> block */

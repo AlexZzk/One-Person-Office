@@ -24,6 +24,29 @@ export interface TaskExecutionContext {
   executionHistory?: Array<{ step: number; thought: string; action: string; result?: string }>
   /** 任务从 waiting_reply 恢复时，收到的回复内容（ask_colleague 返回的消息） */
   resumedWithReply?: { fromPersonName: string; content: string }
+  /** 工作空间上下文（编码类任务必须注入） */
+  workspace?: WorkspaceContext
+}
+
+/**
+ * 工作空间上下文 — 注入到编码任务执行的提示词中。
+ *
+ * 包含 person 的个人工作目录、公司共享空间路径、API 端点等，
+ * 让 AI 知道如何写文件、提交、创建 PR。
+ */
+export interface WorkspaceContext {
+  /** 所属公司 ID */
+  companyId: string
+  /** 公司名称 */
+  companyName: string
+  /** 该 Person 的个人工作空间绝对路径 */
+  workspacePath: string
+  /** 公司共享工作空间路径（PR 合并目标） */
+  sharedWorkspacePath: string
+  /** Person 的分支名（如 feature/alice） */
+  branch: string
+  /** person-service HTTP 基础 URL（用于 workspace commit / PR API 调用） */
+  personServiceUrl: string
 }
 
 @Injectable()
@@ -87,7 +110,7 @@ export class ExecutionCognitionService {
 
   private async buildTaskSystemPrompt(
     person: { id: string; name: string; role: string; backstory?: string | null; personality: string; values: string; communicationStyle?: string | null },
-    todo: { title: string; description?: string | null; sourceType: string; priority: number },
+    todo: { id: string; title: string; description?: string | null; sourceType: string; priority: number },
     ctx: TaskExecutionContext,
     toolDescriptions?: string[],
   ): Promise<string> {
@@ -165,6 +188,41 @@ export class ExecutionCognitionService {
     lines.push('    Recommendation: verify the correct assignee with the person who requested this."')
     lines.push('')
     lines.push('IMPORTANT: Output exactly ONE <execution> block at the end of your response. No more.')
+
+    // ── Workspace 指引（编码类任务）──────────────────────────────────────────
+    if (ctx.workspace) {
+      const ws = ctx.workspace
+      lines.push('\n\n--- Workspace & Code Submission Guidelines ---')
+      lines.push(`You are working in the company "${ws.companyName}" workspace.`)
+      lines.push(`Your Person ID: ${person.id}`)
+      lines.push(`Your personal workspace path: ${ws.workspacePath}`)
+      lines.push(`Company shared workspace: ${ws.sharedWorkspacePath}`)
+      lines.push(`Your development branch: ${ws.branch}`)
+      lines.push(`Current Task ID: ${todo.id}`)
+      lines.push('')
+      lines.push('For coding/development tasks, follow this EXACT workflow:')
+      lines.push('')
+      lines.push('STEP 1 — Write code files using the shell-runner tool:')
+      lines.push(`  <execution>{"action":"use_tool","toolId":"shell-runner","input":{"command":"mkdir -p ${ws.workspacePath}/<project> && printf '%s' '<code-content>' > ${ws.workspacePath}/<project>/<filename>","cwd":"${ws.workspacePath}"}}</execution>`)
+      lines.push('  For multi-line files, write each file with a separate shell-runner call.')
+      lines.push('  Use tee or printf for writing files. Check the files exist after writing.')
+      lines.push('')
+      lines.push('STEP 2 — Create a workspace commit (after writing all files):')
+      lines.push(`  <execution>{"action":"use_tool","toolId":"http-request","input":{"url":"${ws.personServiceUrl}/companies/${ws.companyId}/workspace/commits","method":"POST","headers":{"Content-Type":"application/json"},"body":{"personId":"${person.id}","projectPath":"<project-name>","branch":"${ws.branch}","message":"feat: <what you built>","changedFiles":["<file1>","<file2>"],"taskId":"${todo.id}"}}}</execution>`)
+      lines.push('')
+      lines.push('STEP 3 — Create a Pull Request:')
+      lines.push(`  <execution>{"action":"use_tool","toolId":"http-request","input":{"url":"${ws.personServiceUrl}/companies/${ws.companyId}/workspace/push-requests","method":"POST","headers":{"Content-Type":"application/json"},"body":{"personId":"${person.id}","projectPath":"<project-name>","sourceBranch":"${ws.branch}","targetRef":"shared/main","taskId":"${todo.id}","summary":"<what was built and how it works>"}}}</execution>`)
+      lines.push('')
+      lines.push('STEP 4 — Complete the task:')
+      lines.push('  <execution>{"action":"complete","result":"Built <X>, committed to branch, PR submitted for review."}</execution>')
+      lines.push('')
+      lines.push('IMPORTANT — Capability boundaries:')
+      lines.push('  "No database" ONLY affects episodic memory (pgvector). It does NOT prevent:')
+      lines.push('  ✓ Writing code files via shell-runner')
+      lines.push('  ✓ Creating workspace commits via http-request')
+      lines.push('  ✓ Submitting Pull Requests via http-request')
+      lines.push('  Never cite "no database" as a reason to skip or delay development work.')
+    }
 
     return lines.join('\n')
   }

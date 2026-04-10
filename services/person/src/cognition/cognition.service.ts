@@ -268,6 +268,12 @@ export class CognitionService {
     lines.push(
       'If you are not sure whether such actions succeeded, explicitly say they are pending verification.',
     )
+    lines.push(
+      '\nIMPORTANT — Capability boundaries: ' +
+      'The absence of a database (pgvector/PostgreSQL) ONLY affects episodic memory retrieval. ' +
+      'It does NOT block coding, file creation, shell commands, API calls, or any other professional work. ' +
+      'Never cite "no database" as a reason to refuse or delay a coding or development task.',
+    )
 
     // Phase T1: 注入工具能力声明
     if (toolDescriptions && toolDescriptions.length > 0) {
