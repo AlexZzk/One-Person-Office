@@ -454,6 +454,52 @@ export interface CognitionUpdateInput {
   embeddingBaseUrl?: string
 }
 
+// ─── Tool types ───────────────────────────────────────────────────────────────
+
+export type DbTool = {
+  id: string        // In FileStore: equals handler. In PrismaStore: cuid.
+  name: string
+  type: string
+  description: string
+  version: string
+  handler: string   // logical unique ID (e.g. "shell-runner")
+  handlerType: string
+  handlerUrl: string | null
+  inputSchema: string   // JSON
+  outputSchema: string  // JSON
+  configSchema: string  // JSON
+  config: string        // JSON
+  enabled: boolean
+  builtIn: boolean
+  createdAt: Date
+  updatedAt: Date
+}
+
+export type DbPersonToolAuth = {
+  id: string
+  personId: string
+  toolId: string   // references DbTool.id
+  config: string   // JSON
+  createdAt: Date
+  updatedAt: Date
+}
+
+export interface UpsertToolInput {
+  name: string
+  type: string
+  description: string
+  version?: string
+  handler: string
+  handlerType?: string
+  handlerUrl?: string | null
+  inputSchema?: Record<string, unknown>
+  outputSchema?: Record<string, unknown>
+  configSchema?: Record<string, unknown>
+  config?: Record<string, unknown>
+  enabled?: boolean
+  builtIn?: boolean
+}
+
 // Phase E2: Episodic Memory creation input
 export interface CreateEpisodicMemoryInput {
   personId: string
