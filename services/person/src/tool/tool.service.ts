@@ -1,4 +1,6 @@
-import { Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common'
+import { Inject, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common'
+import { IStore } from '../storage/store.interface'
+import type { UpsertToolInput } from '../storage/types'
 import { ToolRegistryService } from './tool-registry.service'
 import { ToolRunnerService } from './tool-runner.service'
 import type { CreateToolDTO, UpdateToolDTO, ToolDTO, ToolExecutionDTO, ExecuteToolDTO, PersonToolDTO } from '@claw/shared'
@@ -7,33 +9,24 @@ import type { CreateToolDTO, UpdateToolDTO, ToolDTO, ToolExecutionDTO, ExecuteTo
  * ToolService — 工具模块业务逻辑
  *
  * 职责：
- *   1. 工具 CRUD（通过 Prisma 直接访问，不依赖 IStore）
+ *   1. 工具 CRUD（通过 IStore，支持 FileStore / PrismaStore 双模式）
  *   2. 工具执行（委托给 ToolRunnerService）
  *   3. Person-Tool 授权管理
- *   4. 启动时将 tools/ 目录中的 manifest 同步到 DB（Convention-based seeding）
+ *   4. 启动时将 tools/ 目录中的 manifest 同步到存储（Convention-based seeding）
  *
  * 低耦合保证：
- *   - DB 不可用时，所有操作会抛出清晰错误，不影响其他模块
- *   - ToolModule 本身在 AppModule 中以 try/catch 隔离（见 tool.module.ts）
+ *   - DB 不可用时，切换 STORAGE_ADAPTER=file 即可继续工作，工具授权保存到 JSON
+ *   - 不再直接依赖 @claw/data-access / Prisma
  */
 @Injectable()
 export class ToolService implements OnModuleInit {
   private readonly logger = new Logger(ToolService.name)
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private readonly db: any
 
   constructor(
+    @Inject(IStore) private readonly store: IStore,
     private readonly registry: ToolRegistryService,
     private readonly runner: ToolRunnerService,
-  ) {
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const _req: any = typeof require !== 'undefined' ? require : null
-      this.db = _req?.('@claw/data-access')?.prisma
-    } catch {
-      this.logger.warn('[ToolService] Prisma not available — tool CRUD disabled')
-    }
-  }
+  ) {}
 
   async onModuleInit() {
     await this.seedFromManifests()
@@ -43,22 +36,19 @@ export class ToolService implements OnModuleInit {
 
   async listTools(): Promise<ToolDTO[]> {
     const manifests = this.registry.getDiscoveredManifests()
-
-    // Manifests are the ground truth — tool list always works without DB
     const baseList = manifests.map(m => this.manifestToDTO(m))
-    if (!this.db || !baseList.length) return baseList
+    if (!baseList.length) return baseList
 
-    // When DB is available, enrich with persistent id + enabled override
     try {
-      const dbTools = await this.db.tool.findMany()
-      const byHandler = new Map<string, any>(dbTools.map((t: any) => [t.handler, t]))
+      const dbTools = await this.store.findTools()
+      const byHandler = new Map<string, any>(dbTools.map(t => [t.handler, t]))
       return baseList.map(dto => {
         const db = byHandler.get(dto.handler)
         if (!db) return dto
         return { ...dto, id: db.id as string, enabled: db.enabled as boolean }
       })
     } catch (err: any) {
-      this.logger.warn(`[ToolService] DB enrichment failed, using manifest data: ${err.message}`)
+      this.logger.warn(`[ToolService] store enrichment failed, using manifest data: ${err.message}`)
       return baseList
     }
   }
@@ -69,42 +59,36 @@ export class ToolService implements OnModuleInit {
   }
 
   async createTool(dto: CreateToolDTO): Promise<ToolDTO> {
-    this.requireDb()
-    const tool = await this.db.tool.create({
-      data: {
-        name: dto.name,
-        type: dto.type,
-        description: dto.description,
-        version: dto.version ?? '1.0.0',
-        handler: dto.handler,
-        handlerType: dto.handlerType ?? 'builtin',
-        handlerUrl: dto.handlerUrl ?? null,
-        inputSchema: JSON.stringify(dto.inputSchema ?? {}),
-        outputSchema: JSON.stringify(dto.outputSchema ?? {}),
-        config: JSON.stringify(dto.config ?? {}),
-        enabled: dto.enabled ?? true,
-        builtIn: false,
-      },
+    const tool = await this.store.createTool({
+      name: dto.name, type: dto.type, description: dto.description,
+      version: dto.version ?? '1.0.0', handler: dto.handler,
+      handlerType: dto.handlerType ?? 'builtin',
+      handlerUrl: dto.handlerUrl ?? null,
+      inputSchema: dto.inputSchema ?? {},
+      outputSchema: dto.outputSchema ?? {},
+      config: dto.config ?? {},
+      enabled: dto.enabled ?? true,
+      builtIn: false,
     })
     return this.toDTO(tool)
   }
 
   async updateTool(id: string, dto: UpdateToolDTO): Promise<ToolDTO> {
     await this.findOrFail(id)
-    const data: Record<string, unknown> = {}
-    if (dto.name !== undefined) data.name = dto.name
-    if (dto.description !== undefined) data.description = dto.description
-    if (dto.enabled !== undefined) data.enabled = dto.enabled
-    if (dto.handlerUrl !== undefined) data.handlerUrl = dto.handlerUrl
-    if (dto.config !== undefined) data.config = JSON.stringify(dto.config)
-    const updated = await this.db.tool.update({ where: { id }, data })
+    const updated = await this.store.updateToolById(id, {
+      ...(dto.name !== undefined && { name: dto.name }),
+      ...(dto.description !== undefined && { description: dto.description }),
+      ...(dto.enabled !== undefined && { enabled: dto.enabled }),
+      ...(dto.handlerUrl !== undefined && { handlerUrl: dto.handlerUrl }),
+      ...(dto.config !== undefined && { config: dto.config }),
+    })
     return this.toDTO(updated)
   }
 
   async deleteTool(id: string): Promise<void> {
     const tool = await this.findOrFail(id)
     if (tool.builtIn) throw new Error('Built-in tools cannot be deleted')
-    await this.db.tool.delete({ where: { id } })
+    await this.store.deleteToolById(id)
   }
 
   // ── 执行 ──────────────────────────────────────────────────────────────────
@@ -113,85 +97,57 @@ export class ToolService implements OnModuleInit {
     const tool = await this.findOrFail(id)
     if (!tool.enabled) throw new Error(`Tool "${tool.name}" is disabled`)
 
-    // Load person's stored auth config when personId is provided
     let authConfig: Record<string, unknown> = {}
-    if (dto.personId && this.db) {
+    if (dto.personId) {
       try {
-        const auth = await this.db.personToolAuthorization.findUnique({
-          where: { personId_toolId: { personId: dto.personId, toolId: id } },
-        })
-        if (auth?.config) authConfig = this.parseJson(auth.config)
+        const auth = await this.store.getPersonToolAuth(dto.personId, tool.id)
+        if (auth?.config) {
+          try { authConfig = JSON.parse(auth.config) } catch { /* ignore */ }
+        }
       } catch {
         // ignore — proceed without auth config
       }
     }
 
-    const { output, executionId, duration } = await this.runner.run(tool, dto.input, dto.personId, authConfig)
+    const { output, executionId, duration } = await this.runner.run(tool as any, dto.input, dto.personId, authConfig)
     return { output, executionId, duration }
   }
 
-  async getExecutions(toolId: string, limit = 20): Promise<ToolExecutionDTO[]> {
-    if (!this.db) return []
-    const executions = await this.db.toolExecution.findMany({
-      where: { toolId },
-      orderBy: { startedAt: 'desc' },
-      take: limit,
-    })
-    return executions.map((e: any) => ({
-      id: e.id,
-      toolId: e.toolId,
-      personId: e.personId ?? undefined,
-      input: this.parseJson(e.input),
-      output: e.output ? this.parseJson(e.output) : undefined,
-      status: e.status,
-      error: e.error ?? undefined,
-      duration: e.duration ?? undefined,
-      startedAt: e.startedAt.toISOString(),
-      endedAt: e.endedAt?.toISOString(),
-    }))
+  async getExecutions(_toolId: string, _limit = 20): Promise<ToolExecutionDTO[]> {
+    // Execution history is DB-only; gracefully return empty in file mode
+    return []
   }
 
   // ── Person-Tool 授权 ───────────────────────────────────────────────────────
 
   async listPersonTools(personId: string): Promise<PersonToolDTO[]> {
-    if (!this.db) return []
-    const auths = await this.db.personToolAuthorization.findMany({
-      where: { personId },
-      include: { tool: true },
-    })
-    return auths.map((a: any) => ({
-      ...this.toDTO(a.tool),
-      authConfig: this.parseJson(a.config),
-    }))
+    try {
+      const auths = await this.store.findPersonToolAuths(personId)
+      return auths.map(a => ({
+        ...this.toDTO(a.tool),
+        authConfig: this.parseJson(a.config),
+      }))
+    } catch {
+      return []
+    }
   }
 
   async grantTool(personId: string, toolId: string, config?: Record<string, unknown>): Promise<void> {
-    this.requireDb()
     await this.findOrFail(toolId)
-    const configJson = JSON.stringify(config ?? {})
-    await this.db.personToolAuthorization.upsert({
-      where: { personId_toolId: { personId, toolId } },
-      create: { personId, toolId, config: configJson },
-      update: { config: configJson },
-    })
+    await this.store.upsertPersonToolAuth(personId, toolId, config ?? {})
   }
 
   async revokeTool(personId: string, toolId: string): Promise<void> {
-    this.requireDb()
-    await this.db.personToolAuthorization.deleteMany({ where: { personId, toolId } })
+    await this.store.deletePersonToolAuth(personId, toolId)
   }
 
   /** 获取 Person 授权工具的描述列表，供 Prompt 注入 */
   async getToolDescriptionsForPerson(personId: string): Promise<string[]> {
-    if (!this.db) return []
     try {
-      const auths = await this.db.personToolAuthorization.findMany({
-        where: { personId },
-        include: { tool: { select: { name: true, description: true, handler: true, enabled: true } } },
-      })
+      const auths = await this.store.findPersonToolAuths(personId)
       return auths
-        .filter((a: any) => a.tool.enabled)
-        .map((a: any) => `${a.tool.name} [${a.tool.handler}]: ${a.tool.description}`)
+        .filter(a => a.tool.enabled)
+        .map(a => `${a.tool.name} [${a.tool.handler}]: ${a.tool.description}`)
     } catch {
       return []
     }
@@ -200,35 +156,26 @@ export class ToolService implements OnModuleInit {
   // ── Convention-based seeding ──────────────────────────────────────────────
 
   /**
-   * 启动时将 tools/ 目录中的 manifest.json 同步到数据库。
-   * 已存在的工具（按 handler id 判断）不会被覆盖，只创建缺失的。
+   * 启动时将 tools/ 目录中的 manifest.json 同步到存储。
+   * 已存在的工具（按 handler 判断）不会被覆盖，只创建缺失的。
    */
   private async seedFromManifests() {
-    if (!this.db) return
     const manifests = this.registry.getDiscoveredManifests()
     if (manifests.length === 0) return
 
     for (const m of manifests) {
       try {
-        const exists = await this.db.tool.findFirst({ where: { handler: m.id, builtIn: true } })
-        if (exists) continue
-        await this.db.tool.create({
-          data: {
-            name: m.name,
-            type: m.type,
-            description: m.description,
-            version: m.version ?? '1.0.0',
-            handler: m.id,
-            handlerType: m.handlerType ?? 'builtin',
-            handlerUrl: m.handlerUrl ?? null,
-            inputSchema: JSON.stringify(m.inputSchema ?? {}),
-            outputSchema: JSON.stringify(m.outputSchema ?? {}),
-            configSchema: JSON.stringify(m.configSchema ?? {}),
-            config: JSON.stringify(m.config ?? {}),
-            enabled: true,
-            builtIn: true,
-          },
-        })
+        await this.store.upsertToolByHandler({
+          name: m.name, type: m.type, description: m.description,
+          version: m.version ?? '1.0.0', handler: m.id,
+          handlerType: m.handlerType ?? 'builtin',
+          handlerUrl: m.handlerUrl ?? null,
+          inputSchema: m.inputSchema ?? {},
+          outputSchema: m.outputSchema ?? {},
+          configSchema: m.configSchema ?? {},
+          config: m.config ?? {},
+          enabled: true, builtIn: true,
+        } as UpsertToolInput)
         this.logger.log(`[ToolService] seeded tool from manifest: ${m.id}`)
       } catch (err: any) {
         this.logger.warn(`[ToolService] failed to seed tool "${m.id}": ${err.message}`)
@@ -239,14 +186,9 @@ export class ToolService implements OnModuleInit {
   // ── Helpers ───────────────────────────────────────────────────────────────
 
   private async findOrFail(id: string) {
-    this.requireDb()
-    const tool = await this.db.tool.findUnique({ where: { id } })
+    const tool = await this.store.findToolById(id)
     if (!tool) throw new NotFoundException(`Tool ${id} not found`)
     return tool
-  }
-
-  private requireDb() {
-    if (!this.db) throw new Error('Database not available — run pnpm db:push or use STORAGE_ADAPTER=file')
   }
 
   private toDTO(t: any): ToolDTO {
@@ -265,14 +207,14 @@ export class ToolService implements OnModuleInit {
       config: this.parseJson(t.config),
       enabled: t.enabled,
       builtIn: t.builtIn,
-      createdAt: t.createdAt.toISOString(),
-      updatedAt: t.updatedAt.toISOString(),
+      createdAt: t.createdAt instanceof Date ? t.createdAt.toISOString() : t.createdAt,
+      updatedAt: t.updatedAt instanceof Date ? t.updatedAt.toISOString() : t.updatedAt,
     }
   }
 
   private manifestToDTO(m: any): ToolDTO {
     return {
-      id: m.id,              // manifest id doubles as the DTO id in no-DB mode
+      id: m.id,
       name: m.name,
       type: m.type as any,
       description: m.description,

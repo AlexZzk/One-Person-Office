@@ -26,16 +26,19 @@ import type {
   DbConversationWithMessages,
   DbEpisodicMemory,
   DbMessage,
+  DbPersonToolAuth,
   DbPersonWithRelations,
   DbReflectionRecord,
   DbSkill,
   DbTodo,
+  DbTool,
   DbWorkspaceCommit,
   DbWorkspacePushRequest,
   DbWorkspaceReview,
   DbWorkspaceSnapshot,
   UpdateCompanyInput,
   UpdatePersonInput,
+  UpsertToolInput,
 } from './types'
 
 const PERSON_INCLUDE = { skills: true, cognition: true } as const
@@ -764,5 +767,120 @@ export class PrismaStore extends IStore {
       take: limit,
     })
     return records as unknown as DbReflectionRecord[]
+  }
+
+  // ── Tool management ───────────────────────────────────────────────────────
+
+  async findTools(): Promise<DbTool[]> {
+    return this.db.tool.findMany() as unknown as DbTool[]
+  }
+
+  async findToolById(id: string): Promise<DbTool | null> {
+    // Try by cuid first, then by handler (toolId may be a handler string from file-mode callers)
+    const byId = await this.db.tool.findUnique({ where: { id } }).catch(() => null)
+    if (byId) return byId as unknown as DbTool
+    return this.db.tool.findFirst({ where: { handler: id } }) as unknown as DbTool | null
+  }
+
+  async findToolByHandler(handler: string): Promise<DbTool | null> {
+    return this.db.tool.findFirst({ where: { handler } }) as unknown as DbTool | null
+  }
+
+  async upsertToolByHandler(data: UpsertToolInput): Promise<DbTool> {
+    const existing = await this.db.tool.findFirst({ where: { handler: data.handler } })
+    if (existing) return existing as unknown as DbTool
+    return this.db.tool.create({
+      data: {
+        name: data.name, type: data.type, description: data.description,
+        version: data.version ?? '1.0.0', handler: data.handler,
+        handlerType: data.handlerType ?? 'builtin',
+        handlerUrl: data.handlerUrl ?? null,
+        inputSchema: JSON.stringify(data.inputSchema ?? {}),
+        outputSchema: JSON.stringify(data.outputSchema ?? {}),
+        configSchema: JSON.stringify(data.configSchema ?? {}),
+        config: JSON.stringify(data.config ?? {}),
+        enabled: data.enabled ?? true,
+        builtIn: data.builtIn ?? true,
+      },
+    }) as unknown as DbTool
+  }
+
+  async createTool(data: UpsertToolInput): Promise<DbTool> {
+    return this.db.tool.create({
+      data: {
+        name: data.name, type: data.type, description: data.description,
+        version: data.version ?? '1.0.0', handler: data.handler,
+        handlerType: data.handlerType ?? 'builtin',
+        handlerUrl: data.handlerUrl ?? null,
+        inputSchema: JSON.stringify(data.inputSchema ?? {}),
+        outputSchema: JSON.stringify(data.outputSchema ?? {}),
+        configSchema: JSON.stringify(data.configSchema ?? {}),
+        config: JSON.stringify(data.config ?? {}),
+        enabled: data.enabled ?? true,
+        builtIn: data.builtIn ?? false,
+      },
+    }) as unknown as DbTool
+  }
+
+  async updateToolById(id: string, data: Partial<UpsertToolInput>): Promise<DbTool> {
+    const updateData: Record<string, unknown> = {}
+    if (data.name !== undefined) updateData.name = data.name
+    if (data.description !== undefined) updateData.description = data.description
+    if (data.enabled !== undefined) updateData.enabled = data.enabled
+    if (data.handlerUrl !== undefined) updateData.handlerUrl = data.handlerUrl
+    if (data.config !== undefined) updateData.config = JSON.stringify(data.config)
+    return this.db.tool.update({ where: { id }, data: updateData }) as unknown as DbTool
+  }
+
+  async deleteToolById(id: string): Promise<void> {
+    await this.db.tool.delete({ where: { id } })
+  }
+
+  // ── Tool authorization ────────────────────────────────────────────────────
+
+  async findPersonToolAuths(personId: string): Promise<Array<DbPersonToolAuth & { tool: DbTool }>> {
+    const auths = await this.db.personToolAuthorization.findMany({
+      where: { personId },
+      include: { tool: true },
+    })
+    return auths as unknown as Array<DbPersonToolAuth & { tool: DbTool }>
+  }
+
+  async getPersonToolAuth(personId: string, toolId: string): Promise<DbPersonToolAuth | null> {
+    // toolId may be a cuid or a handler string
+    let auth = await this.db.personToolAuthorization.findFirst({ where: { personId, toolId } }).catch(() => null)
+    if (!auth) {
+      const tool = await this.db.tool.findFirst({ where: { handler: toolId } }).catch(() => null)
+      if (tool) {
+        auth = await this.db.personToolAuthorization.findFirst({ where: { personId, toolId: tool.id } }).catch(() => null)
+      }
+    }
+    return auth as unknown as DbPersonToolAuth | null
+  }
+
+  async upsertPersonToolAuth(personId: string, toolId: string, config: Record<string, unknown>): Promise<void> {
+    // Resolve handler → cuid if needed
+    let resolvedId = toolId
+    const byId = await this.db.tool.findUnique({ where: { id: toolId } }).catch(() => null)
+    if (!byId) {
+      const byHandler = await this.db.tool.findFirst({ where: { handler: toolId } }).catch(() => null)
+      if (byHandler) resolvedId = byHandler.id
+    }
+    const configJson = JSON.stringify(config)
+    await this.db.personToolAuthorization.upsert({
+      where: { personId_toolId: { personId, toolId: resolvedId } },
+      create: { personId, toolId: resolvedId, config: configJson },
+      update: { config: configJson },
+    })
+  }
+
+  async deletePersonToolAuth(personId: string, toolId: string): Promise<void> {
+    let resolvedId = toolId
+    const byId = await this.db.tool.findUnique({ where: { id: toolId } }).catch(() => null)
+    if (!byId) {
+      const byHandler = await this.db.tool.findFirst({ where: { handler: toolId } }).catch(() => null)
+      if (byHandler) resolvedId = byHandler.id
+    }
+    await this.db.personToolAuthorization.deleteMany({ where: { personId, toolId: resolvedId } })
   }
 }

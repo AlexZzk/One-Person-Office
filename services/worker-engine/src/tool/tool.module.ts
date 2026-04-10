@@ -1,4 +1,5 @@
 import { Logger, Module } from '@nestjs/common'
+import { StorageModule } from '../storage/storage.module'
 import { ShellRunnerHandler } from './handlers/shell-runner.handler'
 import { HttpRequestHandler } from './handlers/http-request.handler'
 import { EmailHandler } from './handlers/email.handler'
@@ -18,6 +19,7 @@ import { ToolService } from './tool.service'
  *   - 导出 ToolService 供 ExecutorModule 注入
  */
 @Module({
+  imports: [StorageModule],
   providers: [
     ShellRunnerHandler,
     HttpRequestHandler,

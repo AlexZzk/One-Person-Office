@@ -42,16 +42,19 @@ import type {
   DbConversationWithMessages,
   DbEpisodicMemory,
   DbMessage,
+  DbPersonToolAuth,
   DbPersonWithRelations,
   DbReflectionRecord,
   DbSkill,
   DbTodo,
+  DbTool,
   DbWorkspaceCommit,
   DbWorkspacePushRequest,
   DbWorkspaceReview,
   DbWorkspaceSnapshot,
   UpdateCompanyInput,
   UpdatePersonInput,
+  UpsertToolInput,
 } from './types'
 
 interface StoreData {
@@ -73,6 +76,8 @@ interface StoreData {
   workspaceCommits: Record<string, any>
   workspacePushRequests: Record<string, any>
   workspaceReviews: Record<string, any>
+  tools:     Record<string, any>  // keyed by handler (= id in FileStore)
+  toolAuths: Record<string, any>  // keyed by `${personId}:${toolId}`
 }
 
 // Revive ISO date strings back to Date objects when parsing JSON
@@ -100,6 +105,7 @@ export class FileStore extends IStore {
       companies: {}, companyMembers: {}, chats: {}, chatParticipants: {}, chatSessions: {},
       chatMessages: {}, episodicMemories: {}, reflectionRecords: {},
       workspaceSnapshots: {}, workspaceCommits: {}, workspacePushRequests: {}, workspaceReviews: {},
+      tools: {}, toolAuths: {},
     }
     if (existsSync(this.path)) {
       try {
@@ -752,6 +758,106 @@ export class FileStore extends IStore {
       .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
       .slice(0, 1)
     return { ...chat, participants, sessions, messages } as DbChatWithDetails
+  }
+
+  // ── Tool management ───────────────────────────────────────────────────────
+
+  async findTools(): Promise<DbTool[]> {
+    return Object.values(this.data.tools) as DbTool[]
+  }
+
+  async findToolById(id: string): Promise<DbTool | null> {
+    // In FileStore id === handler
+    return (this.data.tools[id] as DbTool) ?? null
+  }
+
+  async findToolByHandler(handler: string): Promise<DbTool | null> {
+    return (this.data.tools[handler] as DbTool) ?? null
+  }
+
+  async upsertToolByHandler(data: UpsertToolInput): Promise<DbTool> {
+    const existing = this.data.tools[data.handler]
+    if (existing) return existing as DbTool
+    const now = this.now()
+    const tool: DbTool = {
+      id: data.handler,
+      name: data.name, type: data.type, description: data.description,
+      version: data.version ?? '1.0.0', handler: data.handler,
+      handlerType: data.handlerType ?? 'builtin',
+      handlerUrl: data.handlerUrl ?? null,
+      inputSchema: JSON.stringify(data.inputSchema ?? {}),
+      outputSchema: JSON.stringify(data.outputSchema ?? {}),
+      configSchema: JSON.stringify(data.configSchema ?? {}),
+      config: JSON.stringify(data.config ?? {}),
+      enabled: data.enabled ?? true,
+      builtIn: data.builtIn ?? true,
+      createdAt: now, updatedAt: now,
+    }
+    this.data.tools[data.handler] = tool
+    this.save()
+    return tool
+  }
+
+  async createTool(data: UpsertToolInput): Promise<DbTool> {
+    return this.upsertToolByHandler({ ...data, builtIn: false })
+  }
+
+  async updateToolById(id: string, data: Partial<UpsertToolInput>): Promise<DbTool> {
+    const tool = this.data.tools[id]
+    if (!tool) throw new Error(`Tool ${id} not found`)
+    if (data.name !== undefined) tool.name = data.name
+    if (data.description !== undefined) tool.description = data.description
+    if (data.enabled !== undefined) tool.enabled = data.enabled
+    if (data.handlerUrl !== undefined) tool.handlerUrl = data.handlerUrl
+    if (data.config !== undefined) tool.config = JSON.stringify(data.config)
+    tool.updatedAt = this.now()
+    this.save()
+    return tool as DbTool
+  }
+
+  async deleteToolById(id: string): Promise<void> {
+    delete this.data.tools[id]
+    this.save()
+  }
+
+  // ── Tool authorization ────────────────────────────────────────────────────
+
+  async findPersonToolAuths(personId: string): Promise<Array<DbPersonToolAuth & { tool: DbTool }>> {
+    return (Object.values(this.data.toolAuths) as any[])
+      .filter((a: any) => a.personId === personId)
+      .map((a: any) => {
+        const tool = this.data.tools[a.toolId] as DbTool | undefined
+        if (!tool) return null
+        return { ...a, tool }
+      })
+      .filter(Boolean) as Array<DbPersonToolAuth & { tool: DbTool }>
+  }
+
+  async getPersonToolAuth(personId: string, toolId: string): Promise<DbPersonToolAuth | null> {
+    const key = `${personId}:${toolId}`
+    return (this.data.toolAuths[key] as DbPersonToolAuth) ?? null
+  }
+
+  async upsertPersonToolAuth(personId: string, toolId: string, config: Record<string, unknown>): Promise<void> {
+    const key = `${personId}:${toolId}`
+    const now = this.now()
+    const existing = this.data.toolAuths[key]
+    if (existing) {
+      existing.config = JSON.stringify(config)
+      existing.updatedAt = now
+    } else {
+      this.data.toolAuths[key] = {
+        id: this.id(), personId, toolId, config: JSON.stringify(config),
+        createdAt: now, updatedAt: now,
+      }
+    }
+    this.save()
+  }
+
+  async deletePersonToolAuth(personId: string, toolId: string): Promise<void> {
+    const key = `${personId}:${toolId}`
+    delete this.data.toolAuths[key]
+    this.save()
   }
 
   // ── Private helpers ────────────────────────────────────────────────────────

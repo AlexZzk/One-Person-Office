@@ -24,10 +24,12 @@ import type {
   DbConversationWithMessages,
   DbEpisodicMemory,
   DbMessage,
+  DbPersonToolAuth,
   DbPersonWithRelations,
   DbReflectionRecord,
   DbSkill,
   DbTodo,
+  DbTool,
   DbWorkspaceCommit,
   DbWorkspacePushRequest,
   DbWorkspaceReview,
@@ -35,6 +37,7 @@ import type {
   ListWorkspacePushRequestsFilter,
   UpdateCompanyInput,
   UpdatePersonInput,
+  UpsertToolInput,
 } from './types'
 
 /**
@@ -196,6 +199,22 @@ export abstract class IStore {
   abstract findChatMessages(chatId: string, opts?: { sessionId?: string; limit?: number; offset?: number }): Promise<DbChatMessage[]>
   abstract countChatMessages(chatId: string, sessionId?: string): Promise<number>
   abstract touchChat(id: string): Promise<void>
+
+  // ── Tool management ───────────────────────────────────────────────────────
+  abstract findTools(): Promise<DbTool[]>
+  abstract findToolById(id: string): Promise<DbTool | null>
+  abstract findToolByHandler(handler: string): Promise<DbTool | null>
+  /** Create if not exists (idempotent — checks by handler); used for manifest seeding. */
+  abstract upsertToolByHandler(data: UpsertToolInput): Promise<DbTool>
+  abstract createTool(data: UpsertToolInput): Promise<DbTool>
+  abstract updateToolById(id: string, data: Partial<UpsertToolInput>): Promise<DbTool>
+  abstract deleteToolById(id: string): Promise<void>
+
+  // ── Tool authorization ────────────────────────────────────────────────────
+  abstract findPersonToolAuths(personId: string): Promise<Array<DbPersonToolAuth & { tool: DbTool }>>
+  abstract getPersonToolAuth(personId: string, toolId: string): Promise<DbPersonToolAuth | null>
+  abstract upsertPersonToolAuth(personId: string, toolId: string, config: Record<string, unknown>): Promise<void>
+  abstract deletePersonToolAuth(personId: string, toolId: string): Promise<void>
 
   // ── Episodic Memory (Phase E2) ─────────────────────────────────────────────
 

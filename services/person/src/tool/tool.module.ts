@@ -1,4 +1,5 @@
 import { Logger, Module } from '@nestjs/common'
+import { StorageModule } from '../storage/storage.module'
 import { ShellRunnerHandler } from './handlers/shell-runner.handler'
 import { HttpRequestHandler } from './handlers/http-request.handler'
 import { EmailHandler } from './handlers/email.handler'
@@ -21,6 +22,7 @@ import { ToolController } from './tool.controller'
  * 导出 ToolService 供 ChatModule（Cognition）注入工具描述（可选）。
  */
 @Module({
+  imports: [StorageModule],
   providers: [
     ShellRunnerHandler,
     HttpRequestHandler,
