@@ -277,12 +277,18 @@ export class CognitionService {
       'Never cite "no database" as a reason to refuse or delay a coding or development task.',
     )
 
-    // Phase T1: 注入工具能力声明
+    // Phase T1: 工具能力说明（仅对话模式）
+    // 注意：对话模式下不能直接执行工具。工具执行通过 TODO 任务系统进行。
     if (toolDescriptions && toolDescriptions.length > 0) {
-      lines.push('\n\n--- Available Tools ---')
-      lines.push('You have access to the following tools that can be executed on your behalf:')
-      toolDescriptions.forEach(desc => lines.push(`• ${desc}`))
-      lines.push('When you need to use a tool, mention it naturally in your response. Tool execution is handled by the system.')
+      lines.push('\n\n--- File & Tool Work Guidelines ---')
+      lines.push('You have access to tools, but they can ONLY be executed through the TODO task system, NOT directly in conversation.')
+      lines.push('If you need to create files, run shell commands, or use any tool:')
+      lines.push('  1. Tell the user briefly what you will do (1-2 sentences)')
+      lines.push('  2. Immediately append: <action>{"type":"todo","title":"<short task title>","description":"<specific steps and file paths>"}</action>')
+      lines.push('  3. The system will execute it automatically in the background')
+      lines.push('NEVER show raw shell commands, file paths, or system directories in your chat response.')
+      lines.push('NEVER use <spawn>, <command>, <tool>, or any other XML-style tags for tool execution in chat.')
+      lines.push('Just say what you will do naturally, then create the todo.')
     }
 
     return lines.join('\n')

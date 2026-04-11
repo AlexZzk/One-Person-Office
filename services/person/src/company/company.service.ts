@@ -328,6 +328,17 @@ export class CompanyService {
     await this.assertExists(companyId)
     await this.assertPersonExists(dto.createdByPersonId)
     const project = await this.store.createProject({ companyId, name: dto.name, description: dto.description, createdByPersonId: dto.createdByPersonId })
+    // 创建项目时，立即在共享空间中创建对应目录
+    const root = await this.getCompanyWorkspaceRoot(companyId)
+    if (root) {
+      const projectDir = joinPath(deriveSharedPath(root), this.sanitizeName(project.name))
+      try {
+        await mkdir(projectDir, { recursive: true })
+        this.logger.log(`[Workspace] created project dir: ${projectDir}`)
+      } catch (err: any) {
+        this.logger.warn(`[Workspace] failed to create project dir ${projectDir}: ${err.message}`)
+      }
+    }
     return this.toProjectDto(project, 0)
   }
 
