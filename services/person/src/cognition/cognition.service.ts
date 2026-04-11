@@ -15,6 +15,7 @@ import { IStore } from '../storage/store.interface'
 import { createLLMProvider, LLMMessage } from './llm.provider'
 import { MemoryService } from '../memory/memory.service'
 import { SoulProfileService } from '../person/soul-profile.service'
+import { deriveSharedPath, deriveMemberPath } from '../company/company.mapper'
 
 export interface ChatContext {
   /** 发送方也是 AI Person（注入防循环指令） */
@@ -296,10 +297,16 @@ export class CognitionService {
     const companyInfos = await Promise.all(
       memberships.map(async m => {
         const company = await this.store.findCompany(m.companyId)
+        // sharedWorkspacePath 存的是「工作空间根目录」，共享/员工路径从中派生
+        const workspaceRoot = company?.sharedWorkspacePath ?? null
+        const sharedPath = workspaceRoot ? deriveSharedPath(workspaceRoot) : null
+        // 员工本人路径：DB 有显式配置则优先，否则从根目录派生
+        const memberPath = m.workspacePath ?? (workspaceRoot ? deriveMemberPath(workspaceRoot, personId) : null)
         return {
           name: company?.name ?? m.companyId,
-          sharedWorkspacePath: company?.sharedWorkspacePath ?? null,
-          memberWorkspacePath: m.workspacePath ?? null,
+          workspaceRoot,
+          sharedPath,
+          memberPath,
         }
       }),
     )
@@ -309,17 +316,21 @@ export class CognitionService {
     if (companyInfos.length === 1) {
       const info = companyInfos[0]
       lines.push(`You are currently an employee of company "${info.name}".`)
-      if (info.memberWorkspacePath) {
-        lines.push(`Your personal workspace directory: ${info.memberWorkspacePath}`)
-        lines.push(`When you need to create or edit files, use this directory as your workspace root.`)
+      if (info.memberPath) {
+        lines.push(`Your personal workspace directory: ${info.memberPath}`)
+        lines.push(`IMPORTANT: When you need to create or edit files for any task, write them to YOUR workspace directory above.`)
+        lines.push(`Use shell commands to create files. Example: to write a file, use the shell tool with command like:`)
+        lines.push(`  mkdir -p "<your_workspace_dir>/<subfolder>" && cat > "<your_workspace_dir>/filename.txt" << 'EOF'`)
+        lines.push(`  <file content here>`)
+        lines.push(`  EOF`)
       }
-      if (info.sharedWorkspacePath) {
-        lines.push(`Company shared workspace (source of truth): ${info.sharedWorkspacePath}`)
+      if (info.sharedPath) {
+        lines.push(`Company shared workspace (read-only reference): ${info.sharedPath}`)
       }
     } else {
       lines.push('You are currently associated with these companies:')
       for (const info of companyInfos) {
-        lines.push(`- "${info.name}"${info.memberWorkspacePath ? ` | your workspace: ${info.memberWorkspacePath}` : ''}`)
+        lines.push(`- "${info.name}"${info.memberPath ? ` | your workspace: ${info.memberPath}` : ''}`)
       }
     }
 

@@ -159,11 +159,26 @@
 
         <!-- ── 工作空间 tab ─────────────────────────────────────────────── -->
         <div v-else-if="activeMainTab === 'workspace'">
-          <!-- 共享工作空间路径配置 -->
-          <div class="workspace-config-bar">
-            <span class="ws-label">共享空间路径：</span>
-            <code class="ws-path">{{ company.sharedWorkspacePath || '（未配置）' }}</code>
-            <el-button size="small" text type="primary" @click="openWorkspaceConfig">配置</el-button>
+          <!-- 工作空间目录配置 -->
+          <div class="workspace-config-card">
+            <div class="ws-config-row">
+              <span class="ws-label">工作空间根目录：</span>
+              <code class="ws-path">{{ company.sharedWorkspacePath || '（未配置）' }}</code>
+              <div class="ws-actions">
+                <el-button size="small" text type="primary" @click="openWorkspaceConfig">配置</el-button>
+                <el-button size="small" text type="success" :loading="initingWorkspace" @click="handleInitWorkspace">初始化目录</el-button>
+              </div>
+            </div>
+            <div v-if="company.sharedWorkspacePath" class="ws-derived-paths">
+              <div class="ws-derived-item">
+                <span class="ws-derived-label">共享空间</span>
+                <code class="ws-derived-path">{{ company.sharedWorkspacePath }}/share</code>
+              </div>
+              <div class="ws-derived-item">
+                <span class="ws-derived-label">员工空间</span>
+                <code class="ws-derived-path">{{ company.sharedWorkspacePath }}/worker/{personId}</code>
+              </div>
+            </div>
           </div>
 
           <!-- 项目列表头部 -->
@@ -228,15 +243,19 @@
     </el-dialog>
 
     <!-- Workspace Config Dialog -->
-    <el-dialog v-model="showWorkspaceConfig" title="配置工作空间" width="500px" :close-on-click-modal="false">
-      <p style="font-size:13px;color:var(--color-text-secondary);margin-bottom:16px">
-        设置公司共享工作空间在服务器上的目录路径。AI 成员 clone 项目后，其个人副本将保存在各自的子目录下。
-      </p>
+    <el-dialog v-model="showWorkspaceConfig" title="配置工作空间根目录" width="520px" :close-on-click-modal="false">
+      <el-alert type="info" :closable="false" style="margin-bottom:16px">
+        <template #title>
+          设置公司工作空间根目录（服务器绝对路径）。系统会自动派生：<br>
+          · 共享空间：<b>根目录/share</b><br>
+          · 员工空间：<b>根目录/worker/{personId}</b>
+        </template>
+      </el-alert>
       <el-form label-position="top">
-        <el-form-item label="共享空间路径（服务器绝对路径）">
+        <el-form-item label="工作空间根目录">
           <el-input
             v-model="wsPathForm.sharedWorkspacePath"
-            placeholder="例：/workspace/companies/my-company/shared"
+            placeholder="例：/workspace/company/abc123  或  D:\workspace\company\abc123"
             style="font-family:monospace"
           />
         </el-form-item>
@@ -352,6 +371,7 @@ import {
   createProjectDocument,
   updateProjectDocument,
   deleteProjectDocument,
+  initWorkspace,
 } from '@/api/companies'
 import type { CompanyMemberDTO, ProjectDTO, ProjectDocumentDTO } from '@claw/shared'
 
@@ -370,6 +390,7 @@ const editFormRef      = ref()
 // ── Workspace config state ───────────────────────────────────────────────────
 const showWorkspaceConfig = ref(false)
 const savingWsPath        = ref(false)
+const initingWorkspace    = ref(false)
 const wsPathForm          = ref({ sharedWorkspacePath: '' })
 
 function openWorkspaceConfig() {
@@ -384,11 +405,28 @@ async function handleSaveWorkspacePath() {
       sharedWorkspacePath: wsPathForm.value.sharedWorkspacePath || undefined,
     })
     showWorkspaceConfig.value = false
-    ElMessage.success('工作空间路径已更新')
+    ElMessage.success('工作空间根目录已更新')
   } catch (err: any) {
     ElMessage.error(err?.response?.data?.message ?? '保存失败')
   } finally {
     savingWsPath.value = false
+  }
+}
+
+async function handleInitWorkspace() {
+  if (!company.value?.sharedWorkspacePath) {
+    ElMessage.warning('请先配置工作空间根目录')
+    return
+  }
+  initingWorkspace.value = true
+  try {
+    const result = await initWorkspace(company.value.id)
+    const dirs = (result as any).created ?? []
+    ElMessage.success(dirs.length > 0 ? `目录已创建：${dirs.join(', ')}` : '目录已存在，无需初始化')
+  } catch (err: any) {
+    ElMessage.error(err?.response?.data?.message ?? '初始化失败')
+  } finally {
+    initingWorkspace.value = false
   }
 }
 
@@ -911,18 +949,34 @@ onMounted(async () => {
 .tab-btn:hover { color: var(--color-primary); }
 .tab-btn.active { color: var(--color-primary); border-bottom-color: var(--color-primary); font-weight: 600; }
 
-/* ── Workspace config bar ───────────────────────────────────────────────── */
-.workspace-config-bar {
+/* ── Workspace config card ──────────────────────────────────────────────── */
+.workspace-config-card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4);
+  font-size: 13px;
+  margin-bottom: var(--space-4);
+}
+.ws-config-row {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  background: var(--color-border-light);
-  border-radius: var(--radius-sm);
-  font-size: 13px;
+  flex-wrap: wrap;
 }
-.ws-label { color: var(--color-text-secondary); flex-shrink: 0; }
-.ws-path { font-family: monospace; color: var(--color-text-primary); flex: 1; }
+.ws-label { color: var(--color-text-secondary); flex-shrink: 0; font-weight: 500; }
+.ws-path { font-family: monospace; color: var(--color-text-primary); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-actions { display: flex; gap: var(--space-1); flex-shrink: 0; }
+.ws-derived-paths {
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border-light);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.ws-derived-item { display: flex; align-items: center; gap: var(--space-2); }
+.ws-derived-label { font-size: 11px; color: var(--color-text-tertiary); min-width: 56px; }
+.ws-derived-path { font-family: monospace; font-size: 12px; color: var(--color-text-secondary); background: var(--color-border-light); padding: 2px 6px; border-radius: 3px; }
 
 /* ── Project list ────────────────────────────────────────────────────────── */
 .projects-list { display: flex; flex-direction: column; gap: 2px; }

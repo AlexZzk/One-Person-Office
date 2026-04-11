@@ -81,6 +81,10 @@ export function getWorkspace(companyId: string) {
   return client.get<any>(`/companies/${companyId}/workspace`).then((r) => r.data)
 }
 
+export function initWorkspace(companyId: string) {
+  return client.post<{ created: string[] }>(`/companies/${companyId}/workspace/init`).then((r) => r.data)
+}
+
 // ─── Workspace Collaboration (Skeleton) ──────────────────────────────────────
 
 export function syncWorkspace(companyId: string, dto: WorkspaceSyncDTO) {
