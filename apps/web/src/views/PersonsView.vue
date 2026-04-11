@@ -497,28 +497,50 @@
           <div v-if="loadingWorkspace" style="padding:16px 0">
             <el-skeleton :rows="3" animated />
           </div>
-          <div v-else-if="!workspaceCopies.length" style="padding:24px 0">
-            <el-empty description="暂无工作空间副本" :image-size="48" />
-          </div>
-          <div v-else class="workspace-copy-list">
-            <div v-for="copy in workspaceCopies" :key="copy.id" class="workspace-copy-row">
-              <div class="wc-main">
-                <div class="wc-project">{{ copy.projectName }}</div>
-                <div class="wc-company">{{ copy.companyName }}</div>
-                <code class="wc-branch">{{ copy.branch }}</code>
+          <template v-else>
+            <!-- 工作空间目录信息 -->
+            <div v-if="personCompanies.length" class="workspace-dirs">
+              <div class="ws-dir-title">工作空间目录</div>
+              <div v-for="info in personCompanies" :key="info.companyId" class="ws-dir-row">
+                <span class="ws-dir-company">{{ info.companyName }}</span>
+                <div class="ws-dir-paths">
+                  <div class="ws-dir-item">
+                    <span class="ws-dir-label">个人目录</span>
+                    <code class="ws-dir-path">{{ info.workspacePath || '（默认）' }}</code>
+                  </div>
+                  <div v-if="info.sharedWorkspacePath" class="ws-dir-item">
+                    <span class="ws-dir-label">共享目录</span>
+                    <code class="ws-dir-path">{{ info.sharedWorkspacePath }}</code>
+                  </div>
+                </div>
               </div>
-              <div class="wc-meta">
-                <el-tag size="small" type="info">{{ copy.documentCount }} 个文档</el-tag>
-                <el-tag v-if="copy.changedDocumentCount > 0" size="small" type="warning">
-                  {{ copy.changedDocumentCount }} 处修改
-                </el-tag>
-              </div>
-              <div class="wc-status">
-                <el-tag size="small" :type="copyStatusType(copy.status)">{{ copyStatusLabel(copy.status) }}</el-tag>
-              </div>
-              <div class="wc-time">{{ formatDateTime(copy.clonedAt) }}</div>
             </div>
-          </div>
+
+            <!-- 项目副本列表 -->
+            <div class="ws-copies-title" style="margin-top:20px">项目副本</div>
+            <div v-if="!workspaceCopies.length" style="padding:16px 0">
+              <el-empty description="暂无工作空间副本" :image-size="48" />
+            </div>
+            <div v-else class="workspace-copy-list">
+              <div v-for="copy in workspaceCopies" :key="copy.id" class="workspace-copy-row">
+                <div class="wc-main">
+                  <div class="wc-project">{{ copy.projectName }}</div>
+                  <div class="wc-company">{{ copy.companyName }}</div>
+                  <code class="wc-branch">{{ copy.branch }}</code>
+                </div>
+                <div class="wc-meta">
+                  <el-tag size="small" type="info">{{ copy.documentCount }} 个文档</el-tag>
+                  <el-tag v-if="copy.changedDocumentCount > 0" size="small" type="warning">
+                    {{ copy.changedDocumentCount }} 处修改
+                  </el-tag>
+                </div>
+                <div class="wc-status">
+                  <el-tag size="small" :type="copyStatusType(copy.status)">{{ copyStatusLabel(copy.status) }}</el-tag>
+                </div>
+                <div class="wc-time">{{ formatDateTime(copy.clonedAt) }}</div>
+              </div>
+            </div>
+          </template>
         </div>
 
       </div><!-- /detail-tab-content -->
@@ -736,15 +758,21 @@ const detailTabs = [
 ]
 
 // ── Workspace tab state ──────────────────────────────────────────────────────
-const workspaceCopies   = ref<import('@claw/shared').PersonalProjectCopyDTO[]>([])
-const loadingWorkspace  = ref(false)
+const workspaceCopies    = ref<import('@claw/shared').PersonalProjectCopyDTO[]>([])
+const personCompanies    = ref<import('@/api/persons').PersonCompanyInfo[]>([])
+const loadingWorkspace   = ref(false)
 
 async function loadWorkspaceCopies() {
   if (!person.value) return
   loadingWorkspace.value = true
   try {
-    const { getPersonWorkspaceCopies } = await import('@/api/persons')
-    workspaceCopies.value = await getPersonWorkspaceCopies(person.value.id)
+    const { getPersonWorkspaceCopies, getPersonCompanies } = await import('@/api/persons')
+    const [copies, companies] = await Promise.all([
+      getPersonWorkspaceCopies(person.value.id),
+      getPersonCompanies(person.value.id),
+    ])
+    workspaceCopies.value = copies
+    personCompanies.value = companies
   } finally {
     loadingWorkspace.value = false
   }
@@ -1864,6 +1892,36 @@ onUnmounted(() => {
 
 /* ── Workspace tab ─────────────────────────────────────────────────────────── */
 .tab-workspace { padding: var(--space-2) 0; }
+
+.workspace-dirs {
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+  margin-bottom: 8px;
+}
+.ws-dir-title, .ws-copies-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--color-text-tertiary);
+  text-transform: uppercase;
+  margin-bottom: 10px;
+}
+.ws-dir-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--color-border-light);
+}
+.ws-dir-row:last-child { border-bottom: none; }
+.ws-dir-company { font-size: 13px; font-weight: 500; color: var(--color-text-primary); min-width: 100px; flex-shrink: 0; padding-top: 2px; }
+.ws-dir-paths { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.ws-dir-item { display: flex; align-items: center; gap: 8px; }
+.ws-dir-label { font-size: 11px; color: var(--color-text-tertiary); min-width: 56px; }
+.ws-dir-path { font-size: 12px; font-family: monospace; color: var(--color-text-secondary); background: var(--color-border-light); padding: 2px 6px; border-radius: 3px; }
+
 .workspace-copy-list { display: flex; flex-direction: column; gap: 4px; }
 .workspace-copy-row {
   display: flex;

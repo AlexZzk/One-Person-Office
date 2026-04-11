@@ -663,6 +663,26 @@ export class CompanyService {
     return project
   }
 
+  /**
+   * 获取某 Person 所属的所有公司，含个人工作空间路径。
+   * 用于 Person 详情页「工作区」Tab 显示工作空间目录。
+   */
+  async getPersonCompanies(personId: string) {
+    const memberships = await this.store.findPersonCompanies(personId)
+    return Promise.all(memberships.map(async (m) => {
+      const company = await this.store.findCompany(m.companyId)
+      return {
+        companyId: m.companyId,
+        companyName: company?.name ?? m.companyId,
+        memberRole: m.role,
+        memberTitle: m.title ?? undefined,
+        workspacePath: m.workspacePath ?? undefined,
+        sharedWorkspacePath: company?.sharedWorkspacePath ?? undefined,
+        joinedAt: m.joinedAt,
+      }
+    }))
+  }
+
   private toProjectDto(project: import('../storage/types').DbProject, documentCount: number) {
     return {
       id: project.id,

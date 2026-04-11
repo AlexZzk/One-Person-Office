@@ -163,7 +163,7 @@
           <div class="workspace-config-bar">
             <span class="ws-label">共享空间路径：</span>
             <code class="ws-path">{{ company.sharedWorkspacePath || '（未配置）' }}</code>
-            <el-button size="small" text type="primary" @click="showEdit = true">配置</el-button>
+            <el-button size="small" text type="primary" @click="openWorkspaceConfig">配置</el-button>
           </div>
 
           <!-- 项目列表头部 -->
@@ -224,6 +224,26 @@
       <template #footer>
         <el-button @click="showEdit = false">取消</el-button>
         <el-button type="primary" :loading="saving" @click="handleSave">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- Workspace Config Dialog -->
+    <el-dialog v-model="showWorkspaceConfig" title="配置工作空间" width="500px" :close-on-click-modal="false">
+      <p style="font-size:13px;color:var(--color-text-secondary);margin-bottom:16px">
+        设置公司共享工作空间在服务器上的目录路径。AI 成员 clone 项目后，其个人副本将保存在各自的子目录下。
+      </p>
+      <el-form label-position="top">
+        <el-form-item label="共享空间路径（服务器绝对路径）">
+          <el-input
+            v-model="wsPathForm.sharedWorkspacePath"
+            placeholder="例：/workspace/companies/my-company/shared"
+            style="font-family:monospace"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="showWorkspaceConfig = false">取消</el-button>
+        <el-button type="primary" :loading="savingWsPath" @click="handleSaveWorkspacePath">保存</el-button>
       </template>
     </el-dialog>
 
@@ -346,6 +366,31 @@ const showAddMember    = ref(false)
 const saving           = ref(false)
 const openingGroupChat = ref(false)
 const editFormRef      = ref()
+
+// ── Workspace config state ───────────────────────────────────────────────────
+const showWorkspaceConfig = ref(false)
+const savingWsPath        = ref(false)
+const wsPathForm          = ref({ sharedWorkspacePath: '' })
+
+function openWorkspaceConfig() {
+  wsPathForm.value.sharedWorkspacePath = company.value?.sharedWorkspacePath ?? ''
+  showWorkspaceConfig.value = true
+}
+
+async function handleSaveWorkspacePath() {
+  savingWsPath.value = true
+  try {
+    await store.update(company.value!.id, {
+      sharedWorkspacePath: wsPathForm.value.sharedWorkspacePath || undefined,
+    })
+    showWorkspaceConfig.value = false
+    ElMessage.success('工作空间路径已更新')
+  } catch (err: any) {
+    ElMessage.error(err?.response?.data?.message ?? '保存失败')
+  } finally {
+    savingWsPath.value = false
+  }
+}
 
 // ── Workspace / Project state ────────────────────────────────────────────────
 const activeMainTab   = ref<'members' | 'workspace'>('members')

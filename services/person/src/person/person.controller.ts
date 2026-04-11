@@ -281,4 +281,13 @@ export class PersonController {
   getWorkspaceCopies(@Param('id') id: string, @Query('companyId') companyId?: string) {
     return this.companyService.getPersonWorkspaceCopies(id, companyId)
   }
+
+  /**
+   * 获取 Person 所属公司列表（含工作空间路径）
+   * GET /persons/:id/companies
+   */
+  @Get(':id/companies')
+  getPersonCompanies(@Param('id') id: string) {
+    return this.companyService.getPersonCompanies(id)
+  }
 }
