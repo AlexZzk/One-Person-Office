@@ -609,6 +609,11 @@ export class ChatService {
 
   // ── Action Block 解析 ──────────────────────────────────────────────────────
 
+  /**
+   * 从 LLM 原始回复中提取 <action> 块，并清除所有内部系统 XML 标签。
+   * 被清除的标签包括：<action>、<execution>、<spawn>、<tool>、<command>
+   * 这些标签是 LLM 指令格式，不应出现在存储或展示的消息内容中。
+   */
   private extractAction(rawReply: string): {
     reply: string
     action?: {
@@ -620,10 +625,21 @@ export class ChatService {
       message?: string
     }
   } {
+    // 提取 <action> 块
     const match = rawReply.match(/<action>([\s\S]*?)<\/action>/i)
-    if (!match) return { reply: rawReply.trim() }
 
-    const cleanedReply = rawReply.replace(match[0], '').trim()
+    // 去除所有系统 XML 标签（无论是否匹配到 action）
+    const strippedReply = rawReply
+      .replace(/<action>[\s\S]*?<\/action>/gi, '')
+      .replace(/<execution>[\s\S]*?<\/execution>/gi, '')
+      .replace(/<spawn[\s\S]*?<\/spawn>/gi, '')
+      .replace(/<tool>[\s\S]*?<\/tool>/gi, '')
+      .replace(/<command>[\s\S]*?<\/command>/gi, '')
+      .trim()
+
+    if (!match) return { reply: strippedReply }
+
+    const cleanedReply = strippedReply
     try {
       const parsed = JSON.parse(match[1]) as {
         type?: string

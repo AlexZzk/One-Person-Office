@@ -106,9 +106,11 @@
             <div class="msg-sender-row" v-if="msg.fromPersonId !== supervisorPersonId">
               <span class="msg-sender">{{ senderName(msg.fromPersonId) }}</span>
             </div>
-            <div class="bubble" :class="{ mine: msg.fromPersonId === supervisorPersonId }">
-              {{ msg.content }}
-            </div>
+            <div
+              class="bubble"
+              :class="{ mine: msg.fromPersonId === supervisorPersonId }"
+              v-html="renderMarkdown(msg.content)"
+            />
             <div class="msg-meta">
               <el-tag v-if="msg.intent && msg.intent !== 'CHAT'" size="small" type="info" class="intent-tag">
                 {{ msg.intent }}
@@ -206,12 +208,29 @@ import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import {
   ChatDotRound, UserFilled, ArrowDown, Plus, Promotion, Loading, Warning, CircleClose, RefreshRight,
 } from '@element-plus/icons-vue'
+import { marked } from 'marked'
 import PersonAvatar from '@/components/person/PersonAvatar.vue'
 import { useChatsStore } from '@/stores/chats'
 import { usePersonsStore } from '@/stores/persons'
 import { formatTime } from '@/utils/misc'
 import type { ChatDTO, ChatMessageDTO, ChatSessionDTO } from '@claw/shared'
 import * as chatsApi from '@/api/chats'
+
+// ── Markdown 渲染 ──────────────────────────────────────────────────────────────
+marked.setOptions({ breaks: true })
+
+/** 清除系统 XML 标签并渲染 Markdown */
+function renderMarkdown(content: string): string {
+  // 去除残留的系统标签（以防 backend 未过滤干净）
+  const cleaned = content
+    .replace(/<action>[\s\S]*?<\/action>/gi, '')
+    .replace(/<execution>[\s\S]*?<\/execution>/gi, '')
+    .replace(/<spawn[\s\S]*?<\/spawn>/gi, '')
+    .replace(/<tool>[\s\S]*?<\/tool>/gi, '')
+    .replace(/<command>[\s\S]*?<\/command>/gi, '')
+    .trim()
+  return marked.parse(cleaned) as string
+}
 
 const props = defineProps<{
   chat: ChatDTO
@@ -616,7 +635,7 @@ onBeforeUnmount(() => {
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-lg);
   font-size: 14px; line-height: 1.6;
-  word-break: break-word; white-space: pre-wrap;
+  word-break: break-word;
   background: var(--color-bg-surface);
   color: var(--color-text-primary);
   border: 1px solid var(--color-border);
@@ -627,6 +646,49 @@ onBeforeUnmount(() => {
   border-bottom-left-radius: var(--radius-lg);
   border-bottom-right-radius: var(--radius-sm);
 }
+
+/* ── Markdown content inside bubbles ─────────────────────────────────────── */
+.bubble :deep(p) { margin: 0 0 0.5em; }
+.bubble :deep(p:last-child) { margin-bottom: 0; }
+.bubble :deep(h1), .bubble :deep(h2), .bubble :deep(h3),
+.bubble :deep(h4), .bubble :deep(h5), .bubble :deep(h6) {
+  margin: 0.6em 0 0.3em; font-weight: 600;
+}
+.bubble :deep(h1) { font-size: 1.2em; }
+.bubble :deep(h2) { font-size: 1.1em; }
+.bubble :deep(h3), .bubble :deep(h4) { font-size: 1em; }
+.bubble :deep(ul), .bubble :deep(ol) {
+  margin: 0.3em 0 0.5em; padding-left: 1.4em;
+}
+.bubble :deep(li) { margin: 0.15em 0; }
+.bubble :deep(code) {
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-size: 0.85em;
+  background: rgba(0,0,0,0.08);
+  border-radius: 3px;
+  padding: 1px 4px;
+}
+.bubble.mine :deep(code) { background: rgba(255,255,255,0.2); }
+.bubble :deep(pre) {
+  background: rgba(0,0,0,0.06);
+  border-radius: var(--radius-sm);
+  padding: var(--space-3);
+  overflow-x: auto;
+  margin: 0.4em 0;
+}
+.bubble.mine :deep(pre) { background: rgba(255,255,255,0.15); }
+.bubble :deep(pre code) { background: none; padding: 0; font-size: 0.82em; }
+.bubble :deep(blockquote) {
+  border-left: 3px solid var(--color-border);
+  margin: 0.3em 0;
+  padding: 0.2em 0.8em;
+  color: var(--color-text-secondary);
+}
+.bubble.mine :deep(blockquote) { border-left-color: rgba(255,255,255,0.5); color: rgba(255,255,255,0.8); }
+.bubble :deep(strong) { font-weight: 600; }
+.bubble :deep(a) { color: var(--color-primary); text-decoration: underline; }
+.bubble.mine :deep(a) { color: rgba(255,255,255,0.9); }
+.bubble :deep(hr) { border: none; border-top: 1px solid var(--color-border); margin: 0.5em 0; }
 
 .msg-meta {
   display: flex; align-items: center; gap: var(--space-2);

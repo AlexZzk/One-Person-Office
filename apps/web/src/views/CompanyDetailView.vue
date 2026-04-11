@@ -432,7 +432,7 @@ async function handleInitWorkspace() {
 
 // ── Workspace / Project state ────────────────────────────────────────────────
 const activeMainTab   = ref<'members' | 'workspace'>('members')
-const mainTabs        = [{ key: 'members', label: '成员' }, { key: 'workspace', label: '工作空间' }]
+const mainTabs: { key: 'members' | 'workspace'; label: string }[] = [{ key: 'members', label: '成员' }, { key: 'workspace', label: '工作空间' }]
 const projects        = ref<ProjectDTO[]>([])
 const loadingProjects = ref(false)
 const showCreateProject  = ref(false)
