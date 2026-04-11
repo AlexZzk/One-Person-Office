@@ -98,3 +98,17 @@ export function getTodos(personId: string, status?: string) {
 export function getPersonWorkspaceCopies(personId: string, companyId?: string) {
   return client.get<PersonalProjectCopyDTO[]>(`/persons/${personId}/workspace/copies`, { params: { companyId } }).then((r) => r.data)
 }
+
+export interface PersonCompanyInfo {
+  companyId: string
+  companyName: string
+  memberRole: string
+  memberTitle?: string
+  workspacePath?: string
+  sharedWorkspacePath?: string
+  joinedAt: Date
+}
+
+export function getPersonCompanies(personId: string) {
+  return client.get<PersonCompanyInfo[]>(`/persons/${personId}/companies`).then((r) => r.data)
+}

@@ -177,8 +177,9 @@ export class CognitionService {
     if (!cog.llmProvider || !cog.llmModel) throw new UnprocessableEntityException(`Person "${person.name}" missing LLM config`)
     if (cog.llmProvider !== 'custom' && !cog.llmToken) throw new UnprocessableEntityException(`Person "${person.name}" missing LLM token`)
 
-    // 构建任务执行专用系统提示
-    const systemPrompt = await this.buildTaskSystemPrompt(person, todo, ctx, toolDescriptions)
+    // 构建任务执行专用系统提示（含工作空间路径）
+    const companyContext = await this.buildCompanyContext(personId)
+    const systemPrompt = await this.buildTaskSystemPrompt(person, todo, ctx, toolDescriptions, companyContext)
 
     // 构建用户消息（执行历史 + 当前步骤请求）
     const userMessage = this.buildTaskUserMessage(todo, ctx)
@@ -292,18 +293,37 @@ export class CognitionService {
       return 'You currently do not belong to any company.'
     }
 
-    const companyNames = await Promise.all(
+    const companyInfos = await Promise.all(
       memberships.map(async m => {
         const company = await this.store.findCompany(m.companyId)
-        return company?.name ?? m.companyId
+        return {
+          name: company?.name ?? m.companyId,
+          sharedWorkspacePath: company?.sharedWorkspacePath ?? null,
+          memberWorkspacePath: m.workspacePath ?? null,
+        }
       }),
     )
 
-    if (companyNames.length === 1) {
-      return `You are currently an employee of company "${companyNames[0]}".`
+    const lines: string[] = []
+
+    if (companyInfos.length === 1) {
+      const info = companyInfos[0]
+      lines.push(`You are currently an employee of company "${info.name}".`)
+      if (info.memberWorkspacePath) {
+        lines.push(`Your personal workspace directory: ${info.memberWorkspacePath}`)
+        lines.push(`When you need to create or edit files, use this directory as your workspace root.`)
+      }
+      if (info.sharedWorkspacePath) {
+        lines.push(`Company shared workspace (source of truth): ${info.sharedWorkspacePath}`)
+      }
+    } else {
+      lines.push('You are currently associated with these companies:')
+      for (const info of companyInfos) {
+        lines.push(`- "${info.name}"${info.memberWorkspacePath ? ` | your workspace: ${info.memberWorkspacePath}` : ''}`)
+      }
     }
 
-    return `You are currently associated with these companies: ${companyNames.map(n => `"${n}"`).join(', ')}.`
+    return lines.join('\n')
   }
 
   private buildP2PInstruction(ctx: ChatContext): string {
@@ -358,6 +378,7 @@ export class CognitionService {
     todo: { title: string; description?: string | null; sourceType: string; priority: number },
     ctx: TaskExecutionContext,
     toolDescriptions?: string[],
+    companyContext?: string,
   ): Promise<string> {
     const personality: string[] = JSON.parse(person.personality)
     const values: string[]      = JSON.parse(person.values)
@@ -374,6 +395,11 @@ export class CognitionService {
     if (finalValues.length)      lines.push(`Core values: ${finalValues.join(', ')}.`)
     if (finalStyle) lines.push(`\nCommunication style: ${finalStyle}`)
 
+    if (companyContext) {
+      lines.push(`\n--- Workspace & Company ---`)
+      lines.push(companyContext)
+    }
+
     lines.push('\n\n--- TASK EXECUTION MODE ---')
     lines.push('You are NOT in a conversation. You are an autonomous professional executing a work task.')
     lines.push('Think independently. Do not blindly follow the task description if new information shows the premise is wrong.')
@@ -387,7 +413,8 @@ export class CognitionService {
 
     if (toolDescriptions && toolDescriptions.length > 0) {
       lines.push('\n--- Available Tools ---')
-      toolDescriptions.forEach(d => lines.push(`• ${d}`))
+      lines.push('You have access to these tools. When using a tool, copy the exact toolId from the description below:')
+      toolDescriptions.forEach(d => lines.push(d))
     }
 
     lines.push('\n--- Your Action Options ---')
@@ -406,7 +433,9 @@ export class CognitionService {
     lines.push('   Do NOT use this just to notify — use send_message for that.')
     lines.push('')
     lines.push('4. Use a tool — use this to perform a concrete action using an external tool:')
-    lines.push('   <execution>{"action":"use_tool","toolId":"tool-id","input":{}}</execution>')
+    lines.push('   <execution>{"action":"use_tool","toolId":"<exact toolId from Available Tools above>","input":{"param":"value"}}</execution>')
+    lines.push('   IMPORTANT: You MUST use the exact toolId string shown in parentheses above (e.g. "abc123def").')
+    lines.push('   Fill "input" with the correct parameters according to the tool\'s input parameters listed above.')
     lines.push('')
     lines.push('5. Create a sub-task — ONLY use this to break a LARGE task into smaller pieces.')
     lines.push('   Do NOT use this to schedule recurring reminders or repeat the same task.')
