@@ -38,10 +38,7 @@ import type {
   DbCompany,
   DbCompanyMember,
   DbCompanyWithMembers,
-  DbConversation,
-  DbConversationWithMessages,
   DbEpisodicMemory,
-  DbMessage,
   DbPersonToolAuth,
   DbPersonWithRelations,
   DbReflectionRecord,
@@ -62,8 +59,6 @@ interface StoreData {
   cognitions:        Record<string, any>  // keyed by personId
   skills:            Record<string, any>  // keyed by skill.id
   todos:             Record<string, any>  // keyed by todo.id
-  conversations:     Record<string, any>  // keyed by conversation.id
-  messages:          Record<string, any>  // keyed by message.id
   companies:         Record<string, any>  // keyed by company.id
   companyMembers:    Record<string, any>  // keyed by member.id
   chats:             Record<string, any>  // keyed by chat.id
@@ -101,7 +96,7 @@ export class FileStore extends IStore {
 
   private load(): StoreData {
     const defaults: StoreData = {
-      persons: {}, cognitions: {}, skills: {}, todos: {}, conversations: {}, messages: {},
+      persons: {}, cognitions: {}, skills: {}, todos: {},
       companies: {}, companyMembers: {}, chats: {}, chatParticipants: {}, chatSessions: {},
       chatMessages: {}, episodicMemories: {}, reflectionRecords: {},
       workspaceSnapshots: {}, workspaceCommits: {}, workspacePushRequests: {}, workspaceReviews: {},
@@ -210,19 +205,12 @@ export class FileStore extends IStore {
   async deletePerson(id: string): Promise<void> {
     delete this.data.persons[id]
     delete this.data.cognitions[id]
-    // cascade skills, todos, conversations, messages
+    // cascade skills, todos
     for (const [sid, s] of Object.entries(this.data.skills) as any[]) {
       if (s.personId === id) delete this.data.skills[sid]
     }
     for (const [tid, t] of Object.entries(this.data.todos) as any[]) {
       if (t.personId === id) delete this.data.todos[tid]
-    }
-    const convIds: string[] = []
-    for (const [cid, c] of Object.entries(this.data.conversations) as any[]) {
-      if (c.personId === id) { convIds.push(cid); delete this.data.conversations[cid] }
-    }
-    for (const [mid, m] of Object.entries(this.data.messages) as any[]) {
-      if (convIds.includes(m.conversationId)) delete this.data.messages[mid]
     }
     this.save()
   }
@@ -325,72 +313,6 @@ export class FileStore extends IStore {
     if (!person) return
     Object.assign(person, { ...data, updatedAt: this.now() })
     this.save()
-  }
-
-  // ── Conversations ──────────────────────────────────────────────────────────
-
-  async findConversation(personId: string, sessionId: string): Promise<DbConversation | null> {
-    return Object.values(this.data.conversations)
-      .find((c: any) => c.personId === personId && c.sessionId === sessionId && c.status === 'active') as DbConversation | null ?? null
-  }
-
-  async findConversationWithMessages(personId: string, sessionId: string): Promise<DbConversationWithMessages | null> {
-    const c = Object.values(this.data.conversations)
-      .find((c: any) => c.personId === personId && c.sessionId === sessionId) as any
-    if (!c) return null
-    return { ...c, messages: this.getMessages(c.id) }
-  }
-
-  async listConversations(personId: string): Promise<DbConversationWithMessages[]> {
-    return Object.values(this.data.conversations)
-      .filter((c: any) => c.personId === personId)
-      .sort((a: any, b: any) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
-      .map((c: any) => {
-        const messages = this.getMessages(c.id).slice(-1) // preview: last 1
-        return { ...c, messages }
-      }) as DbConversationWithMessages[]
-  }
-
-  async createConversation(data: { personId: string; sessionId: string; type: string; status: string }): Promise<DbConversation> {
-    const now = this.now()
-    const conv = { id: this.id(), ...data, createdAt: now, updatedAt: now }
-    this.data.conversations[conv.id] = conv
-    this.save()
-    return conv
-  }
-
-  async touchConversation(id: string): Promise<void> {
-    if (this.data.conversations[id]) {
-      this.data.conversations[id].updatedAt = this.now()
-      this.save()
-    }
-  }
-
-  // ── Messages ───────────────────────────────────────────────────────────────
-
-  async createMessage(data: {
-    conversationId: string; role: string; content: string;
-    intent?: string | null; senderPersonId?: string | null; deliveryMode: string
-  }): Promise<DbMessage> {
-    const msg = { id: this.id(), intent: null, senderPersonId: null, ...data, createdAt: this.now() }
-    this.data.messages[msg.id] = msg
-    this.save()
-    return msg
-  }
-
-  async findMessages(conversationId: string, opts?: { roles?: string[]; limit?: number; offset?: number }): Promise<DbMessage[]> {
-    let msgs = this.getMessages(conversationId)
-    if (opts?.roles) msgs = msgs.filter(m => opts.roles!.includes(m.role))
-    // offset counts from the end (skip N most-recent messages)
-    const offset = opts?.offset ?? 0
-    const end = msgs.length - offset
-    if (end <= 0) return []
-    const limit = opts?.limit ?? end
-    return msgs.slice(Math.max(0, end - limit), end)
-  }
-
-  async countMessages(conversationId: string): Promise<number> {
-    return Object.values(this.data.messages).filter((m: any) => m.conversationId === conversationId).length
   }
 
   // ── Company ────────────────────────────────────────────────────────────────
@@ -868,12 +790,6 @@ export class FileStore extends IStore {
       skills: Object.values(this.data.skills).filter((s: any) => s.personId === p.id) as DbSkill[],
       cognition: this.data.cognitions[p.id] ?? null,
     }
-  }
-
-  private getMessages(conversationId: string): DbMessage[] {
-    return Object.values(this.data.messages)
-      .filter((m: any) => m.conversationId === conversationId)
-      .sort((a: any, b: any) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) as DbMessage[]
   }
 
   private buildCognitionRow(personId: string, src: CognitionCreateInput) {

@@ -22,10 +22,7 @@ import type {
   DbCompany,
   DbCompanyMember,
   DbCompanyWithMembers,
-  DbConversation,
-  DbConversationWithMessages,
   DbEpisodicMemory,
-  DbMessage,
   DbPersonToolAuth,
   DbPersonWithRelations,
   DbReflectionRecord,
@@ -222,64 +219,6 @@ export class PrismaStore extends IStore {
     activityStatus: string; currentActivity?: string | null; isOnline?: boolean; lastSeenAt?: Date
   }): Promise<void> {
     await this.db.person.update({ where: { id }, data: data as any })
-  }
-
-  // ── Conversations ──────────────────────────────────────────────────────────
-
-  async findConversation(personId: string, sessionId: string): Promise<DbConversation | null> {
-    return this.db.conversation.findFirst({ where: { personId, sessionId, status: 'active' } }) as unknown as DbConversation | null
-  }
-
-  async findConversationWithMessages(personId: string, sessionId: string): Promise<DbConversationWithMessages | null> {
-    const c = await this.db.conversation.findFirst({
-      where: { personId, sessionId },
-      include: { messages: { orderBy: { createdAt: 'asc' } } },
-    })
-    return c as unknown as DbConversationWithMessages | null
-  }
-
-  async listConversations(personId: string): Promise<DbConversationWithMessages[]> {
-    const convs = await this.db.conversation.findMany({
-      where: { personId },
-      orderBy: { updatedAt: 'desc' },
-      include: { messages: { orderBy: { createdAt: 'desc' }, take: 1 } },
-    })
-    return convs as unknown as DbConversationWithMessages[]
-  }
-
-  async createConversation(data: { personId: string; sessionId: string; type: string; status: string }): Promise<DbConversation> {
-    return this.db.conversation.create({ data }) as unknown as DbConversation
-  }
-
-  async touchConversation(id: string): Promise<void> {
-    await this.db.conversation.update({ where: { id }, data: { updatedAt: new Date() } })
-  }
-
-  // ── Messages ───────────────────────────────────────────────────────────────
-
-  async createMessage(data: { conversationId: string; role: string; content: string; intent?: string | null; senderPersonId?: string | null; deliveryMode: string }): Promise<DbMessage> {
-    return this.db.message.create({ data: data as any }) as unknown as DbMessage
-  }
-
-  async findMessages(conversationId: string, opts?: { roles?: string[]; limit?: number; offset?: number }): Promise<DbMessage[]> {
-    // offset is "from the end"; convert to skip from start using total count
-    let skip: number | undefined
-    if (opts?.offset) {
-      const total = await this.countMessages(conversationId)
-      const end = total - opts.offset
-      skip = opts.limit ? Math.max(0, end - opts.limit) : 0
-    }
-    const msgs = await this.db.message.findMany({
-      where: { conversationId, ...(opts?.roles && { role: { in: opts.roles } }) },
-      orderBy: { createdAt: 'asc' },
-      ...(opts?.limit && { take: opts.limit }),
-      ...(skip !== undefined && { skip }),
-    })
-    return msgs as unknown as DbMessage[]
-  }
-
-  async countMessages(conversationId: string): Promise<number> {
-    return this.db.message.count({ where: { conversationId } })
   }
 
   // ── Company ────────────────────────────────────────────────────────────────

@@ -57,6 +57,25 @@ services:
       timeout: 5s
       retries: 5
 
+  company:
+    build:
+      context: ..
+      dockerfile: infra/docker/company.Dockerfile
+    restart: unless-stopped
+    env_file: ../.env
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-clawoffice}:${POSTGRES_PASSWORD:-password}@postgres:5432/${POSTGRES_DB:-clawoffice}
+      - REDIS_URL=redis://redis:6379
+      - COMPANY_PORT=8083
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis:    { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8083/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   worker-engine:
     build:
       context: ..
@@ -70,7 +89,7 @@ services:
     depends_on:
       postgres:  { condition: service_healthy }
       redis:     { condition: service_healthy }
-      employee:  { condition: service_healthy }
+      person:    { condition: service_healthy }
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8082/health"]
       interval: 10s
@@ -89,11 +108,13 @@ services:
     env_file: ../.env
     environment:
       - PERSON_SERVICE_URL=http://person:8081
+      - COMPANY_SERVICE_URL=http://company:8083
       - WORKER_ENGINE_URL=http://worker-engine:8082
     ports:
       - "8080:8080"
     depends_on:
       person:        { condition: service_healthy }
+      company:       { condition: service_healthy }
       worker-engine: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/health"]

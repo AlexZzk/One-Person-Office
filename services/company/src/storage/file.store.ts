@@ -1,0 +1,1010 @@
+/**
+ * FileStore — 零依赖文件系统存储
+ *
+ * 将全部数据保存为单个 JSON 文件，无需安装数据库。
+ * 适用于：网络受限环境、快速本地体验、CI/CD 测试场景。
+ *
+ * 存储位置（优先级从高到低）：
+ *   1. FILE_STORE_PATH 环境变量
+ *   2. 服务进程工作目录下的 ./data/store.json
+ *
+ * 注意：FileStore 为单进程设计，不支持多实例并发写入。
+ */
+
+import { Injectable } from '@nestjs/common'
+import { randomUUID } from 'crypto'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
+import { dirname, resolve } from 'path'
+import { IStore } from './store.interface'
+import type {
+  AddMemberInput,
+  CognitionCreateInput,
+  CognitionUpdateInput,
+  CreateChatInput,
+  CreateChatMessageInput,
+  CreateCompanyInput,
+  CreateEpisodicMemoryInput,
+  CreatePersonInput,
+  CreateReflectionRecordInput,
+  CreateWorkspaceCommitInput,
+  CreateWorkspacePushRequestInput,
+  CreateWorkspaceSnapshotInput,
+  DbChat,
+  DbChatMessage,
+  DbChatParticipant,
+  DbChatSession,
+  DbChatWithDetails,
+  DbCognition,
+  DbCompany,
+  DbCompanyMember,
+  DbCompanyWithMembers,
+  DbEpisodicMemory,
+  DbPersonToolAuth,
+  DbPersonWithRelations,
+  DbReflectionRecord,
+  DbSkill,
+  DbTodo,
+  DbTool,
+  DbWorkspaceCommit,
+  DbWorkspacePushRequest,
+  DbWorkspaceReview,
+  DbWorkspaceSnapshot,
+  UpdateCompanyInput,
+  UpdatePersonInput,
+  UpsertToolInput,
+} from './types'
+
+interface StoreData {
+  persons:           Record<string, any>
+  cognitions:        Record<string, any>  // keyed by personId
+  skills:            Record<string, any>  // keyed by skill.id
+  todos:             Record<string, any>  // keyed by todo.id
+  companies:         Record<string, any>  // keyed by company.id
+  companyMembers:    Record<string, any>  // keyed by member.id
+  chats:             Record<string, any>  // keyed by chat.id
+  chatParticipants:  Record<string, any>  // keyed by participant.id
+  chatSessions:      Record<string, any>  // keyed by session.id
+  chatMessages:      Record<string, any>  // keyed by message.id
+  episodicMemories:  Record<string, any>  // keyed by memory.id (Phase E2, no vector)
+  reflectionRecords: Record<string, any>  // keyed by record.id (Phase E3)
+  workspaceSnapshots: Record<string, any>
+  workspaceCommits: Record<string, any>
+  workspacePushRequests: Record<string, any>
+  workspaceReviews: Record<string, any>
+  tools:     Record<string, any>  // keyed by handler (= id in FileStore)
+  toolAuths: Record<string, any>  // keyed by `${personId}:${toolId}`
+}
+
+// Revive ISO date strings back to Date objects when parsing JSON
+function dateReviver(_key: string, val: unknown): unknown {
+  if (typeof val === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(val)) {
+    return new Date(val)
+  }
+  return val
+}
+
+@Injectable()
+export class FileStore extends IStore {
+  private readonly path: string
+  private data: StoreData
+
+  constructor() {
+    super()
+    this.path = resolve(process.env.FILE_STORE_PATH ?? './data/store.json')
+    this.data = this.load()
+  }
+
+  private load(): StoreData {
+    const defaults: StoreData = {
+      persons: {}, cognitions: {}, skills: {}, todos: {},
+      companies: {}, companyMembers: {}, chats: {}, chatParticipants: {}, chatSessions: {},
+      chatMessages: {}, episodicMemories: {}, reflectionRecords: {},
+      workspaceSnapshots: {}, workspaceCommits: {}, workspacePushRequests: {}, workspaceReviews: {},
+      tools: {}, toolAuths: {},
+    }
+    if (existsSync(this.path)) {
+      try {
+        const parsed = JSON.parse(readFileSync(this.path, 'utf8'), dateReviver) as Partial<StoreData>
+        return { ...defaults, ...parsed }
+      } catch {
+        console.warn(`[FileStore] Failed to parse ${this.path}, starting fresh`)
+      }
+    }
+    return defaults
+  }
+
+  private save() {
+    mkdirSync(dirname(this.path), { recursive: true })
+    writeFileSync(this.path, JSON.stringify(this.data, null, 2), 'utf8')
+  }
+
+  private now() { return new Date() }
+  private id()  { return randomUUID() }
+
+  // ── Person ─────────────────────────────────────────────────────────────────
+
+  async createPerson(input: CreatePersonInput): Promise<DbPersonWithRelations> {
+    const now = this.now()
+    const id  = this.id()
+
+    const person = {
+      id, cognitiveType: input.cognitiveType, status: 'ACTIVE', isTransferable: false,
+      name: input.name, role: input.role, avatarAssetId: input.avatarAssetId ?? null,
+      backstory: input.backstory ?? null, personality: input.personality, values: input.values,
+      communicationStyle: input.communicationStyle ?? null, activityStatus: 'idle',
+      currentActivity: null, isOnline: false, lastSeenAt: null,
+      locationX: null, locationY: null, locationRoomId: null,
+      episodicMemoryNs: null, semanticMemoryNs: null,
+      memoryEnabled: false,
+      reflectionEnabled: false,
+      createdAt: now, updatedAt: now,
+    }
+    this.data.persons[id] = person
+
+    const skills = (input.skills ?? []).map(s => {
+      const skill = { id: this.id(), personId: id, name: s.name, type: s.type, proficiency: s.proficiency, description: s.description ?? null, acquiredAt: now, updatedAt: now }
+      this.data.skills[skill.id] = skill
+      return skill
+    })
+
+    let cognition: any = null
+    if (input.cognition) {
+      cognition = this.buildCognitionRow(id, input.cognition)
+      this.data.cognitions[id] = cognition
+    }
+
+    this.save()
+    return { ...person, skills, cognition }
+  }
+
+  async findPersons(filter?: { cognitiveType?: string; status?: string }): Promise<DbPersonWithRelations[]> {
+    return Object.values(this.data.persons)
+      .filter((p: any) => {
+        if (filter?.cognitiveType && p.cognitiveType !== filter.cognitiveType) return false
+        if (filter?.status && p.status !== filter.status) return false
+        return true
+      })
+      .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .map((p: any) => this.attachRelations(p))
+  }
+
+  async findPerson(id: string): Promise<DbPersonWithRelations | null> {
+    const p = this.data.persons[id]
+    return p ? this.attachRelations(p) : null
+  }
+
+  async findPersonBasic(id: string): Promise<{ id: string; name: string } | null> {
+    const p = this.data.persons[id]
+    return p ? { id: p.id, name: p.name } : null
+  }
+
+  async updatePerson(
+    id: string,
+    data: UpdatePersonInput,
+    cognition?: { create: CognitionCreateInput; update: CognitionUpdateInput },
+  ): Promise<DbPersonWithRelations> {
+    const p = this.data.persons[id]
+    // Backward compatibility: default new flags to false for old records
+    if (p.memoryEnabled === undefined) p.memoryEnabled = false
+    if (p.reflectionEnabled === undefined) p.reflectionEnabled = false
+    Object.assign(p, { ...data, updatedAt: this.now() })
+
+    if (cognition) {
+      const existing = this.data.cognitions[id]
+      if (existing) {
+        Object.assign(existing, this.buildUpdateFields(cognition.update), { updatedAt: this.now() })
+      } else {
+        this.data.cognitions[id] = this.buildCognitionRow(id, cognition.create)
+      }
+    }
+
+    this.save()
+    return this.attachRelations(p)
+  }
+
+  async deletePerson(id: string): Promise<void> {
+    delete this.data.persons[id]
+    delete this.data.cognitions[id]
+    // cascade skills, todos
+    for (const [sid, s] of Object.entries(this.data.skills) as any[]) {
+      if (s.personId === id) delete this.data.skills[sid]
+    }
+    for (const [tid, t] of Object.entries(this.data.todos) as any[]) {
+      if (t.personId === id) delete this.data.todos[tid]
+    }
+    this.save()
+  }
+
+  // ── Cognition ──────────────────────────────────────────────────────────────
+
+  async findCognition(personId: string): Promise<DbCognition | null> {
+    return this.data.cognitions[personId] ?? null
+  }
+
+  async upsertCognition(
+    personId: string,
+    create: CognitionCreateInput,
+    update: CognitionUpdateInput,
+  ): Promise<DbCognition> {
+    const existing = this.data.cognitions[personId]
+    if (existing) {
+      Object.assign(existing, this.buildUpdateFields(update), { updatedAt: this.now() })
+    } else {
+      this.data.cognitions[personId] = this.buildCognitionRow(personId, create)
+    }
+    this.save()
+    return this.data.cognitions[personId]
+  }
+
+  async deleteCognition(personId: string): Promise<void> {
+    delete this.data.cognitions[personId]
+    this.save()
+  }
+
+  // ── Skills ─────────────────────────────────────────────────────────────────
+
+  async findSkills(personId: string): Promise<DbSkill[]> {
+    return Object.values(this.data.skills)
+      .filter((s: any) => s.personId === personId)
+      .sort((a: any, b: any) => new Date(a.acquiredAt).getTime() - new Date(b.acquiredAt).getTime()) as DbSkill[]
+  }
+
+  async createSkill(data: { personId: string; name: string; type: string; proficiency: number; description?: string }): Promise<DbSkill> {
+    const now = this.now()
+    const skill = { id: this.id(), description: null, ...data, acquiredAt: now, updatedAt: now }
+    this.data.skills[skill.id] = skill
+    this.save()
+    return skill
+  }
+
+  async updateSkill(id: string, data: { proficiency?: number; description?: string }): Promise<DbSkill> {
+    const s = this.data.skills[id]
+    Object.assign(s, data, { updatedAt: this.now() })
+    this.save()
+    return s
+  }
+
+  async deleteSkill(id: string): Promise<void> {
+    delete this.data.skills[id]
+    this.save()
+  }
+
+  async findSkill(id: string, personId: string): Promise<DbSkill | null> {
+    const s = this.data.skills[id]
+    return s?.personId === personId ? s : null
+  }
+
+  // ── Todos ──────────────────────────────────────────────────────────────────
+
+  async findTodos(personId: string, status?: string): Promise<DbTodo[]> {
+    return Object.values(this.data.todos)
+      .filter((t: any) => t.personId === personId && (!status || t.status === status))
+      .sort((a: any, b: any) => b.priority - a.priority || new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) as DbTodo[]
+  }
+
+  async createTodo(data: {
+    personId: string; title: string; description?: string; priority: number;
+    status: string; sourceType: string; sourceId?: string; sourcePersonId?: string | null;
+    interruptable: boolean; dueAt?: Date | null; waitingChatId?: string | null
+  }): Promise<DbTodo> {
+    const todo = {
+      id: this.id(), description: null, sourceId: null, sourcePersonId: null, dueAt: null,
+      startedAt: null, completedAt: null, waitingChatId: null, ...data, createdAt: this.now(),
+    }
+    this.data.todos[todo.id] = todo
+    this.save()
+    return todo
+  }
+
+  async updateTodo(id: string, data: { status?: string; startedAt?: Date | null; completedAt?: Date | null; waitingChatId?: string | null }): Promise<DbTodo> {
+    const todo = this.data.todos[id]
+    if (!todo) throw new Error(`Todo ${id} not found`)
+    Object.assign(todo, data)
+    this.save()
+    return todo
+  }
+
+  // ── Person Activity (Worker Engine) ───────────────────────────────────────
+
+  async updatePersonActivity(id: string, data: {
+    activityStatus: string; currentActivity?: string | null; isOnline?: boolean; lastSeenAt?: Date
+  }): Promise<void> {
+    const person = this.data.persons[id]
+    if (!person) return
+    Object.assign(person, { ...data, updatedAt: this.now() })
+    this.save()
+  }
+
+  // ── Company ────────────────────────────────────────────────────────────────
+
+  async createCompany(input: CreateCompanyInput): Promise<DbCompany> {
+    const now = this.now()
+    const company = {
+      id: this.id(), name: input.name,
+      description: input.description ?? null, industry: input.industry ?? null,
+      logoUrl: input.logoUrl ?? null, sharedWorkspacePath: input.sharedWorkspacePath ?? null, status: 'ACTIVE',
+      createdAt: now, updatedAt: now,
+    }
+    this.data.companies[company.id] = company
+    this.save()
+    return company
+  }
+
+  async findCompanies(): Promise<DbCompany[]> {
+    return Object.values(this.data.companies)
+      .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()) as DbCompany[]
+  }
+
+  async findCompany(id: string): Promise<DbCompanyWithMembers | null> {
+    const c = this.data.companies[id]
+    if (!c) return null
+    const members = Object.values(this.data.companyMembers)
+      .filter((m: any) => m.companyId === id)
+      .sort((a: any, b: any) => new Date(a.joinedAt).getTime() - new Date(b.joinedAt).getTime())
+      .map((m: any) => ({ ...m, person: this.data.persons[m.personId] ?? null }))
+    return { ...c, members }
+  }
+
+  async updateCompany(id: string, data: UpdateCompanyInput): Promise<DbCompany> {
+    const c = this.data.companies[id]
+    Object.assign(c, { ...data, updatedAt: this.now() })
+    this.save()
+    return c
+  }
+
+  async deleteCompany(id: string): Promise<void> {
+    delete this.data.companies[id]
+    for (const [mid, m] of Object.entries(this.data.companyMembers) as any[]) {
+      if (m.companyId === id) delete this.data.companyMembers[mid]
+    }
+    this.save()
+  }
+
+  // ── CompanyMember ──────────────────────────────────────────────────────────
+
+  async addMember(input: AddMemberInput): Promise<DbCompanyMember> {
+    const existingMembership = Object.values(this.data.companyMembers)
+      .find((m: any) => m.personId === input.personId)
+    if (existingMembership) {
+      throw new Error(`Person ${input.personId} is already employed by company ${existingMembership.companyId}`)
+    }
+
+    const member = {
+      id: this.id(), companyId: input.companyId, personId: input.personId,
+      role: input.role, title: input.title ?? null, workspacePath: input.workspacePath ?? null, joinedAt: this.now(),
+    }
+    this.data.companyMembers[member.id] = member
+    this.save()
+    return member
+  }
+
+  async updateMember(id: string, data: { role?: string; title?: string; workspacePath?: string }): Promise<DbCompanyMember> {
+    const m = this.data.companyMembers[id]
+    Object.assign(m, data)
+    this.save()
+    return m
+  }
+
+  async removeMember(id: string): Promise<void> {
+    delete this.data.companyMembers[id]
+    this.save()
+  }
+
+  async findMember(companyId: string, personId: string): Promise<DbCompanyMember | null> {
+    return Object.values(this.data.companyMembers)
+      .find((m: any) => m.companyId === companyId && m.personId === personId) as DbCompanyMember | null ?? null
+  }
+
+  async findMemberById(id: string): Promise<DbCompanyMember | null> {
+    return this.data.companyMembers[id] ?? null
+  }
+
+  async findPersonCompanies(personId: string): Promise<DbCompanyMember[]> {
+    return Object.values(this.data.companyMembers)
+      .filter((m: any) => m.personId === personId) as DbCompanyMember[]
+  }
+
+  async findCompanyGroupChat(companyId: string): Promise<DbChatWithDetails | null> {
+    const chat = Object.values(this.data.chats).find((c: any) => c.companyId === companyId)
+    if (!chat) return null
+    return this.attachChatDetails(chat)
+  }
+
+  // ── Workspace collaboration ────────────────────────────────────────────────
+
+  async createWorkspaceSnapshot(input: CreateWorkspaceSnapshotInput): Promise<DbWorkspaceSnapshot> {
+    const row = {
+      id: this.id(),
+      companyId: input.companyId,
+      personId: input.personId,
+      refName: input.refName,
+      baseSnapshotId: input.baseSnapshotId ?? null,
+      createdAt: this.now(),
+    }
+    this.data.workspaceSnapshots[row.id] = row
+    this.save()
+    return row
+  }
+
+  async findLatestWorkspaceSnapshot(companyId: string, refName: string): Promise<DbWorkspaceSnapshot | null> {
+    const rows = Object.values(this.data.workspaceSnapshots)
+      .filter((s: any) => s.companyId === companyId && s.refName === refName)
+      .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    return (rows[0] as DbWorkspaceSnapshot) ?? null
+  }
+
+  async createWorkspaceCommit(input: CreateWorkspaceCommitInput): Promise<DbWorkspaceCommit> {
+    const row = {
+      id: this.id(),
+      companyId: input.companyId,
+      personId: input.personId,
+      projectPath: input.projectPath,
+      branch: input.branch,
+      message: input.message,
+      changedFiles: JSON.stringify(input.changedFiles ?? []),
+      taskId: input.taskId,
+      createdAt: this.now(),
+    }
+    this.data.workspaceCommits[row.id] = row
+    this.save()
+    return row
+  }
+
+  async findWorkspaceCommitsByBranch(companyId: string, personId: string, branch: string): Promise<DbWorkspaceCommit[]> {
+    return Object.values(this.data.workspaceCommits)
+      .filter((c: any) => c.companyId === companyId && c.personId === personId && c.branch === branch)
+      .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()) as DbWorkspaceCommit[]
+  }
+
+  async createWorkspacePushRequest(input: CreateWorkspacePushRequestInput): Promise<DbWorkspacePushRequest> {
+    const row = {
+      id: this.id(),
+      companyId: input.companyId,
+      personId: input.personId,
+      projectPath: input.projectPath,
+      sourceBranch: input.sourceBranch,
+      targetRef: input.targetRef,
+      taskId: input.taskId,
+      summary: input.summary,
+      status: 'open',
+      reviewComment: null,
+      reviewedByPersonId: null,
+      reviewedAt: null,
+      mergedByPersonId: null,
+      mergedAt: null,
+      createdAt: this.now(),
+    }
+    this.data.workspacePushRequests[row.id] = row
+    this.save()
+    return row
+  }
+
+  async listWorkspacePushRequests(companyId: string, status?: string): Promise<DbWorkspacePushRequest[]> {
+    return Object.values(this.data.workspacePushRequests)
+      .filter((pr: any) => pr.companyId === companyId)
+      .filter((pr: any) => (status ? pr.status === status : true))
+      .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()) as DbWorkspacePushRequest[]
+  }
+
+  async listAllWorkspacePushRequests(filter?: { companyId?: string; status?: string; projectPath?: string }): Promise<DbWorkspacePushRequest[]> {
+    return Object.values(this.data.workspacePushRequests)
+      .filter((pr: any) => (filter?.companyId ? pr.companyId === filter.companyId : true))
+      .filter((pr: any) => (filter?.status ? pr.status === filter.status : true))
+      .filter((pr: any) => (filter?.projectPath ? pr.projectPath === filter.projectPath : true))
+      .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()) as DbWorkspacePushRequest[]
+  }
+
+  async findWorkspacePushRequest(id: string): Promise<DbWorkspacePushRequest | null> {
+    return this.data.workspacePushRequests[id] ?? null
+  }
+
+  async updateWorkspacePushRequest(
+    id: string,
+    data: Partial<{
+      status: string
+      reviewComment: string | null
+      reviewedByPersonId: string | null
+      reviewedAt: Date | null
+      mergedByPersonId: string | null
+      mergedAt: Date | null
+    }>,
+  ): Promise<DbWorkspacePushRequest> {
+    const row = this.data.workspacePushRequests[id]
+    Object.assign(row, data)
+    this.save()
+    return row
+  }
+
+  async createWorkspaceReview(data: {
+    companyId: string
+    pushRequestId: string
+    reviewerPersonId: string
+    decision: string
+    comment?: string | null
+  }): Promise<DbWorkspaceReview> {
+    const row = {
+      id: this.id(),
+      companyId: data.companyId,
+      pushRequestId: data.pushRequestId,
+      reviewerPersonId: data.reviewerPersonId,
+      decision: data.decision,
+      comment: data.comment ?? null,
+      createdAt: this.now(),
+    }
+    this.data.workspaceReviews[row.id] = row
+    this.save()
+    return row
+  }
+
+  async listWorkspaceReviews(pushRequestId: string): Promise<DbWorkspaceReview[]> {
+    return Object.values(this.data.workspaceReviews)
+      .filter((r: any) => r.pushRequestId === pushRequestId)
+      .sort((a: any, b: any) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) as DbWorkspaceReview[]
+  }
+
+  // ── Chat ───────────────────────────────────────────────────────────────────
+
+  async findDirectChat(personAId: string, personBId: string): Promise<DbChat | null> {
+    const chats = Object.values(this.data.chats).filter((c: any) => c.type === 'direct')
+    for (const chat of chats as any[]) {
+      const parts = Object.values(this.data.chatParticipants).filter((p: any) => p.chatId === chat.id)
+      const ids = parts.map((p: any) => p.personId)
+      if (ids.includes(personAId) && ids.includes(personBId) && ids.length === 2) return chat as DbChat
+    }
+    return null
+  }
+
+  async createChat(input: CreateChatInput): Promise<DbChatWithDetails> {
+    const now = this.now()
+    const chat = { id: this.id(), type: input.type, name: input.name ?? null, companyId: input.companyId ?? null, createdAt: now, updatedAt: now }
+    this.data.chats[chat.id] = chat
+
+    const participants = input.participantIds.map((pid, i) => {
+      const p = { id: this.id(), chatId: chat.id, personId: pid, role: i === 0 ? 'admin' : 'member', joinedAt: now }
+      this.data.chatParticipants[p.id] = p
+      return { ...p, person: this.data.persons[pid] }
+    })
+
+    let sessions: any[] = []
+    if (input.type === 'direct' && input.initialSessionTopic) {
+      const s = { id: this.id(), chatId: chat.id, topic: input.initialSessionTopic, status: 'active', createdByPersonId: input.createdByPersonId, createdAt: now, closedAt: null }
+      this.data.chatSessions[s.id] = s
+      sessions = [s]
+    }
+
+    this.save()
+    return { ...chat, participants, sessions, messages: [] }
+  }
+
+  async findChat(id: string): Promise<DbChatWithDetails | null> {
+    const chat = this.data.chats[id]
+    if (!chat) return null
+    return this.attachChatDetails(chat)
+  }
+
+  async listChats(personId?: string): Promise<DbChatWithDetails[]> {
+    let chats = Object.values(this.data.chats) as any[]
+    if (personId) {
+      const myIds = new Set(Object.values(this.data.chatParticipants).filter((p: any) => p.personId === personId).map((p: any) => p.chatId))
+      chats = chats.filter((c: any) => myIds.has(c.id))
+    }
+    return chats.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()).map(c => this.attachChatDetails(c))
+  }
+
+  async updateChat(id: string, data: { name?: string }): Promise<DbChat> {
+    const c = this.data.chats[id]
+    Object.assign(c, { ...(data.name !== undefined && { name: data.name }), updatedAt: this.now() })
+    this.save()
+    return c
+  }
+
+  async addChatParticipant(chatId: string, personId: string, role = 'member'): Promise<DbChatParticipant> {
+    const p = { id: this.id(), chatId, personId, role, joinedAt: this.now() }
+    this.data.chatParticipants[p.id] = p
+    this.save()
+    return p
+  }
+
+  async removeChatParticipant(chatId: string, personId: string): Promise<void> {
+    for (const [id, p] of Object.entries(this.data.chatParticipants) as any[]) {
+      if (p.chatId === chatId && p.personId === personId) { delete this.data.chatParticipants[id]; break }
+    }
+    this.save()
+  }
+
+  async findChatParticipant(chatId: string, personId: string): Promise<DbChatParticipant | null> {
+    return Object.values(this.data.chatParticipants).find((p: any) => p.chatId === chatId && p.personId === personId) as DbChatParticipant | null ?? null
+  }
+
+  async createChatSession(data: { chatId: string; topic: string; createdByPersonId: string }): Promise<DbChatSession> {
+    const s = { id: this.id(), ...data, status: 'active', createdAt: this.now(), closedAt: null }
+    this.data.chatSessions[s.id] = s
+    this.save()
+    return s
+  }
+
+  async findChatSessions(chatId: string): Promise<DbChatSession[]> {
+    return Object.values(this.data.chatSessions).filter((s: any) => s.chatId === chatId).sort((a: any, b: any) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) as DbChatSession[]
+  }
+
+  async closeChatSession(sessionId: string): Promise<DbChatSession> {
+    const s = this.data.chatSessions[sessionId]
+    Object.assign(s, { status: 'closed', closedAt: this.now() })
+    this.save()
+    return s
+  }
+
+  async createChatMessage(input: CreateChatMessageInput): Promise<DbChatMessage> {
+    const msg = {
+      id: this.id(), chatId: input.chatId, sessionId: input.sessionId ?? null,
+      fromPersonId: input.fromPersonId, toPersonId: input.toPersonId ?? null,
+      content: input.content, intent: input.intent ?? null,
+      mentionedIds: JSON.stringify(input.mentionedIds ?? []),
+      relayDepth: input.relayDepth ?? 0, metadata: input.metadata ?? null,
+      createdAt: this.now(),
+    }
+    this.data.chatMessages[msg.id] = msg
+    this.save()
+    return msg
+  }
+
+  async findChatMessages(chatId: string, opts?: { sessionId?: string; limit?: number; offset?: number }): Promise<DbChatMessage[]> {
+    let msgs = Object.values(this.data.chatMessages)
+      .filter((m: any) => m.chatId === chatId && (opts?.sessionId === undefined || m.sessionId === opts.sessionId))
+      .sort((a: any, b: any) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) as DbChatMessage[]
+    const offset = opts?.offset ?? 0
+    const end = msgs.length - offset
+    if (end <= 0) return []
+    const limit = opts?.limit ?? end
+    return msgs.slice(Math.max(0, end - limit), end)
+  }
+
+  async countChatMessages(chatId: string, sessionId?: string): Promise<number> {
+    return Object.values(this.data.chatMessages).filter((m: any) => m.chatId === chatId && (sessionId === undefined || m.sessionId === sessionId)).length
+  }
+
+  async touchChat(id: string): Promise<void> {
+    if (this.data.chats[id]) { this.data.chats[id].updatedAt = this.now(); this.save() }
+  }
+
+  private attachChatDetails(chat: any): DbChatWithDetails {
+    const participants = Object.values(this.data.chatParticipants)
+      .filter((p: any) => p.chatId === chat.id)
+      .sort((a: any, b: any) => new Date(a.joinedAt).getTime() - new Date(b.joinedAt).getTime())
+      .map((p: any) => ({ ...p, person: this.data.persons[p.personId] ?? null }))
+    const sessions = Object.values(this.data.chatSessions)
+      .filter((s: any) => s.chatId === chat.id)
+      .sort((a: any, b: any) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+    const messages = Object.values(this.data.chatMessages)
+      .filter((m: any) => m.chatId === chat.id)
+      .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .slice(0, 1)
+    return { ...chat, participants, sessions, messages } as DbChatWithDetails
+  }
+
+  // ── Tool management ───────────────────────────────────────────────────────
+
+  async findTools(): Promise<DbTool[]> {
+    return Object.values(this.data.tools) as DbTool[]
+  }
+
+  async findToolById(id: string): Promise<DbTool | null> {
+    // In FileStore id === handler
+    return (this.data.tools[id] as DbTool) ?? null
+  }
+
+  async findToolByHandler(handler: string): Promise<DbTool | null> {
+    return (this.data.tools[handler] as DbTool) ?? null
+  }
+
+  async upsertToolByHandler(data: UpsertToolInput): Promise<DbTool> {
+    const existing = this.data.tools[data.handler]
+    if (existing) return existing as DbTool
+    const now = this.now()
+    const tool: DbTool = {
+      id: data.handler,
+      name: data.name, type: data.type, description: data.description,
+      version: data.version ?? '1.0.0', handler: data.handler,
+      handlerType: data.handlerType ?? 'builtin',
+      handlerUrl: data.handlerUrl ?? null,
+      inputSchema: JSON.stringify(data.inputSchema ?? {}),
+      outputSchema: JSON.stringify(data.outputSchema ?? {}),
+      configSchema: JSON.stringify(data.configSchema ?? {}),
+      config: JSON.stringify(data.config ?? {}),
+      enabled: data.enabled ?? true,
+      builtIn: data.builtIn ?? true,
+      createdAt: now, updatedAt: now,
+    }
+    this.data.tools[data.handler] = tool
+    this.save()
+    return tool
+  }
+
+  async createTool(data: UpsertToolInput): Promise<DbTool> {
+    return this.upsertToolByHandler({ ...data, builtIn: false })
+  }
+
+  async updateToolById(id: string, data: Partial<UpsertToolInput>): Promise<DbTool> {
+    const tool = this.data.tools[id]
+    if (!tool) throw new Error(`Tool ${id} not found`)
+    if (data.name !== undefined) tool.name = data.name
+    if (data.description !== undefined) tool.description = data.description
+    if (data.enabled !== undefined) tool.enabled = data.enabled
+    if (data.handlerUrl !== undefined) tool.handlerUrl = data.handlerUrl
+    if (data.config !== undefined) tool.config = JSON.stringify(data.config)
+    tool.updatedAt = this.now()
+    this.save()
+    return tool as DbTool
+  }
+
+  async deleteToolById(id: string): Promise<void> {
+    delete this.data.tools[id]
+    this.save()
+  }
+
+  // ── Tool authorization ────────────────────────────────────────────────────
+
+  async findPersonToolAuths(personId: string): Promise<Array<DbPersonToolAuth & { tool: DbTool }>> {
+    return (Object.values(this.data.toolAuths) as any[])
+      .filter((a: any) => a.personId === personId)
+      .map((a: any) => {
+        const tool = this.data.tools[a.toolId] as DbTool | undefined
+        if (!tool) return null
+        return { ...a, tool }
+      })
+      .filter(Boolean) as Array<DbPersonToolAuth & { tool: DbTool }>
+  }
+
+  async getPersonToolAuth(personId: string, toolId: string): Promise<DbPersonToolAuth | null> {
+    const key = `${personId}:${toolId}`
+    return (this.data.toolAuths[key] as DbPersonToolAuth) ?? null
+  }
+
+  async upsertPersonToolAuth(personId: string, toolId: string, config: Record<string, unknown>): Promise<void> {
+    const key = `${personId}:${toolId}`
+    const now = this.now()
+    const existing = this.data.toolAuths[key]
+    if (existing) {
+      existing.config = JSON.stringify(config)
+      existing.updatedAt = now
+    } else {
+      this.data.toolAuths[key] = {
+        id: this.id(), personId, toolId, config: JSON.stringify(config),
+        createdAt: now, updatedAt: now,
+      }
+    }
+    this.save()
+  }
+
+  async deletePersonToolAuth(personId: string, toolId: string): Promise<void> {
+    const key = `${personId}:${toolId}`
+    delete this.data.toolAuths[key]
+    this.save()
+  }
+
+  // ── Private helpers ────────────────────────────────────────────────────────
+
+  private attachRelations(p: any): DbPersonWithRelations {
+    return {
+      ...p,
+      skills: Object.values(this.data.skills).filter((s: any) => s.personId === p.id) as DbSkill[],
+      cognition: this.data.cognitions[p.id] ?? null,
+    }
+  }
+
+  private buildCognitionRow(personId: string, src: CognitionCreateInput) {
+    return {
+      id: this.id(), personId, updatedAt: this.now(),
+      mode: src.mode, modelSource: src.modelSource ?? 'personal',
+      llmProvider: src.llmProvider ?? null, llmModel: src.llmModel ?? null,
+      llmToken: src.llmToken ?? null, llmTokenOwnerId: null,
+      customBaseUrl: src.customBaseUrl ?? null, customModelAlias: src.customModelAlias ?? null,
+      customSkipSsl: src.customSkipSsl ?? false, customBypassProxy: src.customBypassProxy ?? false,
+      customNoProxy: src.customNoProxy ?? null,
+      watchProvider: src.watchProvider ?? null, watchModel: src.watchModel ?? null,
+      watchToken: src.watchToken ?? null, watchBaseUrl: src.watchBaseUrl ?? null,
+      ruleConfig: src.ruleConfig ?? null,
+      // Phase E2: Embedding config
+      embeddingProvider: src.embeddingProvider ?? null,
+      embeddingModel: src.embeddingModel ?? null,
+      embeddingToken: src.embeddingToken ?? null,
+      embeddingBaseUrl: src.embeddingBaseUrl ?? null,
+    }
+  }
+
+  private buildUpdateFields(update: CognitionUpdateInput) {
+    const fields: Record<string, unknown> = {}
+    const keys: (keyof CognitionUpdateInput)[] = [
+      'mode', 'modelSource', 'llmProvider', 'llmModel', 'llmToken', 'ruleConfig',
+      'customBaseUrl', 'customModelAlias', 'customSkipSsl', 'customBypassProxy', 'customNoProxy',
+      'watchProvider', 'watchModel', 'watchToken', 'watchBaseUrl',
+      // Phase E2
+      'embeddingProvider', 'embeddingModel', 'embeddingToken', 'embeddingBaseUrl',
+    ]
+    for (const k of keys) {
+      if (update[k] !== undefined) fields[k] = update[k]
+    }
+    return fields
+  }
+
+  // ── Episodic Memory stubs (Phase E2) ───────────────────────────────────────
+  // FileStore has no vector engine; memory features gracefully degrade.
+
+  async isVectorAvailable(): Promise<boolean> {
+    return false
+  }
+
+  async createEpisodicMemory(input: CreateEpisodicMemoryInput): Promise<DbEpisodicMemory> {
+    const record: DbEpisodicMemory = {
+      id: this.id(),
+      personId: input.personId,
+      sourceType: input.sourceType,
+      sourceId: input.sourceId,
+      chatId: input.chatId ?? null,
+      summary: input.summary,
+      importance: input.importance ?? 0.5,
+      accessCount: 0,
+      accessedAt: null,
+      createdAt: this.now(),
+    }
+    this.data.episodicMemories[record.id] = record
+    this.save()
+    return record
+  }
+
+  async searchEpisodicMemoriesByVector(
+    _personId: string,
+    _embedding: number[],
+    _topK = 5,
+  ): Promise<DbEpisodicMemory[]> {
+    // No vector engine in FileStore; return empty
+    return []
+  }
+
+  async findEpisodicMemories(personId: string, limit = 20): Promise<DbEpisodicMemory[]> {
+    return Object.values(this.data.episodicMemories)
+      .filter((m: any) => m.personId === personId)
+      .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .slice(0, limit) as DbEpisodicMemory[]
+  }
+
+  // ── Reflection (Phase E3) ──────────────────────────────────────────────────
+
+  async createReflectionRecord(input: CreateReflectionRecordInput): Promise<DbReflectionRecord> {
+    const record: DbReflectionRecord = {
+      id:          this.id(),
+      personId:    input.personId,
+      sourceType:  input.sourceType,
+      sourceId:    input.sourceId,
+      chatId:      input.chatId ?? null,
+      summary:     input.summary,
+      insights:    JSON.stringify(input.insights),
+      skillDeltas: JSON.stringify(input.skillDeltas),
+      rawOutput:   input.rawOutput ?? null,
+      createdAt:   this.now(),
+    }
+    this.data.reflectionRecords[record.id] = record
+    this.save()
+    return record
+  }
+
+  async findReflectionRecords(personId: string, limit = 20): Promise<DbReflectionRecord[]> {
+    return Object.values(this.data.reflectionRecords)
+      .filter((r: any) => r.personId === personId)
+      .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .slice(0, limit) as DbReflectionRecord[]
+  }
+
+  // ── Project stubs (Phase P1 — FileStore 暂不支持，返回空/抛出) ──────────────
+
+  async createProject(input: import('./types').CreateProjectInput): Promise<import('./types').DbProject> {
+    const now = this.now()
+    const rec: import('./types').DbProject = { id: this.id(), companyId: input.companyId, name: input.name, description: input.description ?? null, status: 'active', createdByPersonId: input.createdByPersonId, createdAt: now, updatedAt: now }
+    ;(this.data as any).projects = (this.data as any).projects ?? {}
+    ;(this.data as any).projects[rec.id] = rec
+    this.save(); return rec
+  }
+
+  async findProjects(companyId: string, status?: string): Promise<import('./types').DbProject[]> {
+    const all = Object.values((this.data as any).projects ?? {}) as import('./types').DbProject[]
+    return all.filter((p) => p.companyId === companyId && (!status || p.status === status)).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+  }
+
+  async findProject(id: string): Promise<import('./types').DbProject | null> {
+    return ((this.data as any).projects ?? {})[id] ?? null
+  }
+
+  async updateProject(id: string, data: { name?: string; description?: string; status?: string }): Promise<import('./types').DbProject> {
+    const p = ((this.data as any).projects ?? {})[id]
+    if (!p) throw new Error(`Project ${id} not found`)
+    Object.assign(p, data, { updatedAt: this.now() })
+    this.save(); return p
+  }
+
+  async deleteProject(id: string): Promise<void> {
+    delete ((this.data as any).projects ?? {})[id]
+    this.save()
+  }
+
+  async createProjectDocument(input: import('./types').CreateProjectDocumentInput): Promise<import('./types').DbProjectDocument> {
+    const now = this.now()
+    const rec: import('./types').DbProjectDocument = { id: this.id(), projectId: input.projectId, title: input.title, contentType: input.contentType ?? 'markdown', content: input.content ?? '', orderIndex: input.orderIndex ?? 0, createdByPersonId: input.createdByPersonId, createdAt: now, updatedAt: now }
+    ;(this.data as any).projectDocuments = (this.data as any).projectDocuments ?? {}
+    ;(this.data as any).projectDocuments[rec.id] = rec
+    this.save(); return rec
+  }
+
+  async findProjectDocuments(projectId: string): Promise<import('./types').DbProjectDocument[]> {
+    const all = Object.values((this.data as any).projectDocuments ?? {}) as import('./types').DbProjectDocument[]
+    return all.filter((d) => d.projectId === projectId).sort((a, b) => a.orderIndex - b.orderIndex)
+  }
+
+  async findProjectDocument(id: string): Promise<import('./types').DbProjectDocument | null> {
+    return ((this.data as any).projectDocuments ?? {})[id] ?? null
+  }
+
+  async updateProjectDocument(id: string, data: { title?: string; content?: string; contentType?: string; orderIndex?: number }): Promise<import('./types').DbProjectDocument> {
+    const d = ((this.data as any).projectDocuments ?? {})[id]
+    if (!d) throw new Error(`ProjectDocument ${id} not found`)
+    Object.assign(d, data, { updatedAt: this.now() })
+    this.save(); return d
+  }
+
+  async deleteProjectDocument(id: string): Promise<void> {
+    delete ((this.data as any).projectDocuments ?? {})[id]
+    this.save()
+  }
+
+  async createPersonalProjectCopy(input: import('./types').CreatePersonalProjectCopyInput): Promise<import('./types').DbPersonalProjectCopy> {
+    const now = this.now()
+    const rec: import('./types').DbPersonalProjectCopy = { id: this.id(), projectId: input.projectId, companyId: input.companyId, personId: input.personId, workspaceSnapshotId: input.workspaceSnapshotId ?? null, branch: input.branch, status: 'active', clonedAt: now, updatedAt: now }
+    ;(this.data as any).personalProjectCopies = (this.data as any).personalProjectCopies ?? {}
+    ;(this.data as any).personalProjectCopies[rec.id] = rec
+    this.save(); return rec
+  }
+
+  async findPersonalProjectCopies(personId: string, companyId?: string): Promise<import('./types').DbPersonalProjectCopy[]> {
+    const all = Object.values((this.data as any).personalProjectCopies ?? {}) as import('./types').DbPersonalProjectCopy[]
+    return all.filter((c) => c.personId === personId && (!companyId || c.companyId === companyId)).sort((a, b) => new Date(b.clonedAt).getTime() - new Date(a.clonedAt).getTime())
+  }
+
+  async findPersonalProjectCopy(id: string): Promise<import('./types').DbPersonalProjectCopy | null> {
+    return ((this.data as any).personalProjectCopies ?? {})[id] ?? null
+  }
+
+  async findActivePersonalProjectCopy(projectId: string, personId: string): Promise<import('./types').DbPersonalProjectCopy | null> {
+    const all = Object.values((this.data as any).personalProjectCopies ?? {}) as import('./types').DbPersonalProjectCopy[]
+    return all.find((c) => c.projectId === projectId && c.personId === personId && c.status === 'active') ?? null
+  }
+
+  async updatePersonalProjectCopy(id: string, data: { status?: string; workspaceSnapshotId?: string }): Promise<import('./types').DbPersonalProjectCopy> {
+    const c = ((this.data as any).personalProjectCopies ?? {})[id]
+    if (!c) throw new Error(`PersonalProjectCopy ${id} not found`)
+    Object.assign(c, data, { updatedAt: this.now() })
+    this.save(); return c
+  }
+
+  async createPersonalDocument(input: import('./types').CreatePersonalDocumentInput): Promise<import('./types').DbPersonalDocument> {
+    const now = this.now()
+    const rec: import('./types').DbPersonalDocument = { id: this.id(), copyId: input.copyId, originalDocId: input.originalDocId ?? null, title: input.title, contentType: input.contentType ?? 'markdown', content: input.content ?? '', hasChanges: false, createdAt: now, updatedAt: now }
+    ;(this.data as any).personalDocuments = (this.data as any).personalDocuments ?? {}
+    ;(this.data as any).personalDocuments[rec.id] = rec
+    this.save(); return rec
+  }
+
+  async findPersonalDocuments(copyId: string): Promise<import('./types').DbPersonalDocument[]> {
+    const all = Object.values((this.data as any).personalDocuments ?? {}) as import('./types').DbPersonalDocument[]
+    return all.filter((d) => d.copyId === copyId).sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+  }
+
+  async findPersonalDocument(id: string): Promise<import('./types').DbPersonalDocument | null> {
+    return ((this.data as any).personalDocuments ?? {})[id] ?? null
+  }
+
+  async updatePersonalDocument(id: string, data: { title?: string; content?: string; hasChanges?: boolean }): Promise<import('./types').DbPersonalDocument> {
+    const d = ((this.data as any).personalDocuments ?? {})[id]
+    if (!d) throw new Error(`PersonalDocument ${id} not found`)
+    Object.assign(d, data, { updatedAt: this.now() })
+    this.save(); return d
+  }
+}

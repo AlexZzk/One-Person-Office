@@ -8,6 +8,8 @@
     "dev:gateway": "pnpm --filter @claw/gateway-service dev",
     "dev:person": "pnpm --filter @claw/person-service dev",
     "dev:person:file": "cross-env STORAGE_ADAPTER=file pnpm --filter @claw/person-service dev",
+    "dev:company": "pnpm --filter @claw/company-service dev",
+    "dev:company:file": "cross-env STORAGE_ADAPTER=file pnpm --filter @claw/company-service dev",
     "dev:worker": "pnpm --filter @claw/worker-engine dev",
     "dev:web": "pnpm --filter @claw/web dev",
     "infra:up": "docker compose -f infra/docker-compose.yml up -d",

@@ -24,10 +24,7 @@ import type {
   DbCompany,
   DbCompanyMember,
   DbCompanyWithMembers,
-  DbConversation,
-  DbConversationWithMessages,
   DbEpisodicMemory,
-  DbMessage,
   DbPersonToolAuth,
   DbPersonWithRelations,
   DbPersonalDocument,
@@ -117,25 +114,6 @@ export abstract class IStore {
     isOnline?: boolean
     lastSeenAt?: Date
   }): Promise<void>
-
-  // ── Conversations ──────────────────────────────────────────────────────────
-  abstract findConversation(personId: string, sessionId: string): Promise<DbConversation | null>
-  abstract findConversationWithMessages(personId: string, sessionId: string): Promise<DbConversationWithMessages | null>
-  abstract listConversations(personId: string): Promise<DbConversationWithMessages[]>
-  abstract createConversation(data: { personId: string; sessionId: string; type: string; status: string }): Promise<DbConversation>
-  abstract touchConversation(id: string): Promise<void>
-
-  // ── Messages ───────────────────────────────────────────────────────────────
-  abstract createMessage(data: {
-    conversationId: string
-    role: string
-    content: string
-    intent?: string | null
-    senderPersonId?: string | null
-    deliveryMode: string
-  }): Promise<DbMessage>
-  abstract findMessages(conversationId: string, opts?: { roles?: string[]; limit?: number; offset?: number }): Promise<DbMessage[]>
-  abstract countMessages(conversationId: string): Promise<number>
 
   // ── Company ────────────────────────────────────────────────────────────────
   abstract createCompany(input: CreateCompanyInput): Promise<DbCompany>
