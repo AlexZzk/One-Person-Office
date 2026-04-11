@@ -39,6 +39,7 @@ cd ClawOffice
 
 # 2. 安装所有依赖（monorepo，自动安装所有 packages + services + apps）
 pnpm install
+pnpm install prisma --save-dev -w
 
 # 3. 编译共享包（必须先于各服务）
 pnpm --filter @claw/shared build
