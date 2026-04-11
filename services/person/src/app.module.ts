@@ -1,7 +1,6 @@
 import { Logger, Module } from '@nestjs/common'
 import { HealthModule } from './health/health.module'
 import { PersonModule } from './person/person.module'
-import { CompanyModule } from './company/company.module'
 import { ChatModule } from './chat/chat.module'
 import { ToolModule } from './tool/tool.module'
 
@@ -12,14 +11,13 @@ const logger = new Logger('AppModule')
  *
  * 低耦合原则：每个模块独立注册，单个模块失败不阻断整体启动。
  *
- * Worker Engine 已迁移到独立服务 worker-engine（:8082），
- * 不再由 person-service 承载。
+ * Worker Engine 已迁移到独立服务 worker-engine（:8082）。
+ * Company 已迁移到独立服务 company-service（:8083）。
  */
 @Module({
   imports: [
     HealthModule,
     PersonModule,
-    CompanyModule,
     ChatModule,
     ToolModule,     // Phase T1 — 工具模块（DB 不可用时降级为空列表，不影响其他功能）
   ],

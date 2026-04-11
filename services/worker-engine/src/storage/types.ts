@@ -139,27 +139,6 @@ export type DbTodo = {
   completedAt: Date | null
 }
 
-export type DbConversation = {
-  id: string
-  personId: string
-  sessionId: string
-  type: string
-  status: string
-  createdAt: Date
-  updatedAt: Date
-}
-
-export type DbMessage = {
-  id: string
-  conversationId: string
-  role: string
-  content: string
-  intent: string | null
-  senderPersonId: string | null
-  deliveryMode: string
-  createdAt: Date
-}
-
 // ─── Company types ────────────────────────────────────────────────────────────
 
 export type DbCompany = {
@@ -374,10 +353,6 @@ export interface CreateChatMessageInput {
 export type DbPersonWithRelations = DbPerson & {
   skills: DbSkill[]
   cognition: DbCognition | null
-}
-
-export type DbConversationWithMessages = DbConversation & {
-  messages: DbMessage[]
 }
 
 // ─── Input types ──────────────────────────────────────────────────────────────

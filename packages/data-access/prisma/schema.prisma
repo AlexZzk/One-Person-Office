@@ -1,15 +1,38 @@
 // ClawOffice Prisma Schema
 // ─────────────────────────────────────────────────────────────────────────────
-// 数据库：PostgreSQL（E2+ 阶段，需 pgvector 扩展）
+// 数据库：PostgreSQL
 //   DATABASE_URL=postgresql://clawoffice:password@localhost:5432/clawoffice
 //
 // 初始化：
-//   pnpm db:push           — 同步 schema 到数据库
-//   pnpm db:migrate:dev    — 创建迁移文件
+//   pnpm db:push           — 同步 schema 到数据库（推荐用于开发）
+//   pnpm db:migrate:dev    — 创建迁移文件（推荐用于生产）
 //
 // 无数据库模式：
 //   设置 STORAGE_ADAPTER=file，系统以 JSON 文件方式运行
 //   记忆功能在此模式下不可用，其他功能不受影响
+//
+// pgvector（向量搜索，Phase E2 情节记忆）：
+//   embedding 列通过独立 SQL 脚本添加，不在 Prisma schema 中声明
+//   （避免 Unsupported 类型导致 db:push 失败）
+//   手动执行：
+//     CREATE EXTENSION IF NOT EXISTS vector;
+//     ALTER TABLE episodic_memories ADD COLUMN IF NOT EXISTS embedding vector(1536);
+//     CREATE INDEX ON episodic_memories USING ivfflat (embedding vector_cosine_ops);
+//
+// 表结构设计（关注点分离）：
+//   persons           — 人员身份、灵魂性格、在线状态
+//   cognitions        — AI 模型配置（LLM/Embedding 参数，独立于身份）
+//   skills            — 技能列表（独立表，支持多技能管理）
+//   chats             — 聊天会话（独立聊天系统）
+//   chat_messages     — 聊天消息记录
+//   chat_sessions     — 会话主题管理
+//   companies         — 公司组织（由 company-service 管理）
+//   company_members   — 公司成员关系
+//   todo_items        — 任务行动项
+//   episodic_memories — 情节记忆（by company-service 与 worker-engine）
+//   tools             — 工具注册表
+//   workspace_*       — 工作空间协作
+//   project_*         — 项目文档管理
 //
 // 核心设计：Person（人）是基础实体，认知层（Cognition）通过组合方式挂载
 //   - HUMAN：无 Cognition（真实人类自行思考，系统只做身份与状态管理）
@@ -76,7 +99,6 @@ model Person {
   skills             Skill[]
   cognition          Cognition?
   todoItems          TodoItem[]
-  conversations      Conversation[]
   reflections        ReflectionRecord[]
   behaviorLogs       BehaviorLog[]
   companyMemberships CompanyMember[]
@@ -223,46 +245,16 @@ model Skill {
 }
 
 // =============================================================================
-// 对话记录（旧系统，保留数据，不再写入）
+// 注：旧版 Conversation / Message 表已移除。
+// 聊天数据统一使用 Chat / ChatSession / ChatMessage 体系（见上方 Chat 模块）。
 // =============================================================================
-
-model Conversation {
-  id        String    @id @default(cuid())
-  personId  String
-  sessionId String
-  type      String    @default("direct")
-  status    String    @default("active")
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
-  closedAt  DateTime?
-
-  person   Person    @relation(fields: [personId], references: [id], onDelete: Cascade)
-  messages Message[]
-
-  @@index([personId, sessionId])
-  @@map("conversations")
-}
-
-model Message {
-  id             String   @id @default(cuid())
-  conversationId String
-  role           String
-  content        String
-  intent         String?
-  senderPersonId String?
-  deliveryMode   String   @default("sync")
-  metadata       String?
-  createdAt      DateTime @default(now())
-
-  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-
-  @@index([conversationId])
-  @@map("messages")
-}
 
 // =============================================================================
 // Phase E2：情节记忆（Episodic Memory）
-// 需要 PostgreSQL + pgvector 扩展：CREATE EXTENSION IF NOT EXISTS vector;
+//
+// embedding 向量列不在此处声明，需通过独立 SQL 脚本添加（见文件顶部注释）。
+// 原因：Prisma 的 Unsupported("vector(1536)") 类型会导致 db:push 协议错误。
+// PrismaStore 已通过原始 SQL 处理向量的读写，移除此字段不影响功能。
 // =============================================================================
 
 model EpisodicMemory {
@@ -276,9 +268,6 @@ model EpisodicMemory {
 
   // 内容
   summary    String   // LLM 生成的摘要（人类可读）
-
-  // 向量（pgvector 存储，维度由 EMBEDDING_DIMENSIONS 决定，默认 1536）
-  embedding  Unsupported("vector(1536)")?
 
   // 检索权重
   importance  Float    @default(0.5)   // 0-1，Reflection 可提升重要记忆
