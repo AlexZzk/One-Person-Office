@@ -120,6 +120,16 @@ export class CompanyController {
   }
 
   /**
+   * 初始化工作空间目录结构（在服务器磁盘上创建 share/ 目录）
+   * POST /companies/:id/workspace/init
+   */
+  @Post(':id/workspace/init')
+  @HttpCode(200)
+  initWorkspace(@Param('id') id: string) {
+    return this.companyService.initWorkspaceDirectories(id)
+  }
+
+  /**
    * 同步公司共享空间到个人工作空间（接口骨架）
    * POST /companies/:id/workspace/sync
    */

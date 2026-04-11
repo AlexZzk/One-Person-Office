@@ -505,12 +505,13 @@
                 <span class="ws-dir-company">{{ info.companyName }}</span>
                 <div class="ws-dir-paths">
                   <div class="ws-dir-item">
-                    <span class="ws-dir-label">个人目录</span>
-                    <code class="ws-dir-path">{{ info.workspacePath || '（默认）' }}</code>
+                    <span class="ws-dir-label">我的目录</span>
+                    <code class="ws-dir-path">{{ info.workspacePath || '（未配置）' }}</code>
                   </div>
                   <div v-if="info.sharedWorkspacePath" class="ws-dir-item">
                     <span class="ws-dir-label">共享目录</span>
-                    <code class="ws-dir-path">{{ info.sharedWorkspacePath }}</code>
+                    <!-- sharedWorkspacePath 存的是根目录，共享目录 = 根目录/share -->
+                    <code class="ws-dir-path">{{ info.sharedWorkspacePath }}/share</code>
                   </div>
                 </div>
               </div>

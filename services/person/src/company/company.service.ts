@@ -2,12 +2,15 @@ import {
   ConflictException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common'
+import { mkdir, writeFile, unlink, readFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { IStore } from '../storage/store.interface'
 import { ChatService } from '../chat/chat.service'
 import { mapChat } from '../chat/chat.mapper'
-import { toCompanyDto, toCompanyWithMembersDto, toMemberDto } from './company.mapper'
+import { toCompanyDto, toCompanyWithMembersDto, toMemberDto, deriveSharedPath, deriveMemberPath, joinPath } from './company.mapper'
 import type { CreateCompanyDto } from './dto/create-company.dto'
 import type { AddMemberDto, UpdateCompanyDto, UpdateMemberDto } from './dto/update-company.dto'
 import type {
@@ -28,6 +31,7 @@ import type {
 
 @Injectable()
 export class CompanyService {
+  private readonly logger = new Logger(CompanyService.name)
   constructor(
     @Inject(IStore) private readonly store: IStore,
     private readonly chatService: ChatService,
@@ -363,7 +367,11 @@ export class CompanyService {
   async createProjectDocument(companyId: string, projectId: string, dto: CreateProjectDocumentDto) {
     await this.assertExists(companyId)
     await this.assertProjectBelongsToCompany(companyId, projectId)
-    return this.store.createProjectDocument({ projectId, title: dto.title, contentType: dto.contentType, content: dto.content, orderIndex: dto.orderIndex, createdByPersonId: dto.createdByPersonId })
+    const doc = await this.store.createProjectDocument({ projectId, title: dto.title, contentType: dto.contentType ?? 'markdown', content: dto.content ?? '', orderIndex: dto.orderIndex, createdByPersonId: dto.createdByPersonId })
+    // 同步写入磁盘
+    const filePath = await this.getSharedDocPath(companyId, projectId, doc.title, doc.contentType)
+    if (filePath) await this.writeFileSafe(filePath, doc.content)
+    return doc
   }
 
   async listProjectDocuments(companyId: string, projectId: string) {
@@ -377,7 +385,16 @@ export class CompanyService {
     await this.assertProjectBelongsToCompany(companyId, projectId)
     const doc = await this.store.findProjectDocument(docId)
     if (!doc || doc.projectId !== projectId) throw new NotFoundException(`Document ${docId} not found in Project ${projectId}`)
-    return this.store.updateProjectDocument(docId, { title: dto.title, content: dto.content, contentType: dto.contentType, orderIndex: dto.orderIndex })
+    // 若标题变化，先删旧文件
+    if (dto.title && dto.title !== doc.title) {
+      const oldPath = await this.getSharedDocPath(companyId, projectId, doc.title, doc.contentType)
+      if (oldPath) await this.deleteFileSafe(oldPath)
+    }
+    const updated = await this.store.updateProjectDocument(docId, { title: dto.title, content: dto.content, contentType: dto.contentType, orderIndex: dto.orderIndex })
+    // 同步写入磁盘
+    const filePath = await this.getSharedDocPath(companyId, projectId, updated.title, updated.contentType)
+    if (filePath) await this.writeFileSafe(filePath, updated.content)
+    return updated
   }
 
   async deleteProjectDocument(companyId: string, projectId: string, docId: string) {
@@ -385,6 +402,9 @@ export class CompanyService {
     await this.assertProjectBelongsToCompany(companyId, projectId)
     const doc = await this.store.findProjectDocument(docId)
     if (!doc || doc.projectId !== projectId) throw new NotFoundException(`Document ${docId} not found in Project ${projectId}`)
+    // 删除磁盘文件
+    const filePath = await this.getSharedDocPath(companyId, projectId, doc.title, doc.contentType)
+    if (filePath) await this.deleteFileSafe(filePath)
     await this.store.deleteProjectDocument(docId)
   }
 
@@ -410,11 +430,14 @@ export class CompanyService {
     const branch = `project/${projectId.slice(0, 8)}-${Date.now()}`
     const copy = await this.store.createPersonalProjectCopy({ projectId, companyId, personId: dto.personId, workspaceSnapshotId: snapshot.id, branch })
 
-    // 3. 复制文档内容
+    // 3. 复制文档内容（DB）并写入员工工作空间磁盘
     const sharedDocs = await this.store.findProjectDocuments(projectId)
-    await Promise.all(sharedDocs.map((doc) =>
-      this.store.createPersonalDocument({ copyId: copy.id, originalDocId: doc.id, title: doc.title, contentType: doc.contentType, content: doc.content }),
-    ))
+    await Promise.all(sharedDocs.map(async (doc) => {
+      await this.store.createPersonalDocument({ copyId: copy.id, originalDocId: doc.id, title: doc.title, contentType: doc.contentType, content: doc.content })
+      // 写入磁盘：{root}/worker/{personId}/{projectName}/{docTitle}.{ext}
+      const filePath = await this.getMemberDocPath(companyId, dto.personId, project.name, doc.title, doc.contentType)
+      if (filePath) await this.writeFileSafe(filePath, doc.content)
+    }))
 
     return {
       copyId: copy.id,
@@ -466,7 +489,22 @@ export class CompanyService {
   async updatePersonalDocument(copyId: string, docId: string, dto: UpdatePersonalDocumentDto) {
     const doc = await this.store.findPersonalDocument(docId)
     if (!doc || doc.copyId !== copyId) throw new NotFoundException(`PersonalDocument ${docId} not found in copy ${copyId}`)
-    return this.store.updatePersonalDocument(docId, { title: dto.title, content: dto.content, hasChanges: true })
+    // 若标题变化，先删旧文件
+    const copy = await this.store.findPersonalProjectCopy(copyId)
+    const updated = await this.store.updatePersonalDocument(docId, { title: dto.title, content: dto.content, hasChanges: true })
+    // 写入员工工作空间磁盘
+    if (copy) {
+      const project = await this.store.findProject(copy.projectId)
+      if (project) {
+        if (dto.title && dto.title !== doc.title) {
+          const oldPath = await this.getMemberDocPath(copy.companyId, copy.personId, project.name, doc.title, doc.contentType)
+          if (oldPath) await this.deleteFileSafe(oldPath)
+        }
+        const filePath = await this.getMemberDocPath(copy.companyId, copy.personId, project.name, updated.title, updated.contentType)
+        if (filePath) await this.writeFileSafe(filePath, updated.content)
+      }
+    }
+    return updated
   }
 
   /**
@@ -664,23 +702,124 @@ export class CompanyService {
   }
 
   /**
-   * 获取某 Person 所属的所有公司，含个人工作空间路径。
+   * 获取某 Person 所属的所有公司，含个人工作空间路径（从公司根目录派生）。
    * 用于 Person 详情页「工作区」Tab 显示工作空间目录。
    */
   async getPersonCompanies(personId: string) {
     const memberships = await this.store.findPersonCompanies(personId)
     return Promise.all(memberships.map(async (m) => {
       const company = await this.store.findCompany(m.companyId)
+      // sharedWorkspacePath 是根目录，从中派生共享和员工路径
+      const workspaceRoot = company?.sharedWorkspacePath ?? null
+      const workspacePath = m.workspacePath ?? (workspaceRoot ? deriveMemberPath(workspaceRoot, personId) : undefined)
       return {
         companyId: m.companyId,
         companyName: company?.name ?? m.companyId,
         memberRole: m.role,
         memberTitle: m.title ?? undefined,
-        workspacePath: m.workspacePath ?? undefined,
-        sharedWorkspacePath: company?.sharedWorkspacePath ?? undefined,
+        workspacePath,
+        sharedWorkspacePath: workspaceRoot ?? undefined,   // 根目录（前端展示 root/share）
         joinedAt: m.joinedAt,
       }
     }))
+  }
+
+  // ─── 文件系统助手 ───────────────────────────────────────────────────────────────
+
+  /** 将字符串安全化为文件/目录名（去除特殊字符，空格转下划线） */
+  private sanitizeName(name: string): string {
+    return name.replace(/[<>:"/\\|?*\x00-\x1F]/g, '').replace(/\s+/g, '_').replace(/\.+$/, '') || 'unnamed'
+  }
+
+  /** 根据文档内容类型返回文件扩展名 */
+  private docExtension(contentType: string): string {
+    return contentType === 'markdown' ? '.md' : '.txt'
+  }
+
+  /**
+   * 获取公司工作空间根目录。
+   * 优先使用 DB 中配置的值，否则用默认路径。
+   */
+  private async getCompanyWorkspaceRoot(companyId: string): Promise<string | null> {
+    try {
+      const company = await this.store.findCompany(companyId)
+      if (!company) return null
+      // sharedWorkspacePath 存储的是根目录（见 company.mapper.ts 注释）
+      return company.sharedWorkspacePath ?? null
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * 安全写入文件：自动创建父目录，写入失败只记录日志不抛出。
+   */
+  private async writeFileSafe(filePath: string, content: string): Promise<void> {
+    try {
+      const dir = filePath.includes('/') ? filePath.substring(0, filePath.lastIndexOf('/')) :
+                  filePath.includes('\\') ? filePath.substring(0, filePath.lastIndexOf('\\')) : '.'
+      await mkdir(dir, { recursive: true })
+      await writeFile(filePath, content, 'utf-8')
+      this.logger.log(`[Workspace] wrote file: ${filePath}`)
+    } catch (err: any) {
+      this.logger.warn(`[Workspace] failed to write ${filePath}: ${err.message}`)
+    }
+  }
+
+  /**
+   * 安全删除文件：文件不存在时静默跳过。
+   */
+  private async deleteFileSafe(filePath: string): Promise<void> {
+    try {
+      await unlink(filePath)
+      this.logger.log(`[Workspace] deleted file: ${filePath}`)
+    } catch (err: any) {
+      if (err.code !== 'ENOENT') this.logger.warn(`[Workspace] failed to delete ${filePath}: ${err.message}`)
+    }
+  }
+
+  /**
+   * 获取共享文档的磁盘路径：
+   * {workspaceRoot}/share/{projectName}/{docTitle}.{ext}
+   */
+  private async getSharedDocPath(companyId: string, projectId: string, docTitle: string, contentType: string): Promise<string | null> {
+    const root = await this.getCompanyWorkspaceRoot(companyId)
+    if (!root) return null
+    const project = await this.store.findProject(projectId)
+    if (!project) return null
+    const sharedDir = deriveSharedPath(root)
+    const projectDir = joinPath(sharedDir, this.sanitizeName(project.name))
+    return joinPath(projectDir, this.sanitizeName(docTitle) + this.docExtension(contentType))
+  }
+
+  /**
+   * 获取员工个人文档的磁盘路径：
+   * {workspaceRoot}/worker/{personId}/{projectName}/{docTitle}.{ext}
+   */
+  private async getMemberDocPath(companyId: string, personId: string, projectName: string, docTitle: string, contentType: string): Promise<string | null> {
+    const root = await this.getCompanyWorkspaceRoot(companyId)
+    if (!root) return null
+    const memberDir = deriveMemberPath(root, personId)
+    const projectDir = joinPath(memberDir, this.sanitizeName(projectName))
+    return joinPath(projectDir, this.sanitizeName(docTitle) + this.docExtension(contentType))
+  }
+
+  /**
+   * 初始化公司工作空间目录结构（创建 share 和 worker 目录）。
+   */
+  async initWorkspaceDirectories(companyId: string): Promise<{ created: string[] }> {
+    const root = await this.getCompanyWorkspaceRoot(companyId)
+    if (!root) return { created: [] }
+    const created: string[] = []
+    for (const dir of [root, deriveSharedPath(root)]) {
+      try {
+        await mkdir(dir, { recursive: true })
+        created.push(dir)
+      } catch (err: any) {
+        this.logger.warn(`[Workspace] mkdir failed for ${dir}: ${err.message}`)
+      }
+    }
+    return { created }
   }
 
   private toProjectDto(project: import('../storage/types').DbProject, documentCount: number) {
