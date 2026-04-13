@@ -41,7 +41,11 @@
 // -----------------------------------------------------------------------------
 
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  // native：prisma generate 时自动识别当前 OS 并下载对应查询引擎
+  // 开发者在各自机器上执行 pnpm db:generate 即可获得正确的二进制文件
+  // 无需在此枚举全平台，避免不必要的大体积下载
+  binaryTargets = ["native"]
 }
 
 datasource db {

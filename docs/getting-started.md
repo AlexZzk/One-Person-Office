@@ -33,6 +33,21 @@
 
 ## 2. 首次安装
 
+### Windows 特别说明
+
+在 Windows 上首次运行前，**必须**在 Windows 本机执行一次 `pnpm db:generate`，让 Prisma 下载 Windows 版查询引擎（`query-engine-windows.exe`）：
+
+```bash
+# Windows 上首次运行，务必执行（需要网络下载约 30MB 二进制文件）
+pnpm db:generate
+```
+
+> **为什么需要这一步？**
+> Prisma 的查询引擎是平台相关的原生二进制文件。当其他开发者在 Linux/Mac 上运行 `prisma generate`，只会生成 Linux/Mac 版二进制。Windows 版（`query-engine-windows.exe`）必须在 Windows 上执行 `prisma generate` 才会下载到本地。
+>
+> 如果跳过此步骤，会出现：
+> `Prisma Client could not locate the Query Engine for runtime "windows"`
+
 ```bash
 # 1. 进入项目根目录
 cd ClawOffice
@@ -64,33 +79,69 @@ pnpm setup
 
 ## 3. 启动服务（日常开发）
 
-### 标准启动（Gateway + 所有服务 + 前端）
+三个后端服务（Person、Company、Worker Engine）均支持两种存储模式，通过 `STORAGE_ADAPTER` 环境变量切换：
 
-前端所有 API 请求通过 Gateway（:8080）统一路由到各下游服务，**四个终端**依次启动：
+| 模式 | 环境变量 | 适用场景 |
+|------|---------|---------|
+| **文件模式** | `STORAGE_ADAPTER=file` | 无需数据库，数据存 JSON 文件，快速启动 |
+| **数据库模式** | `STORAGE_ADAPTER=prisma`（默认） | 需要 PostgreSQL，支持完整功能（记忆、向量检索等） |
+
+> 两种模式的 API 接口完全一致，前端无感知切换。
+
+---
+
+### 模式 A：文件模式（无数据库，开箱即用）
 
 ```bash
-# 终端 1 — Person 服务（:8081）
-pnpm dev:person:file    # 无数据库模式（推荐，数据存文件）
-# 或
-pnpm dev:person         # 数据库模式（需 PostgreSQL 已运行）
+# 终端 1 — Person 服务（文件存储，:8081）
+pnpm dev:person:file
 
-# 终端 2 — Company 服务（:8083）
-pnpm dev:company
+# 终端 2 — Company 服务（文件存储，:8083）
+pnpm dev:company:file
 
-# 终端 3 — Gateway（:8080）—— 等 Person / Company 服务启动后再开
+# 终端 3 — Worker Engine（文件存储，:8082，可选）
+pnpm dev:worker:file
+
+# 终端 4 — Gateway（:8080）
 pnpm dev:gateway
 
-# 终端 4 — 前端 UI（:3000）
+# 终端 5 — 前端 UI（:3000）
 pnpm dev:web
 ```
 
-**启动顺序很重要**：Gateway 启动时会验证下游服务，建议先启动 Person / Company 服务，再启动 Gateway。
+---
 
-启动成功后的终端输出：
+### 模式 B：数据库模式（PostgreSQL，完整功能）
+
+**前提**：PostgreSQL 已运行，且已执行 `pnpm db:push`。
+
+```bash
+# 终端 1 — Person 服务（数据库，:8081）
+pnpm dev:person
+
+# 终端 2 — Company 服务（数据库，:8083）
+pnpm dev:company
+
+# 终端 3 — Worker Engine（数据库，:8082，后台 AI 自主执行）
+pnpm dev:worker
+
+# 终端 4 — Gateway（:8080）
+pnpm dev:gateway
+
+# 终端 5 — 前端 UI（:3000）
+pnpm dev:web
+```
+
+---
+
+**启动顺序说明**：先启动 Person / Company / Worker，再启动 Gateway，最后启动前端。
+
+启动成功后的终端输出示例：
 
 ```
 [person-service]  running on port 8081
 [company-service] Running on :8083
+[worker-engine]   running on port 8082
 [gateway-service] running on port 8080
   → person-service:  http://localhost:8081
   → company-service: http://localhost:8083
@@ -98,24 +149,7 @@ pnpm dev:web
 ➜  Local:   http://localhost:3000/
 ```
 
-浏览器打开 `http://localhost:3000`，所有前端接口通过 `/api → Gateway → 各服务` 完成路由。
-
----
-
-### 最小启动（仅 Person 服务，跳过 Gateway）
-
-仅调试 Person / Chat / Tool 相关功能时，可临时绕过 Gateway：
-
-```bash
-# 终端 1 — Person 服务
-pnpm dev:person:file
-
-# 终端 2 — 临时修改前端代理目标（仅限本地调试，不要提交）
-# apps/web/vite.config.ts 中将 target 改回 http://localhost:8081
-pnpm dev:web
-```
-
-> ⚠️ 注意：此模式下 Company 相关接口（/companies/*）无法访问。正常开发请使用标准启动。
+浏览器打开 `http://localhost:3000`，所有接口通过 `/api → Gateway → 各服务` 路由。
 
 ---
 
@@ -342,15 +376,22 @@ PostgreSQL（:5432）+ pgvector
 ### 启动
 
 ```bash
-pnpm dev:person          # 启动 Person 服务（数据库模式，:8081）
-pnpm dev:person:file     # 启动 Person 服务（文件存储模式，:8081）
-pnpm dev:company         # 启动 Company 服务（:8083）
-pnpm dev:gateway         # 启动 Gateway（:8080）
-pnpm dev:worker          # 启动 Worker Engine（:8082，后台调度，无需前端访问）
-pnpm dev:web             # 启动前端 UI（:3000）
+# ── 数据库模式 ─────────────────────────────────────────────
+pnpm dev:person          # Person 服务（数据库，:8081）
+pnpm dev:company         # Company 服务（数据库，:8083）
+pnpm dev:worker          # Worker Engine（数据库，:8082）
+
+# ── 文件模式（无需数据库）──────────────────────────────────
+pnpm dev:person:file     # Person 服务（文件，:8081）
+pnpm dev:company:file    # Company 服务（文件，:8083）
+pnpm dev:worker:file     # Worker Engine（文件，:8082）
+
+# ── 通用 ───────────────────────────────────────────────────
+pnpm dev:gateway         # Gateway（:8080，两种模式通用）
+pnpm dev:web             # 前端 UI（:3000）
 ```
 
-> 推荐启动顺序：person → company → gateway → web
+> 推荐启动顺序：person → company → (worker) → gateway → web
 
 ### 数据库
 
