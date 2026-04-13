@@ -29,7 +29,7 @@ async function bootstrap() {
   app.enableCors()
 
   const port = parseInt(process.env.COMPANY_PORT ?? '8083', 10)
-  await app.listen(port)
+  await app.listen(port, '0.0.0.0')
   console.log(`[company-service] Running on :${port}`)
 }
 

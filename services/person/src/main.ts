@@ -38,7 +38,9 @@ async function bootstrap() {
   app.enableCors()
 
   const port = process.env.PERSON_PORT || 8081
-  await app.listen(port)
+  // 显式绑定 0.0.0.0（IPv4），避免 Windows 上 Node.js 18+ 默认走 IPv6 dual-stack
+  // 导致 gateway 以 localhost→::1 连接时命中其他进程
+  await app.listen(port, '0.0.0.0')
   console.log(`[person-service] running on port ${port}`)
 }
 

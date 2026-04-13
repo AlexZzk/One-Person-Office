@@ -26,7 +26,7 @@ async function bootstrap() {
   app.enableCors()
 
   const port = process.env.WORKER_ENGINE_PORT || 8082
-  await app.listen(port)
+  await app.listen(port, '0.0.0.0')
   console.log(`[worker-engine] running on port ${port}`)
 }
 

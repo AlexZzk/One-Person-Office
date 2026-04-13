@@ -30,14 +30,16 @@ async function bootstrap() {
   app.enableCors({ origin: true, credentials: true })
 
   // ── 下游服务地址 ─────────────────────────────────────────────────────────────
-  // 本地开发使用 localhost；Docker 部署时由 docker-compose 注入容器内服务名
-  // 兼容旧变量名 EMPLOYEE_SERVICE_URL（.env.example 历史命名）
+  // 默认使用 127.0.0.1（显式 IPv4），避免 Windows 上 Node.js 18+ 将 localhost
+  // 解析为 ::1（IPv6）时命中端口上其他进程导致 Parse Error。
+  // Docker 部署时由 docker-compose 注入服务名（如 http://person:8081）。
+  // 兼容旧变量名 EMPLOYEE_SERVICE_URL（.env.example 历史命名）。
   const personUrl =
     process.env.PERSON_SERVICE_URL ??
     process.env.EMPLOYEE_SERVICE_URL ??
-    'http://localhost:8081'
-  const companyUrl = process.env.COMPANY_SERVICE_URL ?? 'http://localhost:8083'
-  const workerUrl = process.env.WORKER_ENGINE_URL ?? 'http://localhost:8082'
+    'http://127.0.0.1:8081'
+  const companyUrl = process.env.COMPANY_SERVICE_URL ?? 'http://127.0.0.1:8083'
+  const workerUrl = process.env.WORKER_ENGINE_URL ?? 'http://127.0.0.1:8082'
 
   const expressApp = app.getHttpAdapter().getInstance()
 
@@ -107,7 +109,7 @@ async function bootstrap() {
   expressApp.use(makeProxy(workerUrl, 'worker-engine', ['/workers']))
 
   const port = process.env.GATEWAY_PORT ?? 8080
-  await app.listen(port)
+  await app.listen(port, '0.0.0.0')
   console.log(`[gateway-service] running on port ${port}`)
   console.log(`  → person-service:  ${personUrl}`)
   console.log(`  → company-service: ${companyUrl}`)
