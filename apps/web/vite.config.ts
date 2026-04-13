@@ -13,9 +13,11 @@ export default defineConfig({
   server: {
     port: 3000,
     proxy: {
-      // 开发阶段直连 person-service（待 gateway 完善后统一走 /api → 8080）
+      // 开发请求统一走 gateway（8080），再由 gateway 路由到各下游服务
+      // persons/chats/tools → person-service:8081
+      // companies           → company-service:8083
       '/api': {
-        target: 'http://localhost:8081',
+        target: 'http://localhost:8080',
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api/, ''),
       },
