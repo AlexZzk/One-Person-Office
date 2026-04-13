@@ -1,11 +1,11 @@
 // ClawOffice Prisma Schema
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 // 数据库：PostgreSQL
 //   DATABASE_URL=postgresql://clawoffice:password@localhost:5432/clawoffice
 //
 // 初始化：
-//   pnpm db:push           — 同步 schema 到数据库（推荐用于开发）
-//   pnpm db:migrate:dev    — 创建迁移文件（推荐用于生产）
+//   pnpm db:push           - 同步 schema 到数据库（推荐用于开发）
+//   pnpm db:migrate:dev    - 创建迁移文件（推荐用于生产）
 //
 // 无数据库模式：
 //   设置 STORAGE_ADAPTER=file，系统以 JSON 文件方式运行
@@ -20,25 +20,25 @@
 //     CREATE INDEX ON episodic_memories USING ivfflat (embedding vector_cosine_ops);
 //
 // 表结构设计（关注点分离）：
-//   persons           — 人员身份、灵魂性格、在线状态
-//   cognitions        — AI 模型配置（LLM/Embedding 参数，独立于身份）
-//   skills            — 技能列表（独立表，支持多技能管理）
-//   chats             — 聊天会话（独立聊天系统）
-//   chat_messages     — 聊天消息记录
-//   chat_sessions     — 会话主题管理
-//   companies         — 公司组织（由 company-service 管理）
-//   company_members   — 公司成员关系
-//   todo_items        — 任务行动项
-//   episodic_memories — 情节记忆（by company-service 与 worker-engine）
-//   tools             — 工具注册表
-//   workspace_*       — 工作空间协作
-//   project_*         — 项目文档管理
+//   persons           - 人员身份、灵魂性格、在线状态
+//   cognitions        - AI 模型配置（LLM/Embedding 参数，独立于身份）
+//   skills            - 技能列表（独立表，支持多技能管理）
+//   chats             - 聊天会话（独立聊天系统）
+//   chat_messages     - 聊天消息记录
+//   chat_sessions     - 会话主题管理
+//   companies         - 公司组织（由 company-service 管理）
+//   company_members   - 公司成员关系
+//   todo_items        - 任务行动项
+//   episodic_memories - 情节记忆（by company-service 与 worker-engine）
+//   tools             - 工具注册表
+//   workspace_*       - 工作空间协作
+//   project_*         - 项目文档管理
 //
 // 核心设计：Person（人）是基础实体，认知层（Cognition）通过组合方式挂载
 //   - HUMAN：无 Cognition（真实人类自行思考，系统只做身份与状态管理）
 //   - AI：Cognition.mode = LLM（通过大语言模型驱动思考）
 //   - ROBOT：Cognition.mode = RULE（通过规则引擎驱动行为，Phase E4+）
-// ─────────────────────────────────────────────────────────────────────────────
+// -----------------------------------------------------------------------------
 
 generator client {
   provider = "prisma-client-js"
@@ -297,8 +297,8 @@ model ReflectionRecord {
 
   // 反思内容（由 LLM 生成，JSON 解析后存储）
   summary     String   // 发生了什么（1-2句事实描述）
-  insights    String   @default("[]") // JSON: string[] — 提炼的经验与洞察（写入情节记忆）
-  skillDeltas String   @default("[]") // JSON: SkillDelta[] — 技能变化记录
+  insights    String   @default("[]") // JSON: string[] - 提炼的经验与洞察（写入情节记忆）
+  skillDeltas String   @default("[]") // JSON: SkillDelta[] - 技能变化记录
 
   rawOutput  String?  // LLM 原始 JSON 输出（调试用）
   createdAt  DateTime @default(now())
