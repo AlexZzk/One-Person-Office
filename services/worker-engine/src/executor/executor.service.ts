@@ -160,6 +160,8 @@ export class ExecutorService {
       }
       await this.personState.markIdle(person.id).catch(() => {})
       this.logger.log(`[Executor] DONE person=${person.name} todo="${todo.title}"`)
+      // 立即检查并派发下一个待处理 todo，不等待 30s idle-loop 轮询
+      await this.tryDispatchNext(person).catch(() => {})
     }
   }
 
@@ -367,21 +369,48 @@ export class ExecutorService {
 
   // ── 完成通知 ─────────────────────────────────────────────────────────────────
 
-  /** Todo 完成后，在与委派者的 Chat 中发送结果通知 */
+  /**
+   * Todo 完成后发送结果通知。
+   *
+   * 通知优先路由策略：
+   *   1. 若 todo.sourceId 是一个有效的 Chat ID，且 Person 是其参与者
+   *      → 在原始 Chat（任务发起处）回复，保持上下文连贯
+   *   2. 否则回退到与 sourcePersonId 的 Direct Chat
+   */
   private async notifyCompletion(person: DbPersonWithRelations, todo: DbTodo, result: string): Promise<void> {
     if (!todo.sourcePersonId) return  // 无委派者，无需通知
 
     try {
-      const chat = await this.findOrCreateDirectChat(person.id, todo.sourcePersonId)
-      const sessionId = await this.ensureSession(chat.id, person.id)
-
       const sourcePerson = await this.store.findPersonBasic(todo.sourcePersonId)
       const notifyContent = sourcePerson
         ? `@${sourcePerson.name}，任务「${todo.title}」已完成。\n${result}`
         : `任务「${todo.title}」已完成。\n${result}`
 
+      // ── 尝试定位原始 Chat（任务由哪个 Chat 触发的）
+      let targetChatId: string | null = null
+      let sessionId: string | null = null
+
+      if (todo.sourceId) {
+        const sourceChat = await this.store.findChat(todo.sourceId).catch(() => null)
+        if (sourceChat) {
+          // 只在 Person 本身是该 Chat 参与者时才向该 Chat 发消息
+          const isParticipant = sourceChat.participants.some(p => p.personId === person.id)
+          if (isParticipant) {
+            targetChatId = sourceChat.id
+            sessionId = await this.ensureSession(targetChatId, person.id)
+          }
+        }
+      }
+
+      // ── 回退：在与委派者的 Direct Chat 中通知
+      if (!targetChatId) {
+        const chat = await this.findOrCreateDirectChat(person.id, todo.sourcePersonId)
+        targetChatId = chat.id
+        sessionId = await this.ensureSession(targetChatId, person.id)
+      }
+
       await this.store.createChatMessage({
-        chatId: chat.id,
+        chatId: targetChatId,
         sessionId,
         fromPersonId: person.id,
         toPersonId: todo.sourcePersonId,
@@ -390,11 +419,49 @@ export class ExecutorService {
         mentionedIds: [],
         relayDepth: 0,
       })
-      await this.store.touchChat(chat.id)
+      await this.store.touchChat(targetChatId)
 
-      this.logger.log(`[Executor] notified sourcePersonId=${todo.sourcePersonId} about todo="${todo.title}"`)
+      this.logger.log(`[Executor] notified sourcePersonId=${todo.sourcePersonId} chat=${targetChatId} todo="${todo.title}"`)
     } catch (err: any) {
       this.logger.warn(`[Executor] notifyCompletion failed: ${err?.message}`)
+    }
+  }
+
+  /**
+   * 任务完成后立即尝试派发下一个待处理 Todo，避免等待 idle-loop 的 30s 轮询间隔。
+   *
+   * 安全保障：
+   *   - 重新从 DB 加载 Person 以获取最新 activityStatus，确保不会双重派发
+   *   - 使用 setImmediate 防止调用栈溢出（让当前 finally 先完全退出）
+   *   - 任何异常静默忽略，不影响已完成任务的状态
+   */
+  private async tryDispatchNext(person: DbPersonWithRelations): Promise<void> {
+    try {
+      const pending = await this.store.findTodos(person.id, 'pending')
+      if (pending.length === 0) return
+
+      const now = new Date()
+      const ready = pending.filter(t => !t.dueAt || new Date(t.dueAt) <= now)
+      if (ready.length === 0) return
+
+      // 重新加载 Person，确认 activityStatus 为 idle（避免与 idle-loop 竞争）
+      const fresh = await this.store.findPerson(person.id)
+      if (!fresh || fresh.activityStatus !== 'idle' || !fresh.cognition) return
+
+      const next = ready.reduce((best, t) => t.priority > best.priority ? t : best, ready[0])
+
+      this.logger.log(`[Executor] auto-dispatch next todo="${next.title}" person=${fresh.name}`)
+      await this.personState.markBusy(fresh.id, next.title)
+      await this.store.updateTodo(next.id, { status: 'in_progress', startedAt: new Date() })
+
+      // setImmediate：在当前 finally 块退出后再启动，防止调用栈深度堆积
+      setImmediate(() => {
+        this.execute(fresh as DbPersonWithRelations, next).catch(err => {
+          this.logger.warn(`[Executor] auto-dispatch execute failed: ${err?.message}`)
+        })
+      })
+    } catch (err: any) {
+      this.logger.warn(`[Executor] tryDispatchNext error: ${err?.message}`)
     }
   }
 
