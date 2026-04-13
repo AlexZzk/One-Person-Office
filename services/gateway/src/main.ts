@@ -36,6 +36,7 @@ async function bootstrap() {
     process.env.EMPLOYEE_SERVICE_URL ??
     'http://localhost:8081'
   const companyUrl = process.env.COMPANY_SERVICE_URL ?? 'http://localhost:8083'
+  const workerUrl = process.env.WORKER_ENGINE_URL ?? 'http://localhost:8082'
 
   const expressApp = app.getHttpAdapter().getInstance()
 
@@ -57,19 +58,23 @@ async function bootstrap() {
   // ── 路由表 ───────────────────────────────────────────────────────────────────
   // person-service:  /persons  /chats  /tools
   // company-service: /companies
+  // worker-engine:   /workers
   const personProxy = makeProxy(personUrl, 'person-service')
   const companyProxy = makeProxy(companyUrl, 'company-service')
+  const workerProxy = makeProxy(workerUrl, 'worker-engine')
 
   expressApp.use('/persons', personProxy)
   expressApp.use('/chats', personProxy)
   expressApp.use('/tools', personProxy)
   expressApp.use('/companies', companyProxy)
+  expressApp.use('/workers', workerProxy)
 
   const port = process.env.GATEWAY_PORT ?? 8080
   await app.listen(port)
   console.log(`[gateway-service] running on port ${port}`)
   console.log(`  → person-service:  ${personUrl}`)
   console.log(`  → company-service: ${companyUrl}`)
+  console.log(`  → worker-engine:   ${workerUrl}`)
 }
 
 bootstrap()
