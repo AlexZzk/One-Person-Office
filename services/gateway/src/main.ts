@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'fs'
 import { resolve } from 'path'
+import * as https from 'https'
 
 // ── 加载 .env 文件 ────────────────────────────────────────────────────────────
 const repoRoot = resolve(__dirname, '..', '..', '..') // src/ 或 dist/ → monorepo root
@@ -40,10 +41,40 @@ async function bootstrap() {
 
   const expressApp = app.getHttpAdapter().getInstance()
 
-  const makeProxy = (target: string, label: string) =>
-    createProxyMiddleware({
+  /**
+   * 创建反向代理中间件
+   *
+   * ⚠️ 重要：使用 pathFilter 而非 app.use(path, proxy) 的原因：
+   *   Express 在 app.use('/persons', proxy) 时会从 req.url 中裁掉 '/persons'，
+   *   导致 person-service 收到 '/123' 而非 '/persons/123'，产生 404。
+   *   改用 app.use(proxy) + pathFilter，Express 不裁路径，下游服务收到完整路径。
+   *
+   * 同时支持 HTTP / HTTPS 下游：
+   *   - HTTP 目标：直接转发
+   *   - HTTPS 目标：附加 https.Agent，关闭证书验证（支持自签证书，适合开发/内网）
+   */
+  const makeProxy = (
+    target: string,
+    label: string,
+    matchPrefixes: string[],
+  ) => {
+    const isHttps = target.startsWith('https://')
+
+    return createProxyMiddleware({
       target,
       changeOrigin: true,
+
+      // pathFilter 决定哪些请求交由此代理处理
+      // 使用函数形式精确控制：精确匹配 或 前缀+斜杠，避免误匹配
+      pathFilter: (pathname: string) =>
+        matchPrefixes.some(p => pathname === p || pathname.startsWith(p + '/')),
+
+      // HTTPS 下游支持：关闭证书验证（开发环境自签证书 / 内网服务）
+      ...(isHttps && {
+        secure: false,
+        agent: new https.Agent({ rejectUnauthorized: false }),
+      }),
+
       on: {
         error: (err: Error, _req: any, res: any) => {
           console.error(`[gateway] ${label} proxy error: ${err.message}`)
@@ -54,20 +85,18 @@ async function bootstrap() {
         },
       },
     })
+  }
 
   // ── 路由表 ───────────────────────────────────────────────────────────────────
+  // 注意：不在 app.use 上写路径前缀，所有路径识别交由 pathFilter 处理
+  //
   // person-service:  /persons  /chats  /tools
   // company-service: /companies
   // worker-engine:   /workers
-  const personProxy = makeProxy(personUrl, 'person-service')
-  const companyProxy = makeProxy(companyUrl, 'company-service')
-  const workerProxy = makeProxy(workerUrl, 'worker-engine')
-
-  expressApp.use('/persons', personProxy)
-  expressApp.use('/chats', personProxy)
-  expressApp.use('/tools', personProxy)
-  expressApp.use('/companies', companyProxy)
-  expressApp.use('/workers', workerProxy)
+  // 剩余 (/health)：由 NestJS HealthModule 直接响应
+  expressApp.use(makeProxy(personUrl, 'person-service', ['/persons', '/chats', '/tools']))
+  expressApp.use(makeProxy(companyUrl, 'company-service', ['/companies']))
+  expressApp.use(makeProxy(workerUrl, 'worker-engine', ['/workers']))
 
   const port = process.env.GATEWAY_PORT ?? 8080
   await app.listen(port)
