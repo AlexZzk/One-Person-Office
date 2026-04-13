@@ -33,6 +33,21 @@
 
 ## 2. 首次安装
 
+### Windows 特别说明
+
+在 Windows 上首次运行前，**必须**在 Windows 本机执行一次 `pnpm db:generate`，让 Prisma 下载 Windows 版查询引擎（`query-engine-windows.exe`）：
+
+```bash
+# Windows 上首次运行，务必执行（需要网络下载约 30MB 二进制文件）
+pnpm db:generate
+```
+
+> **为什么需要这一步？**
+> Prisma 的查询引擎是平台相关的原生二进制文件。当其他开发者在 Linux/Mac 上运行 `prisma generate`，只会生成 Linux/Mac 版二进制。Windows 版（`query-engine-windows.exe`）必须在 Windows 上执行 `prisma generate` 才会下载到本地。
+>
+> 如果跳过此步骤，会出现：
+> `Prisma Client could not locate the Query Engine for runtime "windows"`
+
 ```bash
 # 1. 进入项目根目录
 cd ClawOffice

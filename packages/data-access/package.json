@@ -6,7 +6,7 @@
   "types": "dist/index.d.ts",
   "scripts": {
     "build": "tsc",
-    "db:generate": "cross-env PRISMA_ENGINES_SKIP_DOWNLOAD=1 prisma generate",
+    "db:generate": "prisma generate",
     "db:migrate": "cross-env PRISMA_ENGINES_SKIP_DOWNLOAD=1 prisma migrate deploy",
     "db:migrate:dev": "cross-env PRISMA_ENGINES_SKIP_DOWNLOAD=1 prisma migrate dev",
     "db:push": "cross-env PRISMA_ENGINES_SKIP_DOWNLOAD=1 prisma db push && cross-env PRISMA_ENGINES_SKIP_DOWNLOAD=1 prisma generate",

@@ -77,7 +77,15 @@ async function bootstrap() {
 
       on: {
         error: (err: Error, _req: any, res: any) => {
-          console.error(`[gateway] ${label} proxy error: ${err.message}`)
+          const code = (err as NodeJS.ErrnoException).code
+          // 区分常见错误类型，方便排查
+          if (code === 'ECONNREFUSED') {
+            console.error(`[gateway] ${label} ✗ ECONNREFUSED — 服务未启动或端口错误: ${target}`)
+          } else if (err.message.includes('Parse Error')) {
+            console.error(`[gateway] ${label} ✗ Parse Error — 协议不匹配（目标可能需要 https://）: ${target}`)
+          } else {
+            console.error(`[gateway] ${label} ✗ ${code ?? 'ERROR'}: ${err.message}`)
+          }
           if (!res.headersSent) {
             res.writeHead(502, { 'Content-Type': 'application/json' })
             res.end(JSON.stringify({ statusCode: 502, message: `${label} unavailable` }))
