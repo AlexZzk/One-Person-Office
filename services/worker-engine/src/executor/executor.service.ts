@@ -397,7 +397,7 @@ export class ExecutorService {
           const isParticipant = sourceChat.participants.some(p => p.personId === person.id)
           if (isParticipant) {
             targetChatId = sourceChat.id
-            sessionId = await this.ensureSession(targetChatId, person.id)
+            sessionId = await this.ensureSession(sourceChat.id, person.id)
           }
         }
       }
@@ -406,8 +406,11 @@ export class ExecutorService {
       if (!targetChatId) {
         const chat = await this.findOrCreateDirectChat(person.id, todo.sourcePersonId)
         targetChatId = chat.id
-        sessionId = await this.ensureSession(targetChatId, person.id)
+        sessionId = await this.ensureSession(chat.id, person.id)
       }
+
+      // targetChatId 经过上面两条路径后必然为 string（逻辑保证），TS 需要显式守卫
+      if (!targetChatId) return
 
       await this.store.createChatMessage({
         chatId: targetChatId,

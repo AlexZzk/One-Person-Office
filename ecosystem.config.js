@@ -11,9 +11,9 @@
 module.exports = {
   apps: [
     {
-      name: 'claw-employee',
+      name: 'claw-person',
       script: 'dist/main.js',
-      cwd: './services/employee',
+      cwd: './services/person',
       env_file: '../../.env',
       watch: false,
       instances: 1,

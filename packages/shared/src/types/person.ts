@@ -69,7 +69,7 @@ export interface Skill {
 // 驱动 Worker 执行引擎的工作循环
 
 export type TodoSourceType = 'COMMAND' | 'DELEGATION' | 'REFLECTION' | 'SCHEDULE' | 'SELF'
-export type TodoStatus = 'pending' | 'in_progress' | 'done' | 'cancelled' | 'deferred'
+export type TodoStatus = 'pending' | 'in_progress' | 'done' | 'cancelled' | 'deferred' | 'waiting_reply'
 
 export interface TodoItem {
   id: string

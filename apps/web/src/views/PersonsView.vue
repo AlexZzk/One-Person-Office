@@ -127,7 +127,7 @@
               {{ cogTypeLabel(person.cognitiveType) }}
             </el-tag>
             <el-tag :type="statusTagType" size="small">{{ statusLabel }}</el-tag>
-            <el-tag :type="activityTagType" size="small">{{ person.state.activityStatus }}</el-tag>
+            <el-tag :type="activityTagType" size="small">{{ activityStatusLabel }}</el-tag>
           </div>
         </div>
         <div class="hero-actions">
@@ -746,7 +746,13 @@ const sidebarFiltered = computed(() => {
   return list
 })
 
-const person = computed(() => store.current)
+// 优先从 store.list 取（随 refreshAll 15s 轮询更新 activityStatus），
+// 回退到 store.current（首次加载 / list 还没有时）
+const person = computed(() =>
+  selectedId.value
+    ? (store.list.find(p => p.id === selectedId.value) ?? store.current)
+    : store.current
+)
 
 const detailTabs = [
   { key: 'info',      label: '资料',    icon: '📋' },
@@ -982,6 +988,17 @@ const activityTagType = computed(() => {
     offline: '',
   }
   return map[person.value?.state.activityStatus ?? ''] ?? ''
+})
+
+const activityStatusLabel = computed(() => {
+  const map: Record<string, string> = {
+    idle:       '空闲',
+    busy:       '执行中',
+    reflecting: '反思中',
+    wandering:  '游荡中',
+    offline:    '离线',
+  }
+  return map[person.value?.state.activityStatus ?? ''] ?? person.value?.state.activityStatus ?? '离线'
 })
 
 // ── Navigation ───────────────────────────────────────────────────────────────
@@ -1471,10 +1488,15 @@ onUnmounted(() => {
   flex-shrink: 0;
   background: var(--color-border);
 }
-.sp-dot.idle       { background: #94A3B8; }
-.sp-dot.busy       { background: #F59E0B; }
-.sp-dot.reflecting { background: #22C55E; }
-.sp-dot.offline    { background: #E5E7EB; }
+.sp-dot.idle       { background: #22C55E; }
+.sp-dot.busy       { background: #F59E0B; animation: sp-pulse 1.4s ease-in-out infinite; }
+.sp-dot.reflecting { background: #8B5CF6; animation: sp-pulse 1.4s ease-in-out infinite; }
+.sp-dot.offline    { background: #D1D5DB; }
+
+@keyframes sp-pulse {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.4; }
+}
 
 .split-sidebar-bottom {
   border-top: 1px solid var(--color-border);
