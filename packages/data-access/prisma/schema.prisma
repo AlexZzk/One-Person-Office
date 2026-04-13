@@ -1,44 +1,44 @@
 // ClawOffice Prisma Schema
-// ─────────────────────────────────────────────────────────────────────────────
-// 数据库：PostgreSQL
+// -----------------------------------------------------------------------------
+// 数据库:PostgreSQL
 //   DATABASE_URL=postgresql://clawoffice:password@localhost:5432/clawoffice
 //
-// 初始化：
-//   pnpm db:push           — 同步 schema 到数据库（推荐用于开发）
-//   pnpm db:migrate:dev    — 创建迁移文件（推荐用于生产）
+// 初始化:
+//   pnpm db:push           - 同步 schema 到数据库(推荐用于开发)
+//   pnpm db:migrate:dev    - 创建迁移文件(推荐用于生产)
 //
-// 无数据库模式：
-//   设置 STORAGE_ADAPTER=file，系统以 JSON 文件方式运行
-//   记忆功能在此模式下不可用，其他功能不受影响
+// 无数据库模式:
+//   设置 STORAGE_ADAPTER=file,系统以 JSON 文件方式运行
+//   记忆功能在此模式下不可用,其他功能不受影响
 //
-// pgvector（向量搜索，Phase E2 情节记忆）：
-//   embedding 列通过独立 SQL 脚本添加，不在 Prisma schema 中声明
-//   （避免 Unsupported 类型导致 db:push 失败）
-//   手动执行：
+// pgvector(向量搜索,Phase E2 情节记忆):
+//   embedding 列通过独立 SQL 脚本添加,不在 Prisma schema 中声明
+//   (避免 Unsupported 类型导致 db:push 失败)
+//   手动执行:
 //     CREATE EXTENSION IF NOT EXISTS vector;
 //     ALTER TABLE episodic_memories ADD COLUMN IF NOT EXISTS embedding vector(1536);
 //     CREATE INDEX ON episodic_memories USING ivfflat (embedding vector_cosine_ops);
 //
-// 表结构设计（关注点分离）：
-//   persons           — 人员身份、灵魂性格、在线状态
-//   cognitions        — AI 模型配置（LLM/Embedding 参数，独立于身份）
-//   skills            — 技能列表（独立表，支持多技能管理）
-//   chats             — 聊天会话（独立聊天系统）
-//   chat_messages     — 聊天消息记录
-//   chat_sessions     — 会话主题管理
-//   companies         — 公司组织（由 company-service 管理）
-//   company_members   — 公司成员关系
-//   todo_items        — 任务行动项
-//   episodic_memories — 情节记忆（by company-service 与 worker-engine）
-//   tools             — 工具注册表
-//   workspace_*       — 工作空间协作
-//   project_*         — 项目文档管理
+// 表结构设计(关注点分离):
+//   persons           - 人员身份,灵魂性格,在线状态
+//   cognitions        - AI 模型配置(LLM/Embedding 参数,独立于身份)
+//   skills            - 技能列表(独立表,支持多技能管理)
+//   chats             - 聊天会话(独立聊天系统)
+//   chat_messages     - 聊天消息记录
+//   chat_sessions     - 会话主题管理
+//   companies         - 公司组织(由 company-service 管理)
+//   company_members   - 公司成员关系
+//   todo_items        - 任务行动项
+//   episodic_memories - 情节记忆(by company-service 与 worker-engine)
+//   tools             - 工具注册表
+//   workspace_*       - 工作空间协作
+//   project_*         - 项目文档管理
 //
-// 核心设计：Person（人）是基础实体，认知层（Cognition）通过组合方式挂载
-//   - HUMAN：无 Cognition（真实人类自行思考，系统只做身份与状态管理）
-//   - AI：Cognition.mode = LLM（通过大语言模型驱动思考）
-//   - ROBOT：Cognition.mode = RULE（通过规则引擎驱动行为，Phase E4+）
-// ─────────────────────────────────────────────────────────────────────────────
+// 核心设计:Person(人)是基础实体,认知层(Cognition)通过组合方式挂载
+//   - HUMAN:无 Cognition(真实人类自行思考,系统只做身份与状态管理)
+//   - AI:Cognition.mode = LLM(通过大语言模型驱动思考)
+//   - ROBOT:Cognition.mode = RULE(通过规则引擎驱动行为,Phase E4+)
+// -----------------------------------------------------------------------------
 
 generator client {
   provider = "prisma-client-js"
@@ -64,18 +64,18 @@ model Person {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  // Identity（身份标识）：这个人「叫什么、是谁」的客观事实
+  // Identity(身份标识):这个人"叫什么,是谁"的客观事实
   name          String
   role          String
   avatarAssetId String?
 
-  // SOUL（灵魂）：这个人「是什么样的人」的性格核心
+  // SOUL(灵魂):这个人"是什么样的人"的性格核心
   backstory          String?
   personality        String   @default("[]")   // JSON 数组: ["严谨","好奇"]
   values             String   @default("[]")   // JSON 数组: ["效率优先"]
   communicationStyle String?
 
-  // 状态层（State）
+  // 状态层(State)
   activityStatus  String   @default("offline")
   currentActivity String?
   isOnline        Boolean  @default(false)
@@ -87,13 +87,13 @@ model Person {
   // 市场模块预留
   isTransferable Boolean @default(true)
 
-  // Phase E2：记忆系统
-  memoryEnabled    Boolean @default(false)    // 是否启用跨会话记忆检索（默认关闭）
-  episodicMemoryNs String?                   // 记忆命名空间（将来用于多租户隔离）
+  // Phase E2:记忆系统
+  memoryEnabled    Boolean @default(false)    // 是否启用跨会话记忆检索(默认关闭)
+  episodicMemoryNs String?                   // 记忆命名空间(将来用于多租户隔离)
   semanticMemoryNs String?
 
-  // Phase E3：反思系统
-  reflectionEnabled Boolean @default(false)  // 是否启用 Session 结束后的自动反思（默认关闭）
+  // Phase E3:反思系统
+  reflectionEnabled Boolean @default(false)  // 是否启用 Session 结束后的自动反思(默认关闭)
 
   // 关联
   skills             Skill[]
@@ -110,14 +110,14 @@ model Person {
 }
 
 // =============================================================================
-// Chat 模块（Person-to-Person & 群聊）
+// Chat 模块(Person-to-Person & 群聊)
 // =============================================================================
 
 model Chat {
   id        String   @id @default(cuid())
   type      String   @default("direct")  // "direct" | "group"
   name      String?
-  // 若设置，则为该公司的官方团队群聊（Company Group Chat）
+  // 若设置,则为该公司的官方团队群聊(Company Group Chat)
   companyId String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -184,7 +184,7 @@ model ChatMessage {
 }
 
 // =============================================================================
-// 认知层（Cognition）
+// 认知层(Cognition)
 // =============================================================================
 
 model Cognition {
@@ -194,7 +194,7 @@ model Cognition {
   mode        String @default("LLM")       // "LLM" | "RULE"
   modelSource String @default("personal")  // "personal" | "company"
 
-  // 主对话模型（LLM 模式）
+  // 主对话模型(LLM 模式)
   llmProvider      String?
   llmModel         String?
   llmToken         String?
@@ -207,18 +207,18 @@ model Cognition {
   customBypassProxy Boolean  @default(false)
   customNoProxy     String?
 
-  // 审视模型（心跳/自主性检测，E4+）
+  // 审视模型(心跳/自主性检测,E4+)
   watchProvider  String?
   watchModel     String?
   watchToken     String?
   watchBaseUrl   String?
 
-  // RULE 模式字段（E4+）
+  // RULE 模式字段(E4+)
   ruleConfig String?
 
-  // Phase E2：个人 Embedding 配置（可选，覆盖系统默认）
-  // 优先级：Person 配置 > 系统 .env 配置
-  embeddingProvider String?   // "openai" | "custom"；null = 使用系统默认
+  // Phase E2:个人 Embedding 配置(可选,覆盖系统默认)
+  // 优先级:Person 配置 > 系统 .env 配置
+  embeddingProvider String?   // "openai" | "custom";null = 使用系统默认
   embeddingModel    String?   // e.g. "text-embedding-3-small"
   embeddingToken    String?   // Embedding API Key
   embeddingBaseUrl  String?   // custom embedding endpoint (Ollama 等)
@@ -245,16 +245,16 @@ model Skill {
 }
 
 // =============================================================================
-// 注：旧版 Conversation / Message 表已移除。
-// 聊天数据统一使用 Chat / ChatSession / ChatMessage 体系（见上方 Chat 模块）。
+// 注:旧版 Conversation / Message 表已移除.
+// 聊天数据统一使用 Chat / ChatSession / ChatMessage 体系(见上方 Chat 模块).
 // =============================================================================
 
 // =============================================================================
-// Phase E2：情节记忆（Episodic Memory）
+// Phase E2:情节记忆(Episodic Memory)
 //
-// embedding 向量列不在此处声明，需通过独立 SQL 脚本添加（见文件顶部注释）。
-// 原因：Prisma 的 Unsupported("vector(1536)") 类型会导致 db:push 协议错误。
-// PrismaStore 已通过原始 SQL 处理向量的读写，移除此字段不影响功能。
+// embedding 向量列不在此处声明,需通过独立 SQL 脚本添加(见文件顶部注释).
+// 原因:Prisma 的 Unsupported("vector(1536)") 类型会导致 db:push 协议错误.
+// PrismaStore 已通过原始 SQL 处理向量的读写,移除此字段不影响功能.
 // =============================================================================
 
 model EpisodicMemory {
@@ -262,16 +262,16 @@ model EpisodicMemory {
   personId   String
 
   // 来源追踪
-  sourceType String   // "chat_session" | "reflection"（E3 写入）
+  sourceType String   // "chat_session" | "reflection"(E3 写入)
   sourceId   String   // ChatSession.id 或 ReflectionRecord.id
   chatId     String?  // 便于追溯原始对话
 
   // 内容
-  summary    String   // LLM 生成的摘要（人类可读）
+  summary    String   // LLM 生成的摘要(人类可读)
 
   // 检索权重
-  importance  Float    @default(0.5)   // 0-1，Reflection 可提升重要记忆
-  accessCount Int      @default(0)     // 被检索次数（将来用于记忆强化）
+  importance  Float    @default(0.5)   // 0-1,Reflection 可提升重要记忆
+  accessCount Int      @default(0)     // 被检索次数(将来用于记忆强化)
   accessedAt  DateTime?                // 最近检索时间
 
   createdAt  DateTime @default(now())
@@ -283,7 +283,7 @@ model EpisodicMemory {
 }
 
 // =============================================================================
-// Phase E3：反思记录
+// Phase E3:反思记录
 // =============================================================================
 
 model ReflectionRecord {
@@ -295,12 +295,12 @@ model ReflectionRecord {
   sourceId   String   // ChatSession.id 或 TodoItem.id
   chatId     String?  // 便于追溯原始对话
 
-  // 反思内容（由 LLM 生成，JSON 解析后存储）
-  summary     String   // 发生了什么（1-2句事实描述）
-  insights    String   @default("[]") // JSON: string[] — 提炼的经验与洞察（写入情节记忆）
-  skillDeltas String   @default("[]") // JSON: SkillDelta[] — 技能变化记录
+  // 反思内容(由 LLM 生成,JSON 解析后存储)
+  summary     String   // 发生了什么(1-2句事实描述)
+  insights    String   @default("[]") // JSON: string[] - 提炼的经验与洞察(写入情节记忆)
+  skillDeltas String   @default("[]") // JSON: SkillDelta[] - 技能变化记录
 
-  rawOutput  String?  // LLM 原始 JSON 输出（调试用）
+  rawOutput  String?  // LLM 原始 JSON 输出(调试用)
   createdAt  DateTime @default(now())
 
   person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
@@ -325,16 +325,16 @@ model Tool {
   handlerType  String   @default("builtin") // "builtin" | "webhook"
   handlerUrl   String?  // handlerType=webhook 时填写
 
-  // Schema（JSON 字符串）
+  // Schema(JSON 字符串)
   inputSchema  String   @default("{}")
   outputSchema String   @default("{}")
-  configSchema String   @default("{}") // 授权给 Person 时需填写的配置项声明（账号、密钥等）
+  configSchema String   @default("{}") // 授权给 Person 时需填写的配置项声明(账号,密钥等)
 
-  // 额外配置（JSON：timeout, env[]）
+  // 额外配置(JSON:timeout, env[])
   config       String   @default("{}")
 
   enabled      Boolean  @default(true)
-  builtIn      Boolean  @default(false) // true = 随系统内置，不可删除
+  builtIn      Boolean  @default(false) // true = 随系统内置,不可删除
 
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -349,7 +349,7 @@ model PersonToolAuthorization {
   id        String   @id @default(cuid())
   personId  String
   toolId    String
-  config    String   @default("{}") // JSON: Person 填写的工具配置（账号/密钥等，加密存储）
+  config    String   @default("{}") // JSON: Person 填写的工具配置(账号/密钥等,加密存储)
   grantedAt DateTime @default(now())
 
   person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
@@ -364,7 +364,7 @@ model PersonToolAuthorization {
 model ToolExecution {
   id        String    @id @default(cuid())
   toolId    String
-  personId  String?   // null = 直接调用（非 Person 触发）
+  personId  String?   // null = 直接调用(非 Person 触发)
   input     String    @default("{}")  // JSON
   output    String?                   // JSON ToolOutput
   status    String    @default("pending") // "pending"|"running"|"success"|"error"
@@ -381,7 +381,7 @@ model ToolExecution {
 }
 
 // =============================================================================
-// Phase E4：行为日志
+// Phase E4:行为日志
 // =============================================================================
 
 model BehaviorLog {
@@ -399,7 +399,7 @@ model BehaviorLog {
 }
 
 // =============================================================================
-// Action 层：TodoItem
+// Action 层:TodoItem
 // =============================================================================
 
 model TodoItem {
@@ -418,7 +418,7 @@ model TodoItem {
   interruptable Boolean   @default(true)
   dueAt         DateTime?
 
-  // ask_colleague 动作使用：任务挂起等待某个 Chat 中的回复时记录该 chatId
+  // ask_colleague 动作使用:任务挂起等待某个 Chat 中的回复时记录该 chatId
   waitingChatId String?
 
   createdAt   DateTime  @default(now())
@@ -533,8 +533,8 @@ model WorkspaceReview {
 
 // =============================================================================
 // 项目模块 Phase P1
-// 项目（Project）是公司共享工作空间中的核心工作单元。
-// AI Person 可以 clone 项目到个人工作空间进行开发，完成后通过 PR 合入共享空间。
+// 项目(Project)是公司共享工作空间中的核心工作单元.
+// AI Person 可以 clone 项目到个人工作空间进行开发,完成后通过 PR 合入共享空间.
 // =============================================================================
 
 // 公司共享项目
@@ -555,7 +555,7 @@ model Project {
   @@map("projects")
 }
 
-// 项目文档（公司共享版本，是 source of truth）
+// 项目文档(公司共享版本,是 source of truth)
 model ProjectDocument {
   id                String   @id @default(cuid())
   projectId         String
@@ -574,14 +574,14 @@ model ProjectDocument {
   @@map("project_documents")
 }
 
-// 个人工作空间中的项目副本（Person clone 后产生）
+// 个人工作空间中的项目副本(Person clone 后产生)
 model PersonalProjectCopy {
   id                  String   @id @default(cuid())
   projectId           String
   companyId           String
   personId            String
-  workspaceSnapshotId String?  // 关联 WorkspaceSnapshot（clone 时的基线）
-  branch              String   // 个人开发分支，如 task/{copyId}
+  workspaceSnapshotId String?  // 关联 WorkspaceSnapshot(clone 时的基线)
+  branch              String   // 个人开发分支,如 task/{copyId}
   // "active" | "pr_submitted" | "merged" | "closed"
   status              String   @default("active")
   clonedAt            DateTime @default(now())
@@ -595,11 +595,11 @@ model PersonalProjectCopy {
   @@map("personal_project_copies")
 }
 
-// 个人工作空间中的文档版本（可编辑，与原版本独立）
+// 个人工作空间中的文档版本(可编辑,与原版本独立)
 model PersonalDocument {
   id            String   @id @default(cuid())
   copyId        String
-  originalDocId String?  // 对应 ProjectDocument.id（null = 新建文档）
+  originalDocId String?  // 对应 ProjectDocument.id(null = 新建文档)
   title         String
   contentType   String   @default("markdown")
   content       String   @default("")
