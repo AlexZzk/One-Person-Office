@@ -5,6 +5,7 @@
         <el-radio-button value="">全部</el-radio-button>
         <el-radio-button value="pending">待处理</el-radio-button>
         <el-radio-button value="in_progress">进行中</el-radio-button>
+        <el-radio-button value="waiting_reply">等待回复</el-radio-button>
         <el-radio-button value="done">已完成</el-radio-button>
         <el-radio-button value="deferred">已延期</el-radio-button>
       </el-radio-group>
@@ -107,30 +108,33 @@ async function silentLoad() {
 // ── Status helpers (lowercase to match backend) ─────────────────────────────
 
 function statusIcon(status: string) {
-  if (status === 'done')        return '✓'
-  if (status === 'in_progress') return '◐'
-  if (status === 'deferred')    return '⏸'
+  if (status === 'done')          return '✓'
+  if (status === 'in_progress')   return '◐'
+  if (status === 'waiting_reply') return '↩'
+  if (status === 'deferred')      return '⏸'
   return '○'
 }
 
 function statusLabel(status: string) {
   const map: Record<string, string> = {
-    pending:     '待处理',
-    in_progress: '进行中',
-    done:        '已完成',
-    deferred:    '已延期',
-    cancelled:   '已取消',
+    pending:       '待处理',
+    in_progress:   '进行中',
+    waiting_reply: '等待回复',
+    done:          '已完成',
+    deferred:      '已延期',
+    cancelled:     '已取消',
   }
   return map[status] ?? status
 }
 
 function statusTagType(status: string): '' | 'success' | 'warning' | 'info' | 'danger' {
   const map: Record<string, '' | 'success' | 'warning' | 'info' | 'danger'> = {
-    pending:     'info',
-    in_progress: '',
-    done:        'success',
-    deferred:    'warning',
-    cancelled:   'danger',
+    pending:       'info',
+    in_progress:   '',
+    waiting_reply: 'warning',
+    done:          'success',
+    deferred:      'warning',
+    cancelled:     'danger',
   }
   return map[status] ?? 'info'
 }
@@ -244,9 +248,10 @@ async function setStatus(todo: any, status: string) {
   font-size: 13px;
 }
 .status-btn:hover { border-color: var(--color-primary); color: var(--color-primary); }
-.status-done .status-btn     { border-color: var(--color-success); color: var(--color-success); background: rgba(34,197,94,.08); }
-.status-in_progress .status-btn { border-color: var(--color-primary); color: var(--color-primary); }
-.status-deferred .status-btn { border-color: var(--color-warning); color: var(--color-warning); }
+.status-done .status-btn          { border-color: var(--color-success); color: var(--color-success); background: rgba(34,197,94,.08); }
+.status-in_progress .status-btn   { border-color: var(--color-primary); color: var(--color-primary); }
+.status-waiting_reply .status-btn { border-color: #F59E0B; color: #F59E0B; }
+.status-deferred .status-btn      { border-color: var(--color-warning); color: var(--color-warning); }
 
 .todo-info { flex: 1; min-width: 0; }
 
