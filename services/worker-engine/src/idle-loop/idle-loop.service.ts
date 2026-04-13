@@ -137,8 +137,16 @@ export class IdleLoopService implements OnModuleInit, OnModuleDestroy {
       const todos = await this.store.findTodos(person.id, 'pending')
       if (todos.length === 0) return
 
+      // 过滤掉 dueAt 在未来的 Todo（定时任务尚未到执行时间）
+      const now = new Date()
+      const readyTodos = todos.filter(t => !t.dueAt || new Date(t.dueAt) <= now)
+      if (readyTodos.length === 0) {
+        this.logger.debug(`[IdleLoop] person=${person.name} has ${todos.length} pending todo(s) but none are due yet`)
+        return
+      }
+
       // 选最高优先级（priority 数值越大越高）
-      const todo = todos.reduce((best, t) => t.priority > best.priority ? t : best, todos[0])
+      const todo = readyTodos.reduce((best, t) => t.priority > best.priority ? t : best, readyTodos[0])
 
       this.logger.log(`[IdleLoop] dispatching person=${person.name} todo="${todo.title}" (priority=${todo.priority})`)
 

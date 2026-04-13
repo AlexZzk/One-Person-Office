@@ -142,7 +142,24 @@ export class ExecutionCognitionService {
 
     if (toolDescriptions && toolDescriptions.length > 0) {
       lines.push('\n--- Available Tools ---')
+      lines.push('You have access to these tools. Use the exact toolId shown in parentheses:')
       toolDescriptions.forEach(d => lines.push(`• ${d}`))
+      lines.push('')
+      lines.push('IMPORTANT: If your task requires a specific tool NOT listed above, you cannot proceed.')
+      lines.push('Use defer and explain which tool is missing:')
+      lines.push('  <execution>{"action":"defer","reason":"Task requires [tool name] which is not configured for me. Please grant this tool via Tools settings."}</execution>')
+    } else {
+      lines.push('\n--- Tool Capability Notice ---')
+      lines.push('You currently have NO tools configured. This means you CANNOT:')
+      lines.push('  ✗ Write or create files on disk (requires shell-runner tool)')
+      lines.push('  ✗ Execute shell commands (requires shell-runner tool)')
+      lines.push('  ✗ Make HTTP requests (requires http-request tool)')
+      lines.push('  ✗ Send emails or access external services')
+      lines.push('')
+      lines.push('If your task requires any of the above capabilities, you MUST defer with a clear explanation:')
+      lines.push('  <execution>{"action":"defer","reason":"This task requires [specific tool], but no tools are configured for me. Please grant the required tool via Tools settings, then reassign this task."}</execution>')
+      lines.push('Do NOT attempt to describe or simulate tool execution as if it were real.')
+      lines.push('Do NOT mark the task as complete without actually performing the required actions.')
     }
 
     lines.push('\n--- Your Action Options ---')

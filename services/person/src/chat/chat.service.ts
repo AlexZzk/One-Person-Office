@@ -378,21 +378,40 @@ export class ChatService {
         }
       }
 
-      // 处理 action：todo
+      // 处理 action：todo（带重复检测）
       if (action?.type === 'todo' && action.title) {
-        const todo = await this.store.createTodo({
-          personId: recipientId,
-          title: action.title,
-          description: action.description,
-          priority: action.priority ?? 50,
-          status: 'pending',
-          sourceType: 'SELF',
-          sourceId: chatId,
-          sourcePersonId: senderPersonId,
-          interruptable: true,
-          dueAt: null,
-        })
-        this.logger.log(`[CHAT] todo created id=${todo.id} title="${action.title}" for person=${recipientId}`)
+        // 防止重复创建：若相同标题的活跃 todo 已存在则跳过
+        const existingTodos = await this.store.findTodos(recipientId).catch(() => [])
+        const titleNorm = action.title.trim().toLowerCase()
+        const isDuplicate = existingTodos.some(t =>
+          (t.status === 'pending' || t.status === 'in_progress' || t.status === 'waiting_reply') &&
+          t.title.trim().toLowerCase() === titleNorm,
+        )
+
+        if (isDuplicate) {
+          this.logger.log(`[CHAT] todo skipped (duplicate) title="${action.title}" for person=${recipientId}`)
+        } else {
+          // 解析 dueAt（ISO 8601 字符串 → Date，无效值忽略）
+          let dueAt: Date | null = null
+          if (action.dueAt) {
+            const parsed = new Date(action.dueAt)
+            if (!isNaN(parsed.getTime())) dueAt = parsed
+          }
+
+          const todo = await this.store.createTodo({
+            personId: recipientId,
+            title: action.title,
+            description: action.description,
+            priority: action.priority ?? 50,
+            status: 'pending',
+            sourceType: 'SELF',
+            sourceId: chatId,
+            sourcePersonId: senderPersonId,
+            interruptable: true,
+            dueAt,
+          })
+          this.logger.log(`[CHAT] todo created id=${todo.id} title="${action.title}" dueAt=${dueAt?.toISOString() ?? 'none'} for person=${recipientId}`)
+        }
       }
 
       // 处理 action：relay（在同一 Chat 系统内转发；done action 不触发 relay）
@@ -623,6 +642,7 @@ export class ChatService {
       priority?: number
       targetPersonName?: string
       message?: string
+      dueAt?: string
     }
   } {
     // 提取 <action> 块
@@ -648,6 +668,7 @@ export class ChatService {
         priority?: number
         targetPersonName?: string
         message?: string
+        dueAt?: string
       }
       if (parsed.type === 'todo' || parsed.type === 'relay' || parsed.type === 'done') {
         return {
@@ -659,6 +680,7 @@ export class ChatService {
             priority: parsed.priority,
             targetPersonName: parsed.targetPersonName,
             message: parsed.message,
+            dueAt: parsed.dueAt,
           },
         }
       }
