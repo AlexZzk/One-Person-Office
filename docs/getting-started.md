@@ -1,7 +1,7 @@
 # Getting Started — ClawOffice 启动指南
 
 > 持续维护文档：每完成一个模块，对应的启动命令和依赖关系会更新到此处。
-> 当前完成模块：**E1 Person** · **E2 Memory** · **E3 Reflection** · **T1 Tools**
+> 当前完成模块：**E1 Person** · **E2 Memory** · **E3 Reflection** · **T1 Tools** · **Gateway**
 
 ---
 
@@ -64,24 +64,58 @@ pnpm setup
 
 ## 3. 启动服务（日常开发）
 
-### 最小启动（Person 服务 + 前端）
+### 标准启动（Gateway + 所有服务 + 前端）
 
-开两个终端窗口：
+前端所有 API 请求通过 Gateway（:8080）统一路由到各下游服务，**四个终端**依次启动：
 
 ```bash
-# 终端 1 — 后端 Person 服务
+# 终端 1 — Person 服务（:8081）
 pnpm dev:person:file    # 无数据库模式（推荐，数据存文件）
 # 或
 pnpm dev:person         # 数据库模式（需 PostgreSQL 已运行）
 
-# 终端 2 — 前端 UI
+# 终端 2 — Company 服务（:8083）
+pnpm dev:company
+
+# 终端 3 — Gateway（:8080）—— 等 Person / Company 服务启动后再开
+pnpm dev:gateway
+
+# 终端 4 — 前端 UI（:3000）
 pnpm dev:web
 ```
 
-- 后端启动成功：终端显示 `[person-service] running on port 8081`
-- 前端启动成功：终端显示 `➜  Local:   http://localhost:3000/`
+**启动顺序很重要**：Gateway 启动时会验证下游服务，建议先启动 Person / Company 服务，再启动 Gateway。
 
-浏览器打开 `http://localhost:3000`。
+启动成功后的终端输出：
+
+```
+[person-service]  running on port 8081
+[company-service] Running on :8083
+[gateway-service] running on port 8080
+  → person-service:  http://localhost:8081
+  → company-service: http://localhost:8083
+  → worker-engine:   http://localhost:8082
+➜  Local:   http://localhost:3000/
+```
+
+浏览器打开 `http://localhost:3000`，所有前端接口通过 `/api → Gateway → 各服务` 完成路由。
+
+---
+
+### 最小启动（仅 Person 服务，跳过 Gateway）
+
+仅调试 Person / Chat / Tool 相关功能时，可临时绕过 Gateway：
+
+```bash
+# 终端 1 — Person 服务
+pnpm dev:person:file
+
+# 终端 2 — 临时修改前端代理目标（仅限本地调试，不要提交）
+# apps/web/vite.config.ts 中将 target 改回 http://localhost:8081
+pnpm dev:web
+```
+
+> ⚠️ 注意：此模式下 Company 相关接口（/companies/*）无法访问。正常开发请使用标准启动。
 
 ---
 
@@ -269,25 +303,37 @@ pnpm dev:person:file
 
 ## 5. 服务依赖关系
 
-### 当前（E1+E2+E3+T1）
+### 当前（E1+E2+E3+T1+Gateway）
 
 ```
 浏览器（:3000）
-    │  HTTP /api/* 请求（Vite proxy 转发）
+    │  HTTP /api/* 请求（Vite dev proxy 转发，去掉 /api 前缀）
     ▼
-Person 服务（:8081）
-    ├── E1: Person / Cognition / Skills / Chat
-    ├── E2: 情节记忆（Episodic Memory，需 PostgreSQL + pgvector）
-    ├── E3: 反思系统（Reflection，依赖 LLM）
-    └── T1: 工具模块（Tools，从 tools/ 目录加载，DB 可选）
+Gateway（:8080）— 反向代理路由层
+    ├── /persons  /chats  /tools  → Person 服务（:8081）
+    ├── /companies               → Company 服务（:8083）
+    ├── /workers                 → Worker Engine（:8082，后台调度）
+    └── /health                  → Gateway 自身健康检查
+    │
+    ├── Person 服务（:8081）
+    │       ├── E1: Person / Cognition / Skills / Chat
+    │       ├── E2: 情节记忆（Episodic Memory，需 PostgreSQL + pgvector）
+    │       ├── E3: 反思系统（Reflection，依赖 LLM）
+    │       └── T1: 工具模块（Tools，从 tools/ 目录加载，DB 可选）
+    │
+    ├── Company 服务（:8083）
+    │       └── P1: 公司 / 成员 / 工作空间 / 项目管理
+    │
+    └── Worker Engine（:8082，后台，无前端直接调用）
+            └── 每 30s 扫描 idle AI Person → 派发 Todo 自主执行
     │
     ▼  (可选)
 PostgreSQL（:5432）+ pgvector
 ```
 
-**日常开发只需启动 2 个进程**：`dev:person:file` + `dev:web`
+**日常开发需启动 4 个进程**：`dev:person:file` + `dev:company` + `dev:gateway` + `dev:web`
 
-不需要：Docker（可选）、Redis（E4+）、PostgreSQL（文件模式下）
+不需要：Docker（可选）、Redis（E4+）、PostgreSQL（文件模式下不需要）
 
 ---
 
@@ -298,10 +344,13 @@ PostgreSQL（:5432）+ pgvector
 ```bash
 pnpm dev:person          # 启动 Person 服务（数据库模式，:8081）
 pnpm dev:person:file     # 启动 Person 服务（文件存储模式，:8081）
+pnpm dev:company         # 启动 Company 服务（:8083）
+pnpm dev:gateway         # 启动 Gateway（:8080）
+pnpm dev:worker          # 启动 Worker Engine（:8082，后台调度，无需前端访问）
 pnpm dev:web             # 启动前端 UI（:3000）
-pnpm dev:gateway         # 启动 Gateway（:8080，规划中）
-pnpm dev:worker          # 启动 Worker Engine（:8082，规划中）
 ```
+
+> 推荐启动顺序：person → company → gateway → web
 
 ### 数据库
 
@@ -376,12 +425,46 @@ npx playwright install chromium
 
 ### UI 所有接口返回 404
 
-**原因**：Person 服务未启动。
+**原因**：Gateway 或 Person 服务未启动。
 
 **解决**：
 ```bash
-pnpm dev:person:file
+# 按顺序启动
+pnpm dev:person:file   # 终端 1
+pnpm dev:company       # 终端 2
+pnpm dev:gateway       # 终端 3
+pnpm dev:web           # 终端 4
 ```
+
+---
+
+### Gateway 报错：`Parse Error: Expected HTTP/`
+
+**原因**：Gateway 向下游服务发送 HTTP 请求，但收到了非 HTTP 的响应。常见原因：
+
+1. **协议不匹配**：环境变量 `PERSON_SERVICE_URL` / `COMPANY_SERVICE_URL` 配置为 `https://...`，但服务实际运行 HTTP。检查 `.env` 文件，确认 URL 协议与服务实际协议一致。
+2. **下游服务未启动**：Gateway 启动时下游服务尚未就绪。先启动 Person / Company 服务，再启动 Gateway。
+3. **端口冲突**：8081 / 8083 被其他程序占用。
+
+**解决**：
+```bash
+# 检查 .env 中服务 URL 协议（应与服务实际运行协议一致）
+# 正确示例：
+PERSON_SERVICE_URL=http://localhost:8081    # 服务运行 HTTP 时用 http://
+COMPANY_SERVICE_URL=http://localhost:8083
+
+# 如果服务运行 HTTPS（内网 / 反向代理），则用：
+# PERSON_SERVICE_URL=https://your-host:8081
+# Gateway 会自动使用 HTTPS agent（支持自签证书）
+```
+
+---
+
+### Gateway 报错：`ECONNREFUSED`
+
+**原因**：下游服务未在对应端口监听。
+
+**解决**：确认 person-service（:8081）、company-service（:8083）已成功启动后，再启动 gateway。
 
 ---
 
@@ -419,10 +502,10 @@ pnpm db:push
 | 端口 | 服务 | 状态 | 说明 |
 |------|------|------|------|
 | **3000** | 前端 UI（Vite Dev Server） | ✅ 可用 | 浏览器访问入口 |
-| **8081** | Person 服务（NestJS） | ✅ 可用 | /persons/* /tools/* /chats/* API |
-| **8080** | Gateway（NestJS） | 🔜 规划中 | API 路由聚合层 |
-| **8082** | Worker Engine（NestJS） | 🔜 规划中 | 异步任务执行 |
-| **8083** | Company 服务（NestJS） | 🔜 规划中 | 公司/部门管理 |
+| **8080** | Gateway（NestJS） | ✅ 可用 | API 路由聚合层，前端统一入口 |
+| **8081** | Person 服务（NestJS） | ✅ 可用 | /persons /chats /tools（通过 Gateway 访问） |
+| **8083** | Company 服务（NestJS） | ✅ 可用 | /companies（通过 Gateway 访问） |
+| **8082** | Worker Engine（NestJS） | ✅ 可用 | 后台调度，/workers（通过 Gateway 访问） |
 | **5432** | PostgreSQL | 🔜 可选 | 启用数据库时需要 |
 | **6379** | Redis | 🔜 E4+ | 任务队列 |
 
