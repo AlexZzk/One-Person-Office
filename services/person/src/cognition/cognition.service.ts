@@ -98,7 +98,10 @@ export class CognitionService {
 
     // 3. 构建 system prompt
     const companyContext = await this.buildCompanyContext(personId)
-    const basePrompt = await this.buildSystemPrompt(person, companyContext, toolDescriptions)
+    // 加载当前未完成的 Todo，注入到提示词中防止重复创建
+    const activeTodos = await this.store.findTodos(personId).catch(() => [])
+    const pendingTodos = activeTodos.filter(t => t.status === 'pending' || t.status === 'in_progress' || t.status === 'waiting_reply')
+    const basePrompt = await this.buildSystemPrompt(person, companyContext, toolDescriptions, pendingTodos)
     const p2pSuffix  = chatCtx ? this.buildP2PInstruction(chatCtx) : ''
 
     // 3a. 注入情节记忆（仅当 memoryEnabled 且 pgvector 可用时）
@@ -214,7 +217,7 @@ export class CognitionService {
     personality: string
     values: string
     communicationStyle?: string | null
-  }, companyContext: string, toolDescriptions?: string[]): Promise<string> {
+  }, companyContext: string, toolDescriptions?: string[], pendingTodos?: Array<{ title: string; status: string }>): Promise<string> {
     const personality: string[] = JSON.parse(person.personality)
     const values: string[]      = JSON.parse(person.values)
     const override = await this.soulProfileService.resolveSoulOverride(person.id)
@@ -277,10 +280,20 @@ export class CognitionService {
       'Never cite "no database" as a reason to refuse or delay a coding or development task.',
     )
 
-    // Phase T1: 工具能力说明（仅对话模式）
-    // 注意：对话模式下不能直接执行工具。工具执行通过 TODO 任务系统进行。
+    // ── 当前任务队列（防止重复创建 Todo）────────────────────────────────────────
+    if (pendingTodos && pendingTodos.length > 0) {
+      lines.push('\n\n--- Your Current Task Queue ---')
+      lines.push('You already have these tasks recorded. Do NOT create duplicates:')
+      for (const t of pendingTodos) {
+        lines.push(`  [${t.status}] "${t.title}"`)
+      }
+      lines.push('RULE: If someone asks about a task already listed above, report its status — do NOT create a new todo for the same task.')
+      lines.push('RULE: Only create a new <action> todo if the task is genuinely new and not already in the list above.')
+    }
+
+    // Phase T1: 工具能力说明（对话模式）────────────────────────────────────────
     if (toolDescriptions && toolDescriptions.length > 0) {
-      lines.push('\n\n--- File & Tool Work Guidelines ---')
+      lines.push('\n\n--- Tool Work Guidelines ---')
       lines.push('You have access to tools, but they can ONLY be executed through the TODO task system, NOT directly in conversation.')
       lines.push('If you need to create files, run shell commands, or use any tool:')
       lines.push('  1. Tell the user briefly what you will do (1-2 sentences)')
@@ -289,7 +302,30 @@ export class CognitionService {
       lines.push('NEVER show raw shell commands, file paths, or system directories in your chat response.')
       lines.push('NEVER use <spawn>, <command>, <tool>, or any other XML-style tags for tool execution in chat.')
       lines.push('Just say what you will do naturally, then create the todo.')
+      lines.push('If your task requires a specific tool NOT listed in your tool configuration, tell the user which tool is missing and ask them to configure it — do NOT create a todo you cannot execute.')
+    } else {
+      // 没有任何工具配置时，明确告知能力边界
+      lines.push('\n\n--- Tool & Capability Limitations ---')
+      lines.push('You currently have NO tools configured. This means you CANNOT:')
+      lines.push('  ✗ Create or write files on disk (requires shell-runner tool)')
+      lines.push('  ✗ Execute shell commands (requires shell-runner tool)')
+      lines.push('  ✗ Make HTTP requests to external services (requires http-request tool)')
+      lines.push('  ✗ Send emails (requires email tool)')
+      lines.push('If someone asks you to perform any of the above, tell them clearly:')
+      lines.push('  → Which specific tool is needed (e.g. "I need the Shell Execution tool to create this file")')
+      lines.push('  → That they should configure it via the Tools settings')
+      lines.push('Do NOT create a todo for tasks you cannot execute due to missing tools.')
     }
+
+    // ── 定时/提醒任务说明 ──────────────────────────────────────────────────────
+    lines.push('\n\n--- Scheduled & Reminder Tasks ---')
+    lines.push('For time-based requests (reminders, meeting alerts, scheduled follow-ups):')
+    lines.push('  - You CAN handle these by creating a todo with a dueAt time.')
+    lines.push('  - Example for "remind me about the meeting at 10am":')
+    lines.push('    <action>{"type":"todo","title":"Remind user about 10am meeting","description":"Send a meeting reminder message to the user","dueAt":"2026-04-13T10:00:00"}</action>')
+    lines.push('  - Use ISO 8601 format for dueAt (e.g. "2026-04-13T10:00:00").')
+    lines.push('  - Tell the user: "I\'ve noted this and will send you a reminder at the specified time."')
+    lines.push('  - Do NOT say you lack scheduling capability — use a todo with dueAt instead.')
 
     return lines.join('\n')
   }
