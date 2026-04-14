@@ -206,3 +206,9 @@ export function updatePersonalDocument(companyId: string, copyId: string, docId:
 export function getWorkspacePRDiff(companyId: string, pushRequestId: string) {
   return client.get<WorkspacePRDiffDTO>(`/companies/${companyId}/workspace/push-requests/${pushRequestId}/diff`).then((r) => r.data)
 }
+
+// ─── Admin ────────────────────────────────────────────────────────────────────
+
+export function clearCompanyData(types: ('companies')[]) {
+  return client.post<{ cleared: string[] }>('/companies/clear-data', { types }).then((r) => r.data)
+}

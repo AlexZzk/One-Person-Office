@@ -82,6 +82,19 @@ export class PersonService {
     await this.store.deletePerson(id)
   }
 
+  async clearData(types: string[]): Promise<{ cleared: string[] }> {
+    const cleared: string[] = []
+    if (types.includes('persons')) {
+      await this.store.clearAllPersons()
+      cleared.push('persons')
+    }
+    if (types.includes('chats')) {
+      await this.store.clearAllChats()
+      cleared.push('chats')
+    }
+    return { cleared }
+  }
+
   // ─── Cognition ────────────────────────────────────────────────────────────
 
   async getCognition(personId: string) {

@@ -14,7 +14,7 @@
           v-for="sec in sections"
           :key="sec.id"
           class="settings-nav-item"
-          :class="{ active: activeSection === sec.id }"
+          :class="{ active: activeSection === sec.id, 'danger-nav': sec.id === 'danger' }"
           @click="activeSection = sec.id"
         >
           <span class="nav-icon">{{ sec.icon }}</span>
@@ -239,6 +239,70 @@
           </div>
         </template>
 
+        <!-- ── 危险区域 ─────────────────────────────────────────── -->
+        <template v-if="activeSection === 'danger'">
+          <div class="panel-header">
+            <div class="panel-title">危险区域</div>
+          </div>
+
+          <div class="danger-intro">
+            <span class="danger-icon">⚠️</span>
+            <div>
+              <div class="danger-intro-title">以下操作不可撤销</div>
+              <div class="danger-intro-desc">清除后数据将永久删除，请谨慎操作。建议操作前先备份数据文件。</div>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <div class="setting-item">
+              <div class="setting-info">
+                <div class="setting-name danger-label">员工数据</div>
+                <div class="setting-desc">删除所有 Person 及其关联数据（认知配置、技能、Todo 等）</div>
+              </div>
+              <div class="setting-control">
+                <el-checkbox v-model="clearTargets.persons" />
+              </div>
+            </div>
+
+            <div class="setting-item">
+              <div class="setting-info">
+                <div class="setting-name danger-label">公司数据</div>
+                <div class="setting-desc">删除所有公司及其成员关系、项目、工作空间记录</div>
+              </div>
+              <div class="setting-control">
+                <el-checkbox v-model="clearTargets.companies" />
+              </div>
+            </div>
+
+            <div class="setting-item">
+              <div class="setting-info">
+                <div class="setting-name danger-label">聊天记录</div>
+                <div class="setting-desc">删除所有对话消息、会话、群聊记录</div>
+              </div>
+              <div class="setting-control">
+                <el-checkbox v-model="clearTargets.chats" />
+              </div>
+            </div>
+          </div>
+
+          <div class="danger-footer">
+            <div class="danger-selected-hint" v-if="selectedTargetCount > 0">
+              已选择 {{ selectedTargetCount }} 项数据将被清除
+            </div>
+            <div class="danger-selected-hint muted" v-else>
+              请至少选择一项数据
+            </div>
+            <el-button
+              type="danger"
+              :disabled="selectedTargetCount === 0"
+              :loading="clearing"
+              @click="confirmClear"
+            >
+              一键清除
+            </el-button>
+          </div>
+        </template>
+
         <!-- ── 路线图 ─────────────────────────────────────────────── -->
         <template v-if="activeSection === 'roadmap'">
           <div class="panel-header">
@@ -272,8 +336,11 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
+import { ElMessageBox, ElMessage } from 'element-plus'
 import { Check } from '@element-plus/icons-vue'
 import client from '@/api/client'
+import * as personsApi from '@/api/persons'
+import * as companiesApi from '@/api/companies'
 import PersonAvatar from '@/components/person/PersonAvatar.vue'
 import { usePersonsStore } from '@/stores/persons'
 import { useIdentityStore } from '@/stores/identity'
@@ -287,6 +354,12 @@ const apiTimeout      = ref(30)
 const sidebarExpanded = ref(true)
 const selectedColor   = ref('#5E6AD2')
 const serviceHealth   = ref({ person: false })
+const clearing        = ref(false)
+const clearTargets    = ref({ persons: false, companies: false, chats: false })
+
+const selectedTargetCount = computed(() =>
+  Object.values(clearTargets.value).filter(Boolean).length,
+)
 
 const currentIdentityName = computed(() => {
   if (!identityStore.personId) return ''
@@ -294,11 +367,12 @@ const currentIdentityName = computed(() => {
 })
 
 const sections = [
-  { id: 'about',      label: '关于',   icon: 'ℹ️' },
+  { id: 'about',      label: '关于',    icon: 'ℹ️' },
   { id: 'identity',   label: '我的身份', icon: '👤' },
-  { id: 'api',        label: 'API',    icon: '🔌' },
-  { id: 'appearance', label: '外观',   icon: '🎨' },
-  { id: 'roadmap',    label: '路线图', icon: '🗺️' },
+  { id: 'api',        label: 'API',     icon: '🔌' },
+  { id: 'appearance', label: '外观',    icon: '🎨' },
+  { id: 'roadmap',    label: '路线图',  icon: '🗺️' },
+  { id: 'danger',     label: '危险区域', icon: '⚠️' },
 ]
 
 onMounted(() => personsStore.fetchAll())
@@ -353,6 +427,59 @@ async function checkHealth() {
     serviceHealth.value.person = false
   } finally {
     checking.value = false
+  }
+}
+
+async function confirmClear() {
+  const targets = clearTargets.value
+  const labels: string[] = []
+  if (targets.persons) labels.push('员工数据')
+  if (targets.companies) labels.push('公司数据')
+  if (targets.chats) labels.push('聊天记录')
+
+  try {
+    await ElMessageBox.confirm(
+      `即将永久删除：${labels.join('、')}。此操作不可撤销，确定继续吗？`,
+      '危险操作确认',
+      {
+        confirmButtonText: '确认清除',
+        cancelButtonText: '取消',
+        type: 'warning',
+        confirmButtonClass: 'el-button--danger',
+      },
+    )
+  } catch {
+    return // user cancelled
+  }
+
+  clearing.value = true
+  try {
+    const personTypes: ('persons' | 'chats')[] = []
+    if (targets.persons) personTypes.push('persons')
+    if (targets.chats) personTypes.push('chats')
+
+    const companyTypes: ('companies')[] = []
+    if (targets.companies) companyTypes.push('companies')
+
+    const tasks: Promise<unknown>[] = []
+    if (personTypes.length) tasks.push(personsApi.clearPersonData(personTypes))
+    if (companyTypes.length) tasks.push(companiesApi.clearCompanyData(companyTypes))
+
+    await Promise.all(tasks)
+
+    ElMessage.success(`已清除：${labels.join('、')}`)
+    clearTargets.value = { persons: false, companies: false, chats: false }
+
+    // refresh person list if persons were cleared
+    if (targets.persons) {
+      await personsStore.fetchAll()
+      if (identityStore.personId) {
+        const stillExists = personsStore.list.some(p => p.id === identityStore.personId)
+        if (!stillExists) identityStore.setPersonId(null)
+      }
+    }
+  } finally {
+    clearing.value = false
   }
 }
 
@@ -412,6 +539,9 @@ function applyColor(color: string) {
 }
 
 .nav-icon { font-size: 14px; line-height: 1; flex-shrink: 0; }
+.settings-nav-item.danger-nav { color: var(--color-danger); }
+.settings-nav-item.danger-nav:hover { background: rgba(239,68,68,.06); color: var(--color-danger); }
+.settings-nav-item.danger-nav.active { background: rgba(239,68,68,.08); color: var(--color-danger); }
 
 /* ── 右侧内容面板 ─────────────────────────────────────────────────── */
 .settings-panel {
@@ -693,6 +823,44 @@ function applyColor(color: string) {
   flex-shrink: 0;
 }
 .status-dot.online { background: var(--color-success); }
+
+/* ── 危险区域 ─────────────────────────────────────────────────────── */
+.danger-intro {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  background: rgba(239,68,68,.04);
+  border-bottom: 1px solid rgba(239,68,68,.12);
+}
+.danger-icon { font-size: 20px; line-height: 1.2; flex-shrink: 0; }
+.danger-intro-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-danger);
+  margin-bottom: 3px;
+}
+.danger-intro-desc {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  line-height: 1.5;
+}
+.danger-label { color: var(--color-danger) !important; }
+.danger-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border-top: 1px solid var(--color-border);
+  background: rgba(239,68,68,.02);
+}
+.danger-selected-hint {
+  font-size: 12px;
+  color: var(--color-danger);
+  font-weight: 500;
+}
+.danger-selected-hint.muted { color: var(--color-text-tertiary); font-weight: 400; }
 
 /* ── 路线图：时间轴 ───────────────────────────────────────────────── */
 .timeline {

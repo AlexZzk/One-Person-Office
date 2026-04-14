@@ -598,6 +598,14 @@ export class PrismaStore extends IStore {
     })
   }
 
+  async clearAllPersons(): Promise<void> {
+    await this.db.person.deleteMany({})
+  }
+
+  async clearAllChats(): Promise<void> {
+    await this.db.chat.deleteMany({})
+  }
+
   // ── Helpers ────────────────────────────────────────────────────────────────
 
   private extraCognitionFields(src: Partial<CognitionCreateInput & CognitionUpdateInput>) {

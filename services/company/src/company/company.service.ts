@@ -89,6 +89,15 @@ export class CompanyService {
     await this.store.deleteCompany(id)
   }
 
+  async clearData(types: string[]): Promise<{ cleared: string[] }> {
+    const cleared: string[] = []
+    if (types.includes('companies')) {
+      await this.store.clearAllCompanies()
+      cleared.push('companies')
+    }
+    return { cleared }
+  }
+
   // ─── Member management ─────────────────────────────────────────────────────
 
   async getMembers(companyId: string) {

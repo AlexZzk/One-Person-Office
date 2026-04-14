@@ -582,6 +582,10 @@ export class PrismaStore extends IStore {
     await this.db.chat.update({ where: { id }, data: { updatedAt: new Date() } })
   }
 
+  async clearAllCompanies(): Promise<void> {
+    await this.db.company.deleteMany({})
+  }
+
   // ── Helpers ────────────────────────────────────────────────────────────────
 
   private extraCognitionFields(src: Partial<CognitionCreateInput & CognitionUpdateInput>) {

@@ -94,6 +94,16 @@ export class CompanyController {
     return this.companyService.remove(id)
   }
 
+  /**
+   * 批量清除数据（危险操作）
+   * POST /companies/clear-data
+   * Body: { types: ('companies')[] }
+   */
+  @Post('clear-data')
+  clearData(@Body() body: { types: string[] }) {
+    return this.companyService.clearData(body.types ?? [])
+  }
+
   // ─── Group Chat ────────────────────────────────────────────────────────────
 
   /**
