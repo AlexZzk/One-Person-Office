@@ -331,7 +331,7 @@ export class ExecutorService {
   private async handleUseTool(person: DbPersonWithRelations, _todo: DbTodo, action: WorkerAction): Promise<string | undefined> {
     if (!action.toolId) {
       this.logger.warn(`[Executor] use_tool missing toolId`)
-      return 'No toolId provided'
+      return 'TOOL_FAILED: No toolId provided'
     }
 
     try {
@@ -339,12 +339,29 @@ export class ExecutorService {
         personId: person.id,
         input: action.input ?? {},
       })
-      const output = JSON.stringify(result.output ?? result).slice(0, 500)
-      this.logger.log(`[Executor] use_tool toolId=${action.toolId} person=${person.name} output=${output}`)
-      return output
+
+      // Check for tool-level failure (success=false or error field present)
+      const output = result.output as Record<string, unknown> | null
+      const failed = output && (output['success'] === false || !!output['error'])
+      const summary = JSON.stringify(output ?? result).slice(0, 600)
+
+      if (failed) {
+        this.logger.warn(`[Executor] use_tool FAILED toolId=${action.toolId} person=${person.name}: ${summary}`)
+        return `TOOL_FAILED: ${summary}`
+      }
+
+      // Check HTTP-level failure (http-request returns non-2xx status)
+      const httpStatus = output?.['status'] as number | undefined
+      if (httpStatus && httpStatus >= 400) {
+        this.logger.warn(`[Executor] use_tool HTTP ${httpStatus} toolId=${action.toolId} person=${person.name}`)
+        return `TOOL_FAILED (HTTP ${httpStatus}): ${summary}`
+      }
+
+      this.logger.log(`[Executor] use_tool OK toolId=${action.toolId} person=${person.name}`)
+      return summary
     } catch (err: any) {
-      this.logger.warn(`[Executor] use_tool failed: ${err?.message}`)
-      return `Tool error: ${err?.message}`
+      this.logger.warn(`[Executor] use_tool exception toolId=${action.toolId}: ${err?.message}`)
+      return `TOOL_FAILED: ${err?.message}`
     }
   }
 

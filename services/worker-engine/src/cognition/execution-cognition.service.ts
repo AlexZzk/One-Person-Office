@@ -233,12 +233,16 @@ export class ExecutionCognitionService {
       lines.push('━━━ MANDATORY WORKFLOW for file/document/code tasks ━━━')
       lines.push('')
       lines.push('STEP A — Create the project if it does not exist yet (skip if project already listed above):')
-      lines.push(`  <execution>{"action":"use_tool","toolId":"http-request","input":{"url":"${ws.companyServiceUrl}/companies/${ws.companyId}/projects","method":"POST","headers":{"Content-Type":"application/json"},"body":{"name":"<project-name>","description":"<description>","createdByPersonId":"${person.id}"}}}</execution>`)
-      lines.push('  From the response, record the "id" field as YOUR_PROJECT_ID.')
+      lines.push('  Project name rules: English only, lowercase letters and hyphens, no spaces or Chinese.')
+      lines.push('  Examples: "personal-blog", "design-docs", "api-service"')
+      lines.push(`  <execution>{"action":"use_tool","toolId":"http-request","input":{"url":"${ws.companyServiceUrl}/companies/${ws.companyId}/projects","method":"POST","headers":{"Content-Type":"application/json"},"body":{"name":"<english-project-name>","description":"<description>","createdByPersonId":"${person.id}"}}}</execution>`)
+      lines.push('  From the response body, record the "id" field as YOUR_PROJECT_ID.')
+      lines.push('  ⚠ If the response status is 4xx or 5xx, the project was NOT created — do NOT proceed.')
       lines.push('')
       lines.push('STEP B — Initialise your personal workspace clone (run once per project):')
       lines.push(`  <execution>{"action":"use_tool","toolId":"http-request","input":{"url":"${ws.companyServiceUrl}/companies/${ws.companyId}/workspace/clone","method":"POST","headers":{"Content-Type":"application/json"},"body":{"projectId":"YOUR_PROJECT_ID","personId":"${person.id}"}}}</execution>`)
-      lines.push('  The response contains "workspacePath" — that is where you will write files.')
+      lines.push('  ✓ Success: the response body contains "workspacePath" — use that exact path in STEP C & D.')
+      lines.push('  ⚠ Failure (TOOL_FAILED or non-2xx status): stop and defer — do NOT attempt to write files.')
       lines.push('  Typical path: ' + ws.workersBasePath + '/<projectId>/')
       lines.push('')
       lines.push('STEP C — Write each file using the file-write tool:')
@@ -254,10 +258,13 @@ export class ExecutionCognitionService {
       lines.push('')
       lines.push('CRITICAL RULES:')
       lines.push('  ✗ NEVER use shell-runner to write files — always use file-write.')
-      lines.push('  ✗ NEVER put JSON or file paths in the "result" of the complete action.')
+      lines.push('  ✗ NEVER put JSON, file paths, or tool call details in the "result" of complete.')
       lines.push('  ✗ NEVER skip STEP D and claim the task is done without creating a PR.')
-      lines.push('  ✓ The complete result should be a natural human sentence, e.g.:')
-      lines.push('    "Created the project planning document and submitted it for review."')
+      lines.push('  ✗ NEVER output "complete" if any step result starts with TOOL_FAILED.')
+      lines.push('  ✗ NEVER use Chinese characters in project names — English only.')
+      lines.push('  ✓ If you are unsure which project to use, ask_colleague the project owner.')
+      lines.push('  ✓ The complete result must be a natural human sentence, e.g.:')
+      lines.push('    "Created the project planning document and submitted it as PR for review."')
     }
 
     return lines.join('\n')
@@ -277,11 +284,24 @@ export class ExecutionCognitionService {
 
     if (ctx.executionHistory && ctx.executionHistory.length > 0) {
       parts.push('--- Steps Already Taken This Session ---')
+      let hasFailure = false
       for (const h of ctx.executionHistory) {
         parts.push(`Step ${h.step}: ${h.action}`)
-        if (h.result) parts.push(`  Result: ${h.result}`)
+        if (h.result) {
+          parts.push(`  Result: ${h.result}`)
+          if (h.result.startsWith('TOOL_FAILED')) hasFailure = true
+        }
       }
       parts.push('')
+      if (hasFailure) {
+        parts.push('⚠️  WARNING: One or more tool calls FAILED (see "TOOL_FAILED" results above).')
+        parts.push('You MUST acknowledge the failure. Do NOT output "complete" or claim the task is done.')
+        parts.push('Options:')
+        parts.push('  • Retry with corrected input (if you can fix the problem)')
+        parts.push('  • ask_colleague to get the missing information (project name, path, etc.)')
+        parts.push('  • defer and explain the exact error so the assignee can resolve it')
+        parts.push('')
+      }
     }
 
     // 任务从 waiting_reply 状态恢复时，注入收到的回复
