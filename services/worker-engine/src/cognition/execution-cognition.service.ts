@@ -39,14 +39,16 @@ export interface WorkspaceContext {
   companyId: string
   /** 公司名称 */
   companyName: string
-  /** 该 Person 的个人工作空间绝对路径 */
-  workspacePath: string
-  /** 公司共享工作空间路径（PR 合并目标） */
+  /** 该 Person workers 下的根目录：{workspaceRoot}/workers/{personId}/ */
+  workersBasePath: string
+  /** 公司共享工作空间根目录（bare repos 在 share/ 子目录下） */
   sharedWorkspacePath: string
   /** Person 的分支名（如 feature/alice） */
   branch: string
-  /** person-service HTTP 基础 URL（用于 workspace commit / PR API 调用） */
-  personServiceUrl: string
+  /** company-service HTTP 基础 URL */
+  companyServiceUrl: string
+  /** 公司内已有的项目列表（供 Person 选择） */
+  projects: Array<{ id: string; name: string; description?: string }>
 }
 
 @Injectable()
@@ -209,36 +211,53 @@ export class ExecutionCognitionService {
     // ── Workspace 指引（编码类任务）──────────────────────────────────────────
     if (ctx.workspace) {
       const ws = ctx.workspace
-      lines.push('\n\n--- Workspace & Code Submission Guidelines ---')
-      lines.push(`You are working in the company "${ws.companyName}" workspace.`)
+      lines.push('\n\n--- Workspace & File Submission Guidelines ---')
+      lines.push(`Company: "${ws.companyName}" (ID: ${ws.companyId})`)
       lines.push(`Your Person ID: ${person.id}`)
-      lines.push(`Your personal workspace path: ${ws.workspacePath}`)
-      lines.push(`Company shared workspace: ${ws.sharedWorkspacePath}`)
-      lines.push(`Your development branch: ${ws.branch}`)
-      lines.push(`Current Task ID: ${todo.id}`)
+      lines.push(`Your workers base path: ${ws.workersBasePath}`)
+      lines.push(`  Each project is cloned to: ${ws.workersBasePath}/<projectId>/`)
+      lines.push(`Company Service API: ${ws.companyServiceUrl}`)
+      lines.push(`Your branch name: ${ws.branch}`)
       lines.push('')
-      lines.push('For coding/development tasks, follow this EXACT workflow:')
+
+      if (ws.projects.length > 0) {
+        lines.push('Existing projects in this company:')
+        ws.projects.forEach(p => {
+          lines.push(`  • ${p.name} (id: ${p.id})${p.description ? ' — ' + p.description : ''}`)
+        })
+      } else {
+        lines.push('No projects exist yet in this company. You will need to create one (see STEP A).')
+      }
+
       lines.push('')
-      lines.push('STEP 1 — Write code files using the shell-runner tool:')
-      lines.push(`  <execution>{"action":"use_tool","toolId":"shell-runner","input":{"command":"mkdir -p ${ws.workspacePath}/<project> && printf '%s' '<code-content>' > ${ws.workspacePath}/<project>/<filename>","cwd":"${ws.workspacePath}"}}</execution>`)
-      lines.push('  For multi-line files, write each file with a separate shell-runner call.')
-      lines.push('  Use tee or printf for writing files. Check the files exist after writing.')
+      lines.push('━━━ MANDATORY WORKFLOW for file/document/code tasks ━━━')
       lines.push('')
-      lines.push('STEP 2 — Create a workspace commit (after writing all files):')
-      lines.push(`  <execution>{"action":"use_tool","toolId":"http-request","input":{"url":"${ws.personServiceUrl}/companies/${ws.companyId}/workspace/commits","method":"POST","headers":{"Content-Type":"application/json"},"body":{"personId":"${person.id}","projectPath":"<project-name>","branch":"${ws.branch}","message":"feat: <what you built>","changedFiles":["<file1>","<file2>"],"taskId":"${todo.id}"}}}</execution>`)
+      lines.push('STEP A — Create the project if it does not exist yet (skip if project already listed above):')
+      lines.push(`  <execution>{"action":"use_tool","toolId":"http-request","input":{"url":"${ws.companyServiceUrl}/companies/${ws.companyId}/projects","method":"POST","headers":{"Content-Type":"application/json"},"body":{"name":"<project-name>","description":"<description>","createdByPersonId":"${person.id}"}}}</execution>`)
+      lines.push('  From the response, record the "id" field as YOUR_PROJECT_ID.')
       lines.push('')
-      lines.push('STEP 3 — Create a Pull Request:')
-      lines.push(`  <execution>{"action":"use_tool","toolId":"http-request","input":{"url":"${ws.personServiceUrl}/companies/${ws.companyId}/workspace/push-requests","method":"POST","headers":{"Content-Type":"application/json"},"body":{"personId":"${person.id}","projectPath":"<project-name>","sourceBranch":"${ws.branch}","targetRef":"shared/main","taskId":"${todo.id}","summary":"<what was built and how it works>"}}}</execution>`)
+      lines.push('STEP B — Initialise your personal workspace clone (run once per project):')
+      lines.push(`  <execution>{"action":"use_tool","toolId":"http-request","input":{"url":"${ws.companyServiceUrl}/companies/${ws.companyId}/workspace/clone","method":"POST","headers":{"Content-Type":"application/json"},"body":{"projectId":"YOUR_PROJECT_ID","personId":"${person.id}"}}}</execution>`)
+      lines.push('  The response contains "workspacePath" — that is where you will write files.')
+      lines.push('  Typical path: ' + ws.workersBasePath + '/<projectId>/')
       lines.push('')
-      lines.push('STEP 4 — Complete the task:')
-      lines.push('  <execution>{"action":"complete","result":"Built <X>, committed to branch, PR submitted for review."}</execution>')
+      lines.push('STEP C — Write each file using the file-write tool:')
+      lines.push('  <execution>{"action":"use_tool","toolId":"file-write","input":{"filePath":"<workspacePath>/<filename>","content":"<full file content here>"}}</execution>')
+      lines.push('  Use one file-write call per file. Include the complete file content in "content".')
+      lines.push('  Do NOT use shell-runner for writing files.')
       lines.push('')
-      lines.push('IMPORTANT — Capability boundaries:')
-      lines.push('  "No database" ONLY affects episodic memory (pgvector). It does NOT prevent:')
-      lines.push('  ✓ Writing code files via shell-runner')
-      lines.push('  ✓ Creating workspace commits via http-request')
-      lines.push('  ✓ Submitting Pull Requests via http-request')
-      lines.push('  Never cite "no database" as a reason to skip or delay development work.')
+      lines.push('STEP D — Commit, push, and create PR in a single operation using workspace-pr:')
+      lines.push(`  <execution>{"action":"use_tool","toolId":"workspace-pr","input":{"workspacePath":"<workspacePath>","branch":"${ws.branch}","commitMessage":"<short commit message>","summary":"<PR summary — what was built and why>","companyId":"${ws.companyId}","projectId":"YOUR_PROJECT_ID","personId":"${person.id}"}}</execution>`)
+      lines.push('')
+      lines.push('STEP E — Complete the task with a SHORT human-readable summary:')
+      lines.push('  <execution>{"action":"complete","result":"<1-3 sentences describing what was done — NO JSON, NO file paths>"}</execution>')
+      lines.push('')
+      lines.push('CRITICAL RULES:')
+      lines.push('  ✗ NEVER use shell-runner to write files — always use file-write.')
+      lines.push('  ✗ NEVER put JSON or file paths in the "result" of the complete action.')
+      lines.push('  ✗ NEVER skip STEP D and claim the task is done without creating a PR.')
+      lines.push('  ✓ The complete result should be a natural human sentence, e.g.:')
+      lines.push('    "Created the project planning document and submitted it for review."')
     }
 
     return lines.join('\n')
