@@ -74,6 +74,8 @@ export class PrismaStore extends IStore {
         personality: input.personality,
         values: input.values,
         communicationStyle: input.communicationStyle,
+        // AI/ROBOT persons start in 'idle' so the worker-engine can immediately schedule their todos
+        activityStatus: input.cognitiveType !== 'HUMAN' ? 'idle' : 'offline',
         skills: input.skills?.length
           ? { create: input.skills.map(s => ({ name: s.name, type: s.type, proficiency: s.proficiency, description: s.description })) }
           : undefined,
@@ -580,6 +582,10 @@ export class PrismaStore extends IStore {
 
   async touchChat(id: string): Promise<void> {
     await this.db.chat.update({ where: { id }, data: { updatedAt: new Date() } })
+  }
+
+  async clearAllCompanies(): Promise<void> {
+    await this.db.company.deleteMany({})
   }
 
   // ── Helpers ────────────────────────────────────────────────────────────────

@@ -211,6 +211,8 @@ export abstract class IStore {
   abstract touchChat(id: string): Promise<void>
   abstract markChatAsRead(chatId: string, personId: string): Promise<void>
   abstract countUnreadMessages(chatId: string, since: Date, excludeFromPersonId: string): Promise<number>
+  abstract clearAllPersons(): Promise<void>
+  abstract clearAllChats(): Promise<void>
 
   // ── Tool management ───────────────────────────────────────────────────────
   abstract findTools(): Promise<DbTool[]>

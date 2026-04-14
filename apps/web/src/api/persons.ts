@@ -112,3 +112,9 @@ export interface PersonCompanyInfo {
 export function getPersonCompanies(personId: string) {
   return client.get<PersonCompanyInfo[]>(`/persons/${personId}/companies`).then((r) => r.data)
 }
+
+// ─── Admin ────────────────────────────────────────────────────────────────────
+
+export function clearPersonData(types: ('persons' | 'chats')[]) {
+  return client.post<{ cleared: string[] }>('/persons/clear-data', { types }).then((r) => r.data)
+}

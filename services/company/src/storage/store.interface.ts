@@ -209,6 +209,7 @@ export abstract class IStore {
   abstract findChatMessages(chatId: string, opts?: { sessionId?: string; limit?: number; offset?: number }): Promise<DbChatMessage[]>
   abstract countChatMessages(chatId: string, sessionId?: string): Promise<number>
   abstract touchChat(id: string): Promise<void>
+  abstract clearAllCompanies(): Promise<void>
 
   // ── Tool management ───────────────────────────────────────────────────────
   abstract findTools(): Promise<DbTool[]>

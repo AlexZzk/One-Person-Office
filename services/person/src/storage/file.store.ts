@@ -680,6 +680,22 @@ export class FileStore extends IStore {
     ).length
   }
 
+  async clearAllPersons(): Promise<void> {
+    this.data.persons = {}
+    this.data.cognitions = {}
+    this.data.skills = {}
+    this.data.todos = {}
+    this.save()
+  }
+
+  async clearAllChats(): Promise<void> {
+    this.data.chats = {}
+    this.data.chatParticipants = {}
+    this.data.chatSessions = {}
+    this.data.chatMessages = {}
+    this.save()
+  }
+
   private attachChatDetails(chat: any): DbChatWithDetails {
     const participants = Object.values(this.data.chatParticipants)
       .filter((p: any) => p.chatId === chat.id)

@@ -89,6 +89,15 @@ export class CompanyService {
     await this.store.deleteCompany(id)
   }
 
+  async clearData(types: string[]): Promise<{ cleared: string[] }> {
+    const cleared: string[] = []
+    if (types.includes('companies')) {
+      await this.store.clearAllCompanies()
+      cleared.push('companies')
+    }
+    return { cleared }
+  }
+
   // ─── Member management ─────────────────────────────────────────────────────
 
   async getMembers(companyId: string) {
@@ -738,6 +747,48 @@ export class CompanyService {
    * 路径：{workspaceRoot}/worker/{personId}/{projectName}/
    *
    * 校验流程：
+  /**
+   * 确保 Person 在本地有项目工作目录（轻量版，无 git 操作）。
+   *
+   * 逻辑：
+   *   1. 若 {root}/worker/{personId}/{sanitizedProjectName}/ 已存在 → 直接返回路径（幂等）
+   *   2. 若 {root}/share/{sanitizedProjectName}/ 存在且为普通目录（非 bare repo）→ 递归复制到 worker 路径
+   *   3. 否则 → 直接创建空的 worker 路径目录
+   *
+   * 不依赖项目是否已在公司 DB 中登记，不做任何 git 操作。
+   * 返回本地工作目录绝对路径。
+   */
+  async ensureLocalWorkspace(companyId: string, projectName: string, personId: string): Promise<string> {
+    const company = await this.store.findCompany(companyId)
+    if (!company) throw new NotFoundException(`Company ${companyId} not found`)
+
+    // 使用与 executor 相同的默认根路径
+    const root = company.sharedWorkspacePath ?? `/workspace/companies/${company.id}`
+    const safeName = this.sanitizeName(projectName)
+    const workerPath = joinPath(deriveMemberPath(root, personId), safeName)
+
+    // 已存在 → 幂等返回
+    if (existsSync(workerPath)) {
+      this.logger.log(`[Workspace] local workspace already exists: ${workerPath}`)
+      return workerPath
+    }
+
+    // 检查共享空间是否有普通目录可以复制（排除 bare repo）
+    const sharedPath = joinPath(root, 'share', safeName)
+    const shouldCopy = existsSync(sharedPath) && !(await this.isValidBareRepo(sharedPath))
+
+    if (shouldCopy) {
+      this.logger.log(`[Workspace] copying from shared space: ${sharedPath} → ${workerPath}`)
+      await this.execGit(`cp -r "${sharedPath}" "${workerPath}"`)
+    } else {
+      this.logger.log(`[Workspace] creating empty local workspace: ${workerPath}`)
+      await mkdir(workerPath, { recursive: true })
+    }
+
+    return workerPath
+  }
+
+  /**
    *   1. clone 目标已存在 → 直接返回（幂等）
    *   2. bare repo 目录不存在或不是有效 git 仓库 → 重新 git init --bare
    *   3. git clone bare repo → worker 目录

@@ -94,6 +94,16 @@ export class CompanyController {
     return this.companyService.remove(id)
   }
 
+  /**
+   * 批量清除数据（危险操作）
+   * POST /companies/clear-data
+   * Body: { types: ('companies')[] }
+   */
+  @Post('clear-data')
+  clearData(@Body() body: { types: string[] }) {
+    return this.companyService.clearData(body.types ?? [])
+  }
+
   // ─── Group Chat ────────────────────────────────────────────────────────────
 
   /**
@@ -140,6 +150,22 @@ export class CompanyController {
     @Body() body: { projectId: string; personId: string },
   ) {
     return this.companyService.ensurePersonWorkspaceClone(id, body.projectId, body.personId)
+      .then(workspacePath => ({ workspacePath }))
+  }
+
+  /**
+   * 确保 Person 的本地项目工作目录存在（轻量版，无 git 操作）
+   * POST /companies/:id/workspace/ensure-local
+   * Body: { projectName: string, personId: string }
+   * 返回: { workspacePath: string }
+   */
+  @Post(':id/workspace/ensure-local')
+  @HttpCode(200)
+  ensureLocalWorkspace(
+    @Param('id') id: string,
+    @Body() body: { projectName: string; personId: string },
+  ) {
+    return this.companyService.ensureLocalWorkspace(id, body.projectName, body.personId)
       .then(workspacePath => ({ workspacePath }))
   }
 

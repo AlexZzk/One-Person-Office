@@ -81,6 +81,16 @@ export class PersonController {
     return this.personService.remove(id)
   }
 
+  /**
+   * 批量清除数据（危险操作）
+   * POST /persons/clear-data
+   * Body: { types: ('persons' | 'chats')[] }
+   */
+  @Post('clear-data')
+  clearData(@Body() body: { types: string[] }) {
+    return this.personService.clearData(body.types ?? [])
+  }
+
   // ─── Cognition 管理 ───────────────────────────────────────────────────────
 
   /**

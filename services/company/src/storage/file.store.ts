@@ -668,6 +668,12 @@ export class FileStore extends IStore {
     if (this.data.chats[id]) { this.data.chats[id].updatedAt = this.now(); this.save() }
   }
 
+  async clearAllCompanies(): Promise<void> {
+    this.data.companies = {}
+    this.data.companyMembers = {}
+    this.save()
+  }
+
   private attachChatDetails(chat: any): DbChatWithDetails {
     const participants = Object.values(this.data.chatParticipants)
       .filter((p: any) => p.chatId === chat.id)
