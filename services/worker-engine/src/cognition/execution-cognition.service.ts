@@ -39,7 +39,7 @@ export interface WorkspaceContext {
   companyId: string
   /** 公司名称 */
   companyName: string
-  /** 该 Person workers 下的根目录：{workspaceRoot}/workers/{personId}/ */
+  /** 该 Person worker 下的根目录：{workspaceRoot}/worker/{personId}/ */
   workersBasePath: string
   /** 公司共享工作空间根目录（bare repos 在 share/ 子目录下） */
   sharedWorkspacePath: string
@@ -215,7 +215,7 @@ export class ExecutionCognitionService {
       lines.push(`Company: "${ws.companyName}" (ID: ${ws.companyId})`)
       lines.push(`Your Person ID: ${person.id}`)
       lines.push(`Your workers base path: ${ws.workersBasePath}`)
-      lines.push(`  Each project is cloned to: ${ws.workersBasePath}/<projectId>/`)
+      lines.push(`  Each project is cloned to: ${ws.workersBasePath}/<projectName>/`)
       lines.push(`Company Service API: ${ws.companyServiceUrl}`)
       lines.push(`Your branch name: ${ws.branch}`)
       lines.push('')
@@ -243,7 +243,7 @@ export class ExecutionCognitionService {
       lines.push(`  <execution>{"action":"use_tool","toolId":"http-request","input":{"url":"${ws.companyServiceUrl}/companies/${ws.companyId}/workspace/clone","method":"POST","headers":{"Content-Type":"application/json"},"body":{"projectId":"YOUR_PROJECT_ID","personId":"${person.id}"}}}</execution>`)
       lines.push('  ✓ Success: the response body contains "workspacePath" — use that exact path in STEP C & D.')
       lines.push('  ⚠ Failure (TOOL_FAILED or non-2xx status): stop and defer — do NOT attempt to write files.')
-      lines.push('  Typical path: ' + ws.workersBasePath + '/<projectId>/')
+      lines.push('  Typical path: ' + ws.workersBasePath + '/<projectName>/')
       lines.push('')
       lines.push('STEP C — Write each file using the file-write tool:')
       lines.push('  <execution>{"action":"use_tool","toolId":"file-write","input":{"filePath":"<workspacePath>/<filename>","content":"<full file content here>"}}</execution>')
