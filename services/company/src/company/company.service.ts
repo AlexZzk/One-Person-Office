@@ -337,8 +337,15 @@ export class CompanyService {
       const bareRepoPath = this.deriveBareRepoPath(root, project.name)
       try {
         await mkdir(joinPath(root, 'share'), { recursive: true })
-        await this.execGit(`git init --bare "${bareRepoPath}"`)
-        this.logger.log(`[Workspace] git init --bare: ${bareRepoPath}`)
+        // 若目录已存在且是合法 bare repo 则跳过（幂等）
+        const alreadyValid = await this.isValidBareRepo(bareRepoPath)
+        if (!alreadyValid) {
+          await mkdir(bareRepoPath, { recursive: true })
+          await this.execGit(`git init --bare "${bareRepoPath}"`)
+          this.logger.log(`[Workspace] git init --bare: ${bareRepoPath}`)
+        } else {
+          this.logger.log(`[Workspace] bare repo already exists: ${bareRepoPath}`)
+        }
       } catch (err: any) {
         this.logger.warn(`[Workspace] failed to init bare repo ${bareRepoPath}: ${err.message}`)
       }
@@ -730,9 +737,13 @@ export class CompanyService {
    * 确保 Person 的工作空间已 clone。
    * 路径：{workspaceRoot}/worker/{personId}/{projectName}/
    *
-   * 若 clone 目标已存在 → 跳过（已初始化，直接返回路径）
-   * 若 bare repo 不存在 → 自动 git init --bare（兼容旧项目）
-   * 若 bare repo 存在但为空 → 正常 clone（得到无历史的空仓）
+   * 校验流程：
+   *   1. clone 目标已存在 → 直接返回（幂等）
+   *   2. bare repo 目录不存在或不是有效 git 仓库 → 重新 git init --bare
+   *   3. git clone bare repo → worker 目录
+   *
+   * git 操作均由服务端进程执行，不涉及 Person 的 OS 权限。
+   * 业务层权限（成员资格）由调用方（controller）校验。
    */
   async ensurePersonWorkspaceClone(companyId: string, projectId: string, personId: string): Promise<string> {
     const root = await this.getCompanyWorkspaceRoot(companyId)
@@ -747,18 +758,34 @@ export class CompanyService {
     // Already cloned — nothing to do
     if (existsSync(cloneTarget)) return cloneTarget
 
-    // Auto-create bare repo if it was never initialised (e.g. project created before this feature)
-    if (!existsSync(bareRepo)) {
-      this.logger.warn(`[Workspace] bare repo not found, creating: ${bareRepo}`)
-      await mkdir(joinPath(root, 'share'), { recursive: true })
+    // 检查 bare repo 是否为合法 git 仓库（目录存在但不一定已初始化）
+    const validBare = await this.isValidBareRepo(bareRepo)
+    if (!validBare) {
+      this.logger.warn(`[Workspace] bare repo missing or invalid, (re)initialising: ${bareRepo}`)
+      await mkdir(bareRepo, { recursive: true })
       await this.execGit(`git init --bare "${bareRepo}"`)
-      this.logger.log(`[Workspace] auto-created bare repo: ${bareRepo}`)
+      this.logger.log(`[Workspace] (re)initialised bare repo: ${bareRepo}`)
     }
 
     await mkdir(deriveMemberPath(root, personId), { recursive: true })
     await this.execGit(`git clone "${bareRepo}" "${cloneTarget}"`)
     this.logger.log(`[Workspace] cloned ${bareRepo} → ${cloneTarget}`)
     return cloneTarget
+  }
+
+  /**
+   * 检查路径是否为合法的 bare git 仓库。
+   * 使用 git rev-parse --is-bare-repository，返回 "true" 则有效。
+   * 目录不存在或不是 git 仓库时返回 false（不抛异常）。
+   */
+  private async isValidBareRepo(repoPath: string): Promise<boolean> {
+    if (!existsSync(repoPath)) return false
+    try {
+      const result = await this.execGit(`git -C "${repoPath}" rev-parse --is-bare-repository`)
+      return result.trim() === 'true'
+    } catch {
+      return false
+    }
   }
 
   // ─── Internal helpers ──────────────────────────────────────────────────────
