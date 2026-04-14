@@ -581,6 +581,23 @@ export class PrismaStore extends IStore {
     await this.db.chat.update({ where: { id }, data: { updatedAt: new Date() } })
   }
 
+  async markChatAsRead(chatId: string, personId: string): Promise<void> {
+    await this.db.chatParticipant.updateMany({
+      where: { chatId, personId },
+      data: { lastReadAt: new Date() },
+    })
+  }
+
+  async countUnreadMessages(chatId: string, since: Date, excludeFromPersonId: string): Promise<number> {
+    return this.db.chatMessage.count({
+      where: {
+        chatId,
+        fromPersonId: { not: excludeFromPersonId },
+        createdAt: { gt: since },
+      },
+    })
+  }
+
   // ── Helpers ────────────────────────────────────────────────────────────────
 
   private extraCognitionFields(src: Partial<CognitionCreateInput & CognitionUpdateInput>) {

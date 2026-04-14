@@ -9,7 +9,7 @@
 
 import type { DbChat, DbChatMessage, DbChatSession, DbChatWithDetails } from '../storage/types'
 
-export function mapChat(raw: DbChatWithDetails) {
+export function mapChat(raw: DbChatWithDetails, unreadCount = 0) {
   return {
     id:        raw.id,
     type:      raw.type,
@@ -29,6 +29,7 @@ export function mapChat(raw: DbChatWithDetails) {
     sessions: raw.sessions.map(mapSession),
     messages: raw.messages.map(mapMessage),
     lastMessage: raw.messages[0] ? mapMessage(raw.messages[0]) : null,
+    unreadCount,
   }
 }
 

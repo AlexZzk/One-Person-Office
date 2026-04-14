@@ -30,7 +30,7 @@
             v-for="chat in filteredMyChats"
             :key="chat.id"
             class="sidebar-item"
-            :class="{ active: activeChatId === chat.id }"
+            :class="{ active: activeChatId === chat.id, 'has-unread': chat.unreadCount > 0 && activeChatId !== chat.id }"
             @click="openChat(chat.id)"
           >
             <PersonAvatar
@@ -46,7 +46,12 @@
                 <span class="item-name">{{ directChatTitle(chat) }}</span>
                 <span class="item-time">{{ formatRelative(new Date(chat.updatedAt)) }}</span>
               </div>
-              <div class="item-preview">{{ chatPreview(chat) }}</div>
+              <div class="item-bottom">
+                <span class="item-preview">{{ chatPreview(chat) }}</span>
+                <span v-if="chat.unreadCount > 0 && activeChatId !== chat.id" class="unread-badge">
+                  {{ chat.unreadCount > 99 ? '99+' : chat.unreadCount }}
+                </span>
+              </div>
             </div>
           </div>
         </template>
@@ -96,7 +101,7 @@
             v-for="chat in filteredGroupChats"
             :key="chat.id"
             class="sidebar-item"
-            :class="{ active: activeChatId === chat.id }"
+            :class="{ active: activeChatId === chat.id, 'has-unread': chat.unreadCount > 0 && activeChatId !== chat.id }"
             @click="openChat(chat.id)"
           >
             <div class="item-avatar group-icon"><el-icon><UserFilled /></el-icon></div>
@@ -105,9 +110,14 @@
                 <span class="item-name">{{ chat.name ?? '群聊' }}</span>
                 <span class="item-time">{{ formatRelative(new Date(chat.updatedAt)) }}</span>
               </div>
-              <div class="item-preview">
-                {{ chat.participants.length }} 人
-                <template v-if="chatPreview(chat)"> · {{ chatPreview(chat) }}</template>
+              <div class="item-bottom">
+                <span class="item-preview">
+                  {{ chat.participants.length }} 人
+                  <template v-if="chatPreview(chat)"> · {{ chatPreview(chat) }}</template>
+                </span>
+                <span v-if="chat.unreadCount > 0 && activeChatId !== chat.id" class="unread-badge">
+                  {{ chat.unreadCount > 99 ? '99+' : chat.unreadCount }}
+                </span>
               </div>
             </div>
           </div>
@@ -293,6 +303,10 @@ function hasExistingChat(personId: string): boolean {
 function openChat(chatId: string) {
   activeChatId.value = chatId
   chatsStore.openChat(chatId)
+  // 标记已读：清除该会话的未读角标
+  if (identityStore.personId) {
+    chatsStore.markChatAsRead(chatId, identityStore.personId)
+  }
   router.replace({ query: { chatId } })
 }
 
@@ -332,7 +346,7 @@ async function onGroupCreated(chatId: string) {
 }
 
 async function refreshChats() {
-  await chatsStore.fetchAll()
+  await chatsStore.fetchAll(identityStore.personId ?? undefined)
 }
 
 // ── Chat display helpers ───────────────────────────────────────────────────
@@ -371,7 +385,7 @@ function formatRelative(date: Date): string {
 
 // ── Init ──────────────────────────────────────────────────────────────────
 onMounted(async () => {
-  await Promise.all([personsStore.fetchAll(), chatsStore.fetchAll()])
+  await Promise.all([personsStore.fetchAll(), chatsStore.fetchAll(identityStore.personId ?? undefined)])
 
   const qChatId   = route.query.chatId as string | undefined
   const qPersonId = route.query.personId as string | undefined
@@ -469,10 +483,21 @@ watch(
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .item-time { font-size: 11px; color: var(--color-text-tertiary); flex-shrink: 0; margin-left: var(--space-1); }
+.item-bottom { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
 .item-preview {
   font-size: 12px; color: var(--color-text-tertiary);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  flex: 1; min-width: 0;
 }
+.unread-badge {
+  flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 16px; height: 16px; padding: 0 4px;
+  background: #f56c6c; color: #fff;
+  font-size: 10px; font-weight: 600; border-radius: 8px;
+  line-height: 1;
+}
+.sidebar-item.has-unread .item-name { font-weight: 600; }
 .sidebar-skeleton { padding: 10px var(--space-3); }
 
 /* ── Main area ───────────────────────────────────────────────────────────── */

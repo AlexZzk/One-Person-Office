@@ -294,6 +294,7 @@ export type DbChatParticipant = {
   personId: string
   role: string        // "member" | "admin"
   joinedAt: Date
+  lastReadAt?: Date | null
 }
 
 export type DbChatSession = {

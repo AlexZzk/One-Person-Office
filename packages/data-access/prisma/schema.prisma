@@ -137,11 +137,12 @@ model Chat {
 }
 
 model ChatParticipant {
-  id       String   @id @default(cuid())
-  chatId   String
-  personId String
-  role     String   @default("member")
-  joinedAt DateTime @default(now())
+  id         String    @id @default(cuid())
+  chatId     String
+  personId   String
+  role       String    @default("member")
+  joinedAt   DateTime  @default(now())
+  lastReadAt DateTime?
 
   chat   Chat   @relation(fields: [chatId], references: [id], onDelete: Cascade)
   person Person @relation(fields: [personId], references: [id], onDelete: Cascade)

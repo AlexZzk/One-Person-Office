@@ -132,9 +132,23 @@ export class ChatService {
     return this.store.createChatSession({ chatId, topic, createdByPersonId })
   }
 
-  async listChats(personId?: string) {
+  async listChats(personId?: string, readerPersonId?: string) {
     const chats = await this.store.listChats(personId)
-    return chats.map(mapChat)
+    // readerPersonId: fallback to personId (fetchByPerson 场景)
+    const reader = readerPersonId ?? personId
+    if (!reader) return chats.map(mapChat)
+
+    return Promise.all(chats.map(async (chat) => {
+      const participant = (chat.participants as any[]).find((p: any) => p.personId === reader)
+      if (!participant) return mapChat(chat, 0)
+      const since = participant.lastReadAt ? new Date(participant.lastReadAt) : new Date(0)
+      const unreadCount = await this.store.countUnreadMessages(chat.id, since, reader)
+      return mapChat(chat, unreadCount)
+    }))
+  }
+
+  async markAsRead(chatId: string, personId: string): Promise<void> {
+    await this.store.markChatAsRead(chatId, personId)
   }
 
   async getChat(id: string) {
