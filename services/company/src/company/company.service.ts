@@ -653,10 +653,11 @@ export class CompanyService {
           `git -C "${bareRepo}" rev-parse "${pr.sourceBranch}"`,
         )
         // Fast-forward targetRef to sourceBranch SHA
+        // update-ref creates the branch if it doesn't exist (works for first PR into empty repo)
         await this.execGit(
           `git -C "${bareRepo}" update-ref "refs/heads/${pr.targetRef}" ${sha.trim()}`,
         )
-        this.logger.log(`[Workspace] merged branch ${pr.sourceBranch} → ${pr.targetRef} in ${bareRepo}`)
+        this.logger.log(`[Workspace] merged ${pr.sourceBranch} → ${pr.targetRef} in ${bareRepo}`)
       } catch (err: any) {
         throw new ConflictException(`Git merge failed: ${err.message}`)
       }
@@ -725,15 +726,30 @@ export class CompanyService {
   /**
    * 确保 Person 的工作空间已 clone。
    * 路径：{workspaceRoot}/workers/{personId}/{projectId}/
-   * 若已存在则跳过；否则执行 git clone。
+   *
+   * 若 clone 目标已存在 → 跳过（已初始化，直接返回路径）
+   * 若 bare repo 不存在 → 自动 git init --bare（兼容旧项目）
+   * 若 bare repo 存在但为空 → 正常 clone（得到无历史的空仓）
    */
   async ensurePersonWorkspaceClone(companyId: string, projectId: string, personId: string): Promise<string> {
     const root = await this.getCompanyWorkspaceRoot(companyId)
     if (!root) throw new NotFoundException('Company workspace root is not configured')
+
     const bareRepo = this.deriveBareRepoPath(root, projectId)
     const cloneTarget = joinPath(deriveMemberPath(root, personId), projectId)
+
+    // Already cloned — nothing to do
     if (existsSync(cloneTarget)) return cloneTarget
-    await mkdir(joinPath(deriveMemberPath(root, personId)), { recursive: true })
+
+    // Auto-create bare repo if it was never initialised (e.g. project created before this feature)
+    if (!existsSync(bareRepo)) {
+      this.logger.warn(`[Workspace] bare repo not found, creating: ${bareRepo}`)
+      await mkdir(joinPath(root, 'share'), { recursive: true })
+      await this.execGit(`git init --bare "${bareRepo}"`)
+      this.logger.log(`[Workspace] auto-created bare repo: ${bareRepo}`)
+    }
+
+    await mkdir(deriveMemberPath(root, personId), { recursive: true })
     await this.execGit(`git clone "${bareRepo}" "${cloneTarget}"`)
     this.logger.log(`[Workspace] cloned ${bareRepo} → ${cloneTarget}`)
     return cloneTarget
