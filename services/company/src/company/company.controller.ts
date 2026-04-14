@@ -154,6 +154,22 @@ export class CompanyController {
   }
 
   /**
+   * 确保 Person 的本地项目工作目录存在（轻量版，无 git 操作）
+   * POST /companies/:id/workspace/ensure-local
+   * Body: { projectName: string, personId: string }
+   * 返回: { workspacePath: string }
+   */
+  @Post(':id/workspace/ensure-local')
+  @HttpCode(200)
+  ensureLocalWorkspace(
+    @Param('id') id: string,
+    @Body() body: { projectName: string; personId: string },
+  ) {
+    return this.companyService.ensureLocalWorkspace(id, body.projectName, body.personId)
+      .then(workspacePath => ({ workspacePath }))
+  }
+
+  /**
    * 同步公司共享空间到个人工作空间（接口骨架）
    * POST /companies/:id/workspace/sync
    */

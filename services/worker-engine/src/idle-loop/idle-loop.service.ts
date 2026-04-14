@@ -70,7 +70,8 @@ export class IdleLoopService implements OnModuleInit, OnModuleDestroy {
 
       const persons = await this.store.findPersons({ status: 'ACTIVE' })
       const idleAI = persons.filter(
-        p => p.cognitiveType !== 'HUMAN' && p.cognition && p.activityStatus === 'idle',
+        p => p.cognitiveType !== 'HUMAN' && p.cognition
+          && (p.activityStatus === 'idle' || p.activityStatus === 'offline' || !p.activityStatus),
       )
 
       if (idleAI.length === 0) return

@@ -608,7 +608,7 @@ export class ExecutorService {
    * 加载 Person 的 workspace 上下文。
    *
    * 从公司成员信息和项目列表中获取：
-   *   - workersBasePath：{workspaceRoot}/workers/{personId}/
+   *   - workersBasePath：{workspaceRoot}/worker/{personId}/
    *   - sharedWorkspacePath：{workspaceRoot}/share/
    *   - companyId、companyName
    *   - branch（分支名，基于 person.name 生成）
