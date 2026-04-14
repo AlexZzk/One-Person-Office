@@ -120,13 +120,27 @@ export class CompanyController {
   }
 
   /**
-   * 初始化工作空间目录结构（在服务器磁盘上创建 share/ 目录）
+   * 初始化工作空间目录结构（在服务器磁盘上创建 share/ 和 workers/ 目录）
    * POST /companies/:id/workspace/init
    */
   @Post(':id/workspace/init')
   @HttpCode(200)
   initWorkspace(@Param('id') id: string) {
     return this.companyService.initWorkspaceDirectories(id)
+  }
+
+  /**
+   * 确保 Person 的工作空间已 clone（git clone bare repo → workers/<personId>/<projectId>/）
+   * POST /companies/:id/workspace/clone
+   */
+  @Post(':id/workspace/clone')
+  @HttpCode(200)
+  ensurePersonWorkspaceClone(
+    @Param('id') id: string,
+    @Body() body: { projectId: string; personId: string },
+  ) {
+    return this.companyService.ensurePersonWorkspaceClone(id, body.projectId, body.personId)
+      .then(workspacePath => ({ workspacePath }))
   }
 
   /**

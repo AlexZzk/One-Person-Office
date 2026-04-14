@@ -40,6 +40,11 @@ export class CreateWorkspacePushRequestDto {
   @IsString()
   personId!: string
 
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  projectId?: string
+
   @IsString()
   @MaxLength(300)
   projectPath!: string
@@ -53,9 +58,10 @@ export class CreateWorkspacePushRequestDto {
   @MaxLength(120)
   targetRef?: string
 
+  @IsOptional()
   @IsString()
   @MaxLength(100)
-  taskId!: string
+  taskId?: string
 
   @IsString()
   @MaxLength(1200)

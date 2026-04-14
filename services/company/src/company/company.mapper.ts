@@ -49,10 +49,10 @@ export function deriveSharedPath(workspaceRoot: string): string {
 
 /**
  * 从根目录派生「员工工作空间」路径
- * {root}/worker/{personId}
+ * {root}/workers/{personId}
  */
 export function deriveMemberPath(workspaceRoot: string, personId: string): string {
-  return joinPath(workspaceRoot, 'worker', personId)
+  return joinPath(workspaceRoot, 'workers', personId)
 }
 
 // ─── DTO mappers ──────────────────────────────────────────────────────────────

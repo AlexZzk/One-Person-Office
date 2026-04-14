@@ -7,6 +7,8 @@ import { EmailHandler } from './handlers/email.handler'
 import { BrowserAutomationHandler } from './handlers/browser-automation.handler'
 import { PdfHandler } from './handlers/pdf.handler'
 import { OfficeHandler } from './handlers/office.handler'
+import { FileWriteHandler } from './handlers/file-write.handler'
+import { WorkspacePrHandler } from './handlers/workspace-pr.handler'
 import { WebhookHandler } from './handlers/webhook.handler'
 import type { IToolHandler } from './interfaces/tool-handler.interface'
 
@@ -54,6 +56,8 @@ export class ToolRegistryService implements OnModuleInit {
     private readonly browserHandler: BrowserAutomationHandler,
     private readonly pdfHandler: PdfHandler,
     private readonly officeHandler: OfficeHandler,
+    private readonly fileWriteHandler: FileWriteHandler,
+    private readonly workspacePrHandler: WorkspacePrHandler,
   ) {}
 
   onModuleInit() {
@@ -64,7 +68,9 @@ export class ToolRegistryService implements OnModuleInit {
     this.register('browser-automation', this.browserHandler)
     this.register('pdf', this.pdfHandler)
     this.register('office', this.officeHandler)
-    this.logger.log('[ToolRegistry] registered built-in handlers: shell-runner, http-request, email, browser-automation, pdf, office')
+    this.register('file-write', this.fileWriteHandler)
+    this.register('workspace-pr', this.workspacePrHandler)
+    this.logger.log('[ToolRegistry] registered built-in handlers: shell-runner, http-request, email, browser-automation, pdf, office, file-write, workspace-pr')
 
     // 扫描 tools/ 目录
     this.discoverManifests()

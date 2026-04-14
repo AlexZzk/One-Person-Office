@@ -369,10 +369,11 @@ export class PrismaStore extends IStore {
       data: {
         companyId: input.companyId,
         personId: input.personId,
+        projectId: input.projectId ?? null,
         projectPath: input.projectPath,
         sourceBranch: input.sourceBranch,
         targetRef: input.targetRef,
-        taskId: input.taskId,
+        taskId: input.taskId ?? null,
         summary: input.summary,
       },
     }) as unknown as DbWorkspacePushRequest

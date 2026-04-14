@@ -89,36 +89,50 @@
         <!-- Diff 区 -->
         <div class="diff-section">
           <div class="diff-header">
-            <span class="diff-title">文档变更</span>
+            <span class="diff-title">变更内容</span>
             <el-button size="small" text :loading="loadingDiff" @click="loadDiff">
               {{ diff ? '刷新 Diff' : '加载 Diff' }}
             </el-button>
           </div>
           <div v-if="loadingDiff" style="padding:16px 0"><el-skeleton :rows="3" animated /></div>
           <div v-else-if="!diff" class="diff-empty">点击「加载 Diff」查看文档变更</div>
-          <div v-else-if="diff.totalChanges === 0" class="diff-empty">无文档变更</div>
-          <div v-else class="diff-list">
-            <div
-              v-for="d in [...diff.changedDocuments, ...diff.newDocuments]"
-              :key="d.personalDocId"
-              class="diff-item"
-            >
-              <div class="diff-item-header">
-                <span class="diff-item-title">{{ d.title }}</span>
-                <el-tag size="small" :type="d.isNew ? 'success' : 'warning'">{{ d.isNew ? '新增' : '修改' }}</el-tag>
-              </div>
-              <div class="diff-panels">
-                <div class="diff-panel diff-before">
-                  <div class="diff-panel-label">原始版本</div>
-                  <pre class="diff-content">{{ d.originalContent || '（空）' }}</pre>
+
+          <!-- Git unified diff mode -->
+          <template v-else-if="(diff as any).mode === 'git'">
+            <div v-if="(diff as any).commitLog" class="git-log-section">
+              <div class="diff-panel-label">提交记录</div>
+              <pre class="git-log">{{ (diff as any).commitLog }}</pre>
+            </div>
+            <div v-if="!(diff as any).gitDiff" class="diff-empty">暂无 git diff（分支可能尚未推送）</div>
+            <pre v-else class="git-diff-unified">{{ (diff as any).gitDiff }}</pre>
+          </template>
+
+          <!-- Legacy document mode -->
+          <template v-else>
+            <div v-if="(diff as any).totalChanges === 0" class="diff-empty">无文档变更</div>
+            <div v-else class="diff-list">
+              <div
+                v-for="d in [...((diff as any).changedDocuments ?? []), ...((diff as any).newDocuments ?? [])]"
+                :key="d.personalDocId"
+                class="diff-item"
+              >
+                <div class="diff-item-header">
+                  <span class="diff-item-title">{{ d.title }}</span>
+                  <el-tag size="small" :type="d.isNew ? 'success' : 'warning'">{{ d.isNew ? '新增' : '修改' }}</el-tag>
                 </div>
-                <div class="diff-panel diff-after">
-                  <div class="diff-panel-label">修改版本</div>
-                  <pre class="diff-content">{{ d.personalContent || '（空）' }}</pre>
+                <div class="diff-panels">
+                  <div class="diff-panel diff-before">
+                    <div class="diff-panel-label">原始版本</div>
+                    <pre class="diff-content">{{ d.originalContent || '（空）' }}</pre>
+                  </div>
+                  <div class="diff-panel diff-after">
+                    <div class="diff-panel-label">修改版本</div>
+                    <pre class="diff-content">{{ d.personalContent || '（空）' }}</pre>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
+          </template>
         </div>
 
         <!-- 审核操作区 -->
@@ -347,7 +361,8 @@ async function handleMerge() {
     activePR.value = { ...activePR.value!, ...result }
     const row = rows.value.find((r) => r.id === activePR.value!.id)
     if (row) Object.assign(row, result)
-    ElMessage.success(`PR 已合并！共享快照 ID：${result.sharedSnapshotId}`)
+    const extra = (result as any).sharedSnapshotId ? `共享快照 ID：${(result as any).sharedSnapshotId}` : `合并至 ${(result as any).mergedRef ?? result.targetRef}`
+    ElMessage.success(`PR 已合并！${extra}`)
   } catch (err: any) {
     ElMessage.error(err?.response?.data?.message ?? '合并失败')
   } finally {
@@ -409,6 +424,34 @@ onMounted(async () => {
 .diff-after  { background: rgba(16, 185, 129, 0.04); }
 .diff-panel-label { font-size: 11px; font-weight: 600; color: var(--color-text-tertiary); text-transform: uppercase; margin-bottom: var(--space-2); }
 .diff-content { font-size: 12px; font-family: monospace; white-space: pre-wrap; word-break: break-all; margin: 0; max-height: 200px; overflow-y: auto; color: var(--color-text-secondary); }
+
+/* ── Git unified diff ───────────────────────────────────────────────────── */
+.git-log-section { margin-bottom: var(--space-3); }
+.git-log {
+  font-family: monospace;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  background: var(--color-border-light);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  margin: 0;
+  white-space: pre-wrap;
+}
+.git-diff-unified {
+  font-family: monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  padding: var(--space-3);
+  background: var(--color-bg-base);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  overflow-x: auto;
+  overflow-y: auto;
+  max-height: 500px;
+  white-space: pre;
+  margin: 0;
+  color: var(--color-text-secondary);
+}
 
 /* ── Review section ─────────────────────────────────────────────────────── */
 .review-section { border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: var(--space-4); }

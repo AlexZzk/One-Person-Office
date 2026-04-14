@@ -219,10 +219,11 @@ export type DbWorkspacePushRequest = {
   id: string
   companyId: string
   personId: string
+  projectId: string | null  // references Project.id (git-based workflow)
   projectPath: string
   sourceBranch: string
   targetRef: string
-  taskId: string
+  taskId: string | null
   summary: string
   status: string // "open" | "approved" | "merged" | "rejected"
   reviewComment: string | null
@@ -263,10 +264,11 @@ export interface CreateWorkspaceCommitInput {
 export interface CreateWorkspacePushRequestInput {
   companyId: string
   personId: string
+  projectId?: string | null
   projectPath: string
   sourceBranch: string
   targetRef: string
-  taskId: string
+  taskId?: string | null
   summary: string
 }
 

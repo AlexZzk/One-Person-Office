@@ -1,0 +1,39 @@
+{
+  "id": "file-write",
+  "name": "Write File",
+  "type": "storage",
+  "description": "将内容写入工作空间中的文件。Person 用于创建设计文档、代码等文件。写入后需配合 workspace_pr 工具提交推送。",
+  "version": "1.0.0",
+  "handler": "file-write",
+  "handlerType": "builtin",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "filePath": {
+        "type": "string",
+        "description": "写入目标的绝对路径，例如 /data/workspace/company-id/workers/person-id/project-id/README.md"
+      },
+      "content": {
+        "type": "string",
+        "description": "写入的文件内容"
+      },
+      "encoding": {
+        "type": "string",
+        "description": "文件编码，默认 utf-8",
+        "enum": ["utf-8", "utf8", "ascii", "base64"],
+        "default": "utf-8"
+      }
+    },
+    "required": ["filePath", "content"]
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "success": { "type": "boolean" },
+      "filePath": { "type": "string" },
+      "bytesWritten": { "type": "number" },
+      "duration": { "type": "number" },
+      "error": { "type": "string" }
+    }
+  }
+}
