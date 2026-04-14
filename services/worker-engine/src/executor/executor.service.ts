@@ -123,7 +123,9 @@ export class ExecutorService {
         const action = this.parseExecution(rawResponse)
         if (!action) {
           this.logger.warn(`[Executor] No execution block in step ${step}, treating as complete`)
-          await this.handleComplete(person, todo, rawResponse.slice(0, 500))
+          // Extract readable text only — never forward raw LLM output (may contain JSON, tool calls, etc.)
+          const cleanText = this.extractReadableText(rawResponse)
+          await this.handleComplete(person, todo, cleanText || 'Task completed.')
           completed = true
           return
         }
@@ -204,7 +206,7 @@ export class ExecutorService {
   /** complete: Todo → done，通知委派者 */
   private async handleComplete(person: DbPersonWithRelations, todo: DbTodo, result: string): Promise<void> {
     await this.finishTodo(todo.id, 'done')
-    await this.notifyCompletion(person, todo, result)
+    await this.notifyCompletion(person, todo, this.sanitizeResult(result))
   }
 
   /**
@@ -588,11 +590,13 @@ export class ExecutorService {
   /**
    * 加载 Person 的 workspace 上下文。
    *
-   * 从公司成员信息中获取：
-   *   - workspacePath（个人工作目录）
-   *   - sharedWorkspacePath（公司共享目录）
-   *   - companyId（用于 workspace API 调用）
+   * 从公司成员信息和项目列表中获取：
+   *   - workersBasePath：{workspaceRoot}/workers/{personId}/
+   *   - sharedWorkspacePath：{workspaceRoot}/share/
+   *   - companyId、companyName
    *   - branch（分支名，基于 person.name 生成）
+   *   - companyServiceUrl
+   *   - projects（公司内已有项目列表）
    *
    * 若 person 不属于任何公司，返回 undefined（无 workspace 指引）。
    */
@@ -601,26 +605,82 @@ export class ExecutorService {
       const memberships = await this.store.findPersonCompanies(person.id)
       if (memberships.length === 0) return undefined
 
-      // 取第一个公司（若有多个，优先取有 workspacePath 的）
-      const membership = memberships.find(m => m.workspacePath) ?? memberships[0]
+      const membership = memberships[0]
       const company = await this.store.findCompany(membership.companyId)
       if (!company) return undefined
 
+      const workspaceRoot = company.sharedWorkspacePath ?? `/workspace/companies/${company.id}`
       const branch = `feature/${this.toSlug(person.name)}`
-      const personServiceUrl = (process.env.PERSON_SERVICE_URL ?? 'http://localhost:8081').replace(/\/+$/, '')
+      const companyServiceUrl = (process.env.COMPANY_SERVICE_URL ?? 'http://localhost:8083').replace(/\/+$/, '')
+
+      // 派生 workers 路径：{root}/workers/{personId}/
+      const workersBasePath = `${workspaceRoot.replace(/\/$/, '')}/workers/${person.id}`
+
+      // 加载公司项目列表（从 company service HTTP API 获取）
+      let projects: Array<{ id: string; name: string; description?: string }> = []
+      try {
+        const res = await fetch(`${companyServiceUrl}/companies/${company.id}/projects?status=active`)
+        if (res.ok) {
+          const data = await res.json() as any[]
+          projects = data.slice(0, 20).map((p: any) => ({
+            id: p.id,
+            name: p.name,
+            description: p.description,
+          }))
+        }
+      } catch {
+        // ignore — projects list is informational only
+      }
 
       return {
         companyId: company.id,
         companyName: company.name,
-        workspacePath: membership.workspacePath ?? `${company.sharedWorkspacePath ?? '/workspace'}/${this.toSlug(person.name)}`,
-        sharedWorkspacePath: company.sharedWorkspacePath ?? '/workspace/shared',
+        workersBasePath,
+        sharedWorkspacePath: workspaceRoot,
         branch,
-        personServiceUrl,
+        companyServiceUrl,
+        projects,
       }
     } catch (err: any) {
       this.logger.warn(`[Executor] loadWorkspaceContext failed: ${err?.message}`)
       return undefined
     }
+  }
+
+  /**
+   * 清理 LLM result 字符串，确保只有可读文本进入聊天通知。
+   * 去除：<execution> 块、JSON 对象/数组、多余空行。
+   */
+  private sanitizeResult(result: string): string {
+    let s = result
+    // Remove <execution> blocks
+    s = s.replace(/<execution>[\s\S]*?<\/execution>/gi, '')
+    // Remove bare JSON objects that look like action objects
+    s = s.replace(/\{[\s\S]{0,2000}\}/g, m => {
+      try { const o = JSON.parse(m); if (o && typeof o.action === 'string') return '' } catch { /* not JSON */ }
+      return m
+    })
+    // Remove lines that start with { or [ (likely JSON fragments)
+    s = s.split('\n').filter(l => !l.trimStart().startsWith('{') && !l.trimStart().startsWith('[')).join('\n')
+    // Collapse excessive whitespace
+    s = s.replace(/\n{3,}/g, '\n\n').trim()
+    return s.slice(0, 600) || 'Task completed.'
+  }
+
+  /**
+   * LLM 没有输出 execution block 时，从 rawResponse 中提取可读的文字部分。
+   * 丢弃所有 JSON、代码块、execution 标记。
+   */
+  private extractReadableText(raw: string): string {
+    let s = raw
+    s = s.replace(/<execution>[\s\S]*?<\/execution>/gi, '')
+    s = s.replace(/```[\s\S]*?```/g, '')
+    s = s.split('\n').filter(l => {
+      const t = l.trimStart()
+      return !t.startsWith('{') && !t.startsWith('[') && !t.startsWith('<execution')
+    }).join('\n')
+    s = s.replace(/\n{3,}/g, '\n\n').trim()
+    return s.slice(0, 400)
   }
 
   /** 将人名转为 URL/分支友好的 slug（支持中英文） */
