@@ -667,6 +667,19 @@ export class FileStore extends IStore {
     if (this.data.chats[id]) { this.data.chats[id].updatedAt = this.now(); this.save() }
   }
 
+  async markChatAsRead(chatId: string, personId: string): Promise<void> {
+    const p = Object.values(this.data.chatParticipants).find(
+      (p: any) => p.chatId === chatId && p.personId === personId,
+    ) as any
+    if (p) { p.lastReadAt = this.now(); this.save() }
+  }
+
+  async countUnreadMessages(chatId: string, since: Date, excludeFromPersonId: string): Promise<number> {
+    return Object.values(this.data.chatMessages).filter(
+      (m: any) => m.chatId === chatId && m.fromPersonId !== excludeFromPersonId && new Date(m.createdAt) > since,
+    ).length
+  }
+
   private attachChatDetails(chat: any): DbChatWithDetails {
     const participants = Object.values(this.data.chatParticipants)
       .filter((p: any) => p.chatId === chat.id)

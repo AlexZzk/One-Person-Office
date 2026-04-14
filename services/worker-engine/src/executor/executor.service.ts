@@ -630,8 +630,8 @@ export class ExecutorService {
       const branch = `feature/${this.toSlug(person.name)}`
       const companyServiceUrl = (process.env.COMPANY_SERVICE_URL ?? 'http://localhost:8083').replace(/\/+$/, '')
 
-      // 派生 workers 路径：{root}/workers/{personId}/
-      const workersBasePath = `${workspaceRoot.replace(/\/$/, '')}/workers/${person.id}`
+      // 派生 worker 路径：{root}/worker/{personId}/
+      const workersBasePath = `${workspaceRoot.replace(/\/$/, '')}/worker/${person.id}`
 
       // 加载公司项目列表（从 company service HTTP API 获取）
       let projects: Array<{ id: string; name: string; description?: string }> = []

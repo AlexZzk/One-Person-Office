@@ -52,7 +52,7 @@ export class CompanyService {
     // Auto-initialise workspace directory structure on company creation
     const root = company.sharedWorkspacePath
     if (root) {
-      for (const dir of [root, joinPath(root, 'share'), joinPath(root, 'workers')]) {
+      for (const dir of [root, joinPath(root, 'share'), joinPath(root, 'worker')]) {
         try { await mkdir(dir, { recursive: true }) } catch { /* ignore */ }
       }
       this.logger.log(`[Workspace] initialised dirs for company ${company.id}: ${root}`)
@@ -331,10 +331,10 @@ export class CompanyService {
     await this.assertExists(companyId)
     await this.assertPersonExists(dto.createdByPersonId)
     const project = await this.store.createProject({ companyId, name: dto.name, description: dto.description, createdByPersonId: dto.createdByPersonId })
-    // 创建项目时，在 share/ 下 git init --bare <project-id>.git
+    // 创建项目时，在 share/{projectName}/ 下 git init --bare
     const root = await this.getCompanyWorkspaceRoot(companyId)
     if (root) {
-      const bareRepoPath = this.deriveBareRepoPath(root, project.id)
+      const bareRepoPath = this.deriveBareRepoPath(root, project.name)
       try {
         await mkdir(joinPath(root, 'share'), { recursive: true })
         await this.execGit(`git init --bare "${bareRepoPath}"`)
@@ -535,8 +535,8 @@ export class CompanyService {
     if (pr.projectId) {
       const root = await this.getCompanyWorkspaceRoot(companyId)
       const project = await this.store.findProject(pr.projectId)
-      if (root) {
-        const bareRepo = this.deriveBareRepoPath(root, pr.projectId)
+      if (root && project) {
+        const bareRepo = this.deriveBareRepoPath(root, project.name)
         try {
           const mergeBase = await this.execGit(
             `git -C "${bareRepo}" merge-base "${pr.targetRef}" "${pr.sourceBranch}"`,
@@ -646,7 +646,9 @@ export class CompanyService {
     if (pr.projectId) {
       const root = await this.getCompanyWorkspaceRoot(companyId)
       if (!root) throw new ConflictException('Company workspace root is not configured')
-      const bareRepo = this.deriveBareRepoPath(root, pr.projectId)
+      const mergeProject = await this.store.findProject(pr.projectId)
+      if (!mergeProject) throw new ConflictException(`Project ${pr.projectId} not found`)
+      const bareRepo = this.deriveBareRepoPath(root, mergeProject.name)
       try {
         // Get SHA of sourceBranch tip
         const { stdout: sha } = await execAsync(
@@ -717,15 +719,16 @@ export class CompanyService {
   }
 
   /**
-   * Bare repo 路径：{workspaceRoot}/share/{projectId}.git
+   * Bare repo 路径：{workspaceRoot}/share/{projectName}
+   * 使用项目名称（已 sanitize）作为目录名，与文档工作空间保持一致。
    */
-  private deriveBareRepoPath(workspaceRoot: string, projectId: string): string {
-    return joinPath(deriveSharedPath(workspaceRoot), `${projectId}.git`)
+  private deriveBareRepoPath(workspaceRoot: string, projectName: string): string {
+    return joinPath(deriveSharedPath(workspaceRoot), this.sanitizeName(projectName))
   }
 
   /**
    * 确保 Person 的工作空间已 clone。
-   * 路径：{workspaceRoot}/workers/{personId}/{projectId}/
+   * 路径：{workspaceRoot}/worker/{personId}/{projectName}/
    *
    * 若 clone 目标已存在 → 跳过（已初始化，直接返回路径）
    * 若 bare repo 不存在 → 自动 git init --bare（兼容旧项目）
@@ -735,8 +738,11 @@ export class CompanyService {
     const root = await this.getCompanyWorkspaceRoot(companyId)
     if (!root) throw new NotFoundException('Company workspace root is not configured')
 
-    const bareRepo = this.deriveBareRepoPath(root, projectId)
-    const cloneTarget = joinPath(deriveMemberPath(root, personId), projectId)
+    const project = await this.store.findProject(projectId)
+    if (!project) throw new NotFoundException(`Project ${projectId} not found`)
+
+    const bareRepo = this.deriveBareRepoPath(root, project.name)
+    const cloneTarget = joinPath(deriveMemberPath(root, personId), this.sanitizeName(project.name))
 
     // Already cloned — nothing to do
     if (existsSync(cloneTarget)) return cloneTarget
@@ -942,6 +948,7 @@ export class CompanyService {
    * {workspaceRoot}/worker/{personId}/{projectName}/{docTitle}.{ext}
    */
   private async getMemberDocPath(companyId: string, personId: string, projectName: string, docTitle: string, contentType: string): Promise<string | null> {
+    if (!personId || !projectName || !docTitle) return null
     const root = await this.getCompanyWorkspaceRoot(companyId)
     if (!root) return null
     const memberDir = deriveMemberPath(root, personId)
@@ -956,7 +963,7 @@ export class CompanyService {
     const root = await this.getCompanyWorkspaceRoot(companyId)
     if (!root) return { created: [] }
     const created: string[] = []
-    for (const dir of [root, deriveSharedPath(root)]) {
+    for (const dir of [root, deriveSharedPath(root), joinPath(root, 'worker')]) {
       try {
         await mkdir(dir, { recursive: true })
         created.push(dir)

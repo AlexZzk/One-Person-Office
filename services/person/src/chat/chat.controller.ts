@@ -48,8 +48,16 @@ export class ChatController {
   }
 
   @Get('chats')
-  listChats(@Query('personId') personId?: string) {
-    return this.chatService.listChats(personId)
+  listChats(
+    @Query('personId') personId?: string,
+    @Query('readerPersonId') readerPersonId?: string,
+  ) {
+    return this.chatService.listChats(personId, readerPersonId)
+  }
+
+  @Post('chats/:id/read')
+  markAsRead(@Param('id') chatId: string, @Body() body: { personId: string }) {
+    return this.chatService.markAsRead(chatId, body.personId)
   }
 
   @Get('chats/:id')

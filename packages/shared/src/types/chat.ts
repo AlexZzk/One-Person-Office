@@ -63,6 +63,8 @@ export interface ChatDTO {
   sessions: ChatSessionDTO[]
   /** 最后一条消息（预览用） */
   lastMessage: ChatMessageDTO | null
+  /** 当前查看者的未读消息数（listChats 传入 readerPersonId 时有值，否则为 0） */
+  unreadCount: number
   createdAt: Date
   updatedAt: Date
 }

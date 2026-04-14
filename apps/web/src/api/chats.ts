@@ -15,8 +15,15 @@ export function createChat(dto: CreateChatDTO) {
   return client.post<ChatDTO>('/chats', dto).then(r => r.data)
 }
 
-export function listChats(personId?: string) {
-  return client.get<ChatDTO[]>('/chats', { params: personId ? { personId } : undefined }).then(r => r.data)
+export function listChats(personId?: string, readerPersonId?: string) {
+  const params: Record<string, string> = {}
+  if (personId) params.personId = personId
+  if (readerPersonId) params.readerPersonId = readerPersonId
+  return client.get<ChatDTO[]>('/chats', { params: Object.keys(params).length ? params : undefined }).then(r => r.data)
+}
+
+export function markChatAsRead(chatId: string, personId: string) {
+  return client.post(`/chats/${chatId}/read`, { personId }).then(r => r.data)
 }
 
 export function getChat(id: string) {

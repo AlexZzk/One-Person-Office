@@ -36,23 +36,34 @@ export const useChatsStore = defineStore('chats', () => {
 
   // ── Chat List ──────────────────────────────────────────────────────────────
 
-  /** 获取全部 Chat（主管视角） */
-  async function fetchAll() {
+  /** 获取全部 Chat（主管视角）。传入 readerPersonId 时顺带计算未读数。 */
+  async function fetchAll(readerPersonId?: string) {
     loading.value = true
     try {
-      list.value = await chatsApi.listChats()
+      list.value = await chatsApi.listChats(undefined, readerPersonId)
     } finally {
       loading.value = false
     }
   }
 
-  /** 获取某 Person 参与的 Chat */
+  /** 获取某 Person 参与的 Chat（含未读数） */
   async function fetchByPerson(personId: string) {
     loading.value = true
     try {
       list.value = await chatsApi.listChats(personId)
     } finally {
       loading.value = false
+    }
+  }
+
+  /** 标记会话为已读，并立即将本地未读数清零 */
+  async function markChatAsRead(chatId: string, personId: string) {
+    try {
+      await chatsApi.markChatAsRead(chatId, personId)
+      const idx = list.value.findIndex(c => c.id === chatId)
+      if (idx >= 0) list.value[idx] = { ...list.value[idx], unreadCount: 0 }
+    } catch {
+      // 静默失败，不影响主流程
     }
   }
 
@@ -202,7 +213,7 @@ export const useChatsStore = defineStore('chats', () => {
     // computed
     directChats, groupChats,
     // actions
-    fetchAll, fetchByPerson,
+    fetchAll, fetchByPerson, markChatAsRead,
     openChat, loadMessages, switchSession,
     createChat, renameGroupChat,
     addParticipant, removeParticipant,
