@@ -1,0 +1,61 @@
+{
+  "id": "workspace-pr",
+  "name": "Submit Workspace PR",
+  "type": "execute",
+  "description": "将工作空间的变更提交（git commit）并推送到共享裸库，然后创建 Push Request 等待审核。用于 Person 完成文档或代码编写后提交成果。",
+  "version": "1.0.0",
+  "handler": "workspace-pr",
+  "handlerType": "builtin",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "workspacePath": {
+        "type": "string",
+        "description": "Person 工作空间的绝对路径（包含 .git 目录的目录）"
+      },
+      "branch": {
+        "type": "string",
+        "description": "推送到的分支名，建议使用任务相关名称，如 task/design-2024"
+      },
+      "commitMessage": {
+        "type": "string",
+        "description": "Git commit 消息，简明描述本次变更内容"
+      },
+      "summary": {
+        "type": "string",
+        "description": "PR 摘要，说明此次提交的目的和主要内容"
+      },
+      "companyId": {
+        "type": "string",
+        "description": "公司 ID"
+      },
+      "projectId": {
+        "type": "string",
+        "description": "项目 ID"
+      },
+      "personId": {
+        "type": "string",
+        "description": "Person ID（提交者）"
+      },
+      "targetBranch": {
+        "type": "string",
+        "description": "目标合并分支，默认 main",
+        "default": "main"
+      }
+    },
+    "required": ["workspacePath", "branch", "commitMessage", "summary", "companyId", "projectId", "personId"]
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "success": { "type": "boolean" },
+      "prId": { "type": "string" },
+      "prStatus": { "type": "string" },
+      "branch": { "type": "string" },
+      "targetBranch": { "type": "string" },
+      "workspacePath": { "type": "string" },
+      "duration": { "type": "number" },
+      "error": { "type": "string" }
+    }
+  }
+}

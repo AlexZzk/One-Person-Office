@@ -507,10 +507,11 @@ model WorkspacePushRequest {
   id                 String   @id @default(cuid())
   companyId          String
   personId           String
+  projectId          String?  // references Project.id (git-based workflow)
   projectPath        String
   sourceBranch       String
   targetRef          String
-  taskId             String
+  taskId             String?
   summary            String
   status             String   @default("open")
   reviewComment      String?

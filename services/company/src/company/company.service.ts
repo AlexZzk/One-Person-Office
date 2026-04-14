@@ -7,6 +7,10 @@ import {
 } from '@nestjs/common'
 import { mkdir, writeFile, unlink, readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
+import { exec } from 'node:child_process'
+import { promisify } from 'node:util'
+
+const execAsync = promisify(exec)
 import { IStore } from '../storage/store.interface'
 import { mapChat } from './chat.mapper'
 import { toCompanyDto, toCompanyWithMembersDto, toMemberDto, deriveSharedPath, deriveMemberPath, joinPath } from './company.mapper'
@@ -45,6 +49,14 @@ export class CompanyService {
       logoUrl: dto.logoUrl,
       sharedWorkspacePath: dto.sharedWorkspacePath,
     })
+    // Auto-initialise workspace directory structure on company creation
+    const root = company.sharedWorkspacePath
+    if (root) {
+      for (const dir of [root, joinPath(root, 'share'), joinPath(root, 'workers')]) {
+        try { await mkdir(dir, { recursive: true }) } catch { /* ignore */ }
+      }
+      this.logger.log(`[Workspace] initialised dirs for company ${company.id}: ${root}`)
+    }
     return toCompanyDto(company, 0)
   }
 
@@ -239,21 +251,14 @@ export class CompanyService {
     await this.assertExists(companyId)
     await this.assertPersonInCompany(companyId, dto.personId)
 
-    const commits = await this.store.findWorkspaceCommitsByBranch(companyId, dto.personId, dto.sourceBranch)
-    if (!commits.length) {
-      throw new ConflictException(
-        `Branch ${dto.sourceBranch} has no commits for person ${dto.personId}. ` +
-        'Please create at least one commit before opening a push request.',
-      )
-    }
-
     const pr = await this.store.createWorkspacePushRequest({
       companyId,
       personId: dto.personId,
+      projectId: dto.projectId ?? null,
       projectPath: dto.projectPath,
       sourceBranch: dto.sourceBranch,
-      targetRef: dto.targetRef ?? 'shared/main',
-      taskId: dto.taskId,
+      targetRef: dto.targetRef ?? 'main',
+      taskId: dto.taskId ?? null,
       summary: dto.summary,
     })
 
@@ -326,15 +331,16 @@ export class CompanyService {
     await this.assertExists(companyId)
     await this.assertPersonExists(dto.createdByPersonId)
     const project = await this.store.createProject({ companyId, name: dto.name, description: dto.description, createdByPersonId: dto.createdByPersonId })
-    // 创建项目时，立即在共享空间中创建对应目录
+    // 创建项目时，在 share/ 下 git init --bare <project-id>.git
     const root = await this.getCompanyWorkspaceRoot(companyId)
     if (root) {
-      const projectDir = joinPath(deriveSharedPath(root), this.sanitizeName(project.name))
+      const bareRepoPath = this.deriveBareRepoPath(root, project.id)
       try {
-        await mkdir(projectDir, { recursive: true })
-        this.logger.log(`[Workspace] created project dir: ${projectDir}`)
+        await mkdir(joinPath(root, 'share'), { recursive: true })
+        await this.execGit(`git init --bare "${bareRepoPath}"`)
+        this.logger.log(`[Workspace] git init --bare: ${bareRepoPath}`)
       } catch (err: any) {
-        this.logger.warn(`[Workspace] failed to create project dir ${projectDir}: ${err.message}`)
+        this.logger.warn(`[Workspace] failed to init bare repo ${bareRepoPath}: ${err.message}`)
       }
     }
     return this.toProjectDto(project, 0)
@@ -517,14 +523,59 @@ export class CompanyService {
   }
 
   /**
-   * PR Diff：对比个人副本文档与共享文档的差异。
-   * 用于 PR 详情页展示修改内容。
+   * PR Diff：
+   * - git 工作流（projectId 存在）：从 bare repo 获取 git diff
+   * - 旧文档工作流（projectId 为空）：比对 PersonalDocument vs ProjectDocument
    */
   async getWorkspacePRDiff(companyId: string, pushRequestId: string) {
     await this.assertExists(companyId)
     const pr = await this.assertPushRequestBelongsToCompany(companyId, pushRequestId)
 
-    // 通过 projectPath 找到对应的副本（PR 创建时 projectPath = copyId）
+    // ── Git-based diff ────────────────────────────────────────────────────────
+    if (pr.projectId) {
+      const root = await this.getCompanyWorkspaceRoot(companyId)
+      const project = await this.store.findProject(pr.projectId)
+      if (root) {
+        const bareRepo = this.deriveBareRepoPath(root, pr.projectId)
+        try {
+          const mergeBase = await this.execGit(
+            `git -C "${bareRepo}" merge-base "${pr.targetRef}" "${pr.sourceBranch}"`,
+          ).catch(() => null)
+          const baseRef = mergeBase?.trim() || pr.targetRef
+          const { stdout: diff } = await execAsync(
+            `git -C "${bareRepo}" diff "${baseRef}" "${pr.sourceBranch}"`,
+          )
+          const { stdout: log } = await execAsync(
+            `git -C "${bareRepo}" log --oneline "${baseRef}..${pr.sourceBranch}"`,
+          ).catch(() => ({ stdout: '' }))
+          return {
+            pushRequestId,
+            projectId: pr.projectId,
+            projectName: project?.name ?? pr.projectId,
+            mode: 'git',
+            gitDiff: diff,
+            commitLog: log.trim(),
+            sourceBranch: pr.sourceBranch,
+            targetRef: pr.targetRef,
+          }
+        } catch (err: any) {
+          this.logger.warn(`[Workspace] git diff failed for PR ${pushRequestId}: ${err.message}`)
+          return {
+            pushRequestId,
+            projectId: pr.projectId,
+            projectName: project?.name ?? pr.projectId,
+            mode: 'git',
+            gitDiff: '',
+            commitLog: '',
+            sourceBranch: pr.sourceBranch,
+            targetRef: pr.targetRef,
+            error: err.message,
+          }
+        }
+      }
+    }
+
+    // ── Legacy document-based diff ────────────────────────────────────────────
     const copy = await this.store.findPersonalProjectCopy(pr.projectPath)
     if (!copy) {
       return { pushRequestId, projectId: null, projectName: null, copyId: pr.projectPath, changedDocuments: [], newDocuments: [], totalChanges: 0 }
@@ -570,6 +621,7 @@ export class CompanyService {
       projectId: copy.projectId,
       projectName: project?.name ?? copy.projectId,
       copyId: copy.id,
+      mode: 'document',
       changedDocuments,
       newDocuments,
       totalChanges: changedDocuments.length + newDocuments.length,
@@ -577,7 +629,9 @@ export class CompanyService {
   }
 
   /**
-   * 合并 PR 时，将 PersonalDocument 内容同步回 ProjectDocument。
+   * 合并 PR：
+   * - git 工作流（projectId 存在）：将 sourceBranch 快进合并到 targetRef（bare repo）
+   * - 旧文档工作流（projectId 为空）：将 PersonalDocument 同步回 ProjectDocument
    */
   async mergeWorkspacePushRequest(companyId: string, pushRequestId: string, dto: import('./dto/workspace.dto').MergeWorkspacePushRequestDto) {
     await this.assertExists(companyId)
@@ -588,7 +642,37 @@ export class CompanyService {
       throw new ConflictException(`Push request ${pushRequestId} must be approved before merge`)
     }
 
-    // 同步文档内容
+    // ── Git-based merge ───────────────────────────────────────────────────────
+    if (pr.projectId) {
+      const root = await this.getCompanyWorkspaceRoot(companyId)
+      if (!root) throw new ConflictException('Company workspace root is not configured')
+      const bareRepo = this.deriveBareRepoPath(root, pr.projectId)
+      try {
+        // Get SHA of sourceBranch tip
+        const { stdout: sha } = await execAsync(
+          `git -C "${bareRepo}" rev-parse "${pr.sourceBranch}"`,
+        )
+        // Fast-forward targetRef to sourceBranch SHA
+        await this.execGit(
+          `git -C "${bareRepo}" update-ref "refs/heads/${pr.targetRef}" ${sha.trim()}`,
+        )
+        this.logger.log(`[Workspace] merged branch ${pr.sourceBranch} → ${pr.targetRef} in ${bareRepo}`)
+      } catch (err: any) {
+        throw new ConflictException(`Git merge failed: ${err.message}`)
+      }
+
+      const merged = await this.store.updateWorkspacePushRequest(pushRequestId, {
+        status: 'merged',
+        mergedByPersonId: dto.mergedByPersonId,
+        mergedAt: new Date(),
+      })
+      return {
+        ...this.toWorkspacePushRequestDto(merged),
+        mergedRef: merged.targetRef,
+      }
+    }
+
+    // ── Legacy document-based merge ───────────────────────────────────────────
     const copy = await this.store.findPersonalProjectCopy(pr.projectPath)
     if (copy) {
       const personalDocs = await this.store.findPersonalDocuments(copy.id)
@@ -619,6 +703,40 @@ export class CompanyService {
       sharedSnapshotId: snapshot.id,
       mergedRef: merged.targetRef,
     }
+  }
+
+  // ─── Git helpers ───────────────────────────────────────────────────────────
+
+  /**
+   * 执行 git 命令，返回 stdout。
+   */
+  private async execGit(cmd: string): Promise<string> {
+    const { stdout } = await execAsync(cmd)
+    return stdout
+  }
+
+  /**
+   * Bare repo 路径：{workspaceRoot}/share/{projectId}.git
+   */
+  private deriveBareRepoPath(workspaceRoot: string, projectId: string): string {
+    return joinPath(deriveSharedPath(workspaceRoot), `${projectId}.git`)
+  }
+
+  /**
+   * 确保 Person 的工作空间已 clone。
+   * 路径：{workspaceRoot}/workers/{personId}/{projectId}/
+   * 若已存在则跳过；否则执行 git clone。
+   */
+  async ensurePersonWorkspaceClone(companyId: string, projectId: string, personId: string): Promise<string> {
+    const root = await this.getCompanyWorkspaceRoot(companyId)
+    if (!root) throw new NotFoundException('Company workspace root is not configured')
+    const bareRepo = this.deriveBareRepoPath(root, projectId)
+    const cloneTarget = joinPath(deriveMemberPath(root, personId), projectId)
+    if (existsSync(cloneTarget)) return cloneTarget
+    await mkdir(joinPath(deriveMemberPath(root, personId)), { recursive: true })
+    await this.execGit(`git clone "${bareRepo}" "${cloneTarget}"`)
+    this.logger.log(`[Workspace] cloned ${bareRepo} → ${cloneTarget}`)
+    return cloneTarget
   }
 
   // ─── Internal helpers ──────────────────────────────────────────────────────
@@ -662,10 +780,11 @@ export class CompanyService {
     id: string
     companyId: string
     personId: string
+    projectId?: string | null
     projectPath: string
     sourceBranch: string
     targetRef: string
-    taskId: string
+    taskId?: string | null
     summary: string
     status: string
     reviewComment: string | null
@@ -679,10 +798,11 @@ export class CompanyService {
       id: pr.id,
       companyId: pr.companyId,
       personId: pr.personId,
+      projectId: pr.projectId ?? undefined,
       projectPath: pr.projectPath,
       sourceBranch: pr.sourceBranch,
       targetRef: pr.targetRef,
-      taskId: pr.taskId,
+      taskId: pr.taskId ?? undefined,
       summary: pr.summary,
       status: pr.status,
       reviewComment: pr.reviewComment ?? undefined,

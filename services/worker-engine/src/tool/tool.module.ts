@@ -6,6 +6,8 @@ import { EmailHandler } from './handlers/email.handler'
 import { BrowserAutomationHandler } from './handlers/browser-automation.handler'
 import { PdfHandler } from './handlers/pdf.handler'
 import { OfficeHandler } from './handlers/office.handler'
+import { FileWriteHandler } from './handlers/file-write.handler'
+import { WorkspacePrHandler } from './handlers/workspace-pr.handler'
 import { WebhookHandler } from './handlers/webhook.handler'
 import { ToolRegistryService } from './tool-registry.service'
 import { ToolRunnerService } from './tool-runner.service'
@@ -27,6 +29,8 @@ import { ToolService } from './tool.service'
     BrowserAutomationHandler,
     PdfHandler,
     OfficeHandler,
+    FileWriteHandler,
+    WorkspacePrHandler,
     WebhookHandler,
     ToolRegistryService,
     ToolRunnerService,

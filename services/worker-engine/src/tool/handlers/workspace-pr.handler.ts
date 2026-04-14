@@ -1,0 +1,148 @@
+import { Injectable, Logger } from '@nestjs/common'
+import { exec } from 'node:child_process'
+import { promisify } from 'node:util'
+import type { IToolHandler, ToolOutput } from '../interfaces/tool-handler.interface'
+
+const execAsync = promisify(exec)
+
+const COMPANY_SERVICE_URL = process.env.COMPANY_SERVICE_URL ?? 'http://localhost:8083'
+
+export interface WorkspacePrInput {
+  /** Person 的工作空间路径（包含 git repo 的目录） */
+  workspacePath: string
+  /** 推送的分支名，如 task/design-2024 */
+  branch: string
+  /** Commit 消息 */
+  commitMessage: string
+  /** PR 摘要 */
+  summary: string
+  /** 公司 ID */
+  companyId: string
+  /** 项目 ID */
+  projectId: string
+  /** Person ID */
+  personId: string
+  /** 目标分支，默认 main */
+  targetBranch?: string
+}
+
+/**
+ * WorkspacePrHandler — 提交工作空间变更并创建 Push Request
+ *
+ * 操作流程：
+ *   1. git -C <workspacePath> add -A
+ *   2. git -C <workspacePath> commit -m <commitMessage>
+ *   3. git -C <workspacePath> push origin <branch>
+ *   4. POST /companies/<companyId>/workspace/push-requests → 创建 PR 记录
+ *
+ * 前提：Person 的工作空间已通过 clone API 初始化
+ *   POST /companies/<companyId>/workspace/clone
+ */
+@Injectable()
+export class WorkspacePrHandler implements IToolHandler {
+  private readonly logger = new Logger(WorkspacePrHandler.name)
+
+  async execute(input: Record<string, unknown>, _config: Record<string, unknown> = {}): Promise<ToolOutput> {
+    const {
+      workspacePath,
+      branch,
+      commitMessage,
+      summary,
+      companyId,
+      projectId,
+      personId,
+      targetBranch = 'main',
+    } = input as unknown as WorkspacePrInput
+
+    if (!workspacePath) return { data: { success: false, error: 'workspacePath is required' } }
+    if (!branch) return { data: { success: false, error: 'branch is required' } }
+    if (!commitMessage) return { data: { success: false, error: 'commitMessage is required' } }
+    if (!companyId) return { data: { success: false, error: 'companyId is required' } }
+    if (!projectId) return { data: { success: false, error: 'projectId is required' } }
+    if (!personId) return { data: { success: false, error: 'personId is required' } }
+
+    const startedAt = Date.now()
+    const git = (cmd: string) => execAsync(`git -C "${workspacePath}" ${cmd}`)
+
+    try {
+      // 1. Checkout branch (create if needed)
+      try {
+        await git(`checkout -b "${branch}"`)
+      } catch {
+        await git(`checkout "${branch}"`)
+      }
+
+      // 2. Stage all changes
+      await git('add -A')
+
+      // 3. Check if there's anything to commit
+      const { stdout: status } = await git('status --porcelain')
+      if (!status.trim()) {
+        return {
+          data: {
+            success: false,
+            error: 'Nothing to commit — no changes detected in workspace',
+            workspacePath,
+          },
+        }
+      }
+
+      // 4. Commit
+      await git(`commit -m "${commitMessage.replace(/"/g, '\\"')}"`)
+
+      // 5. Push to bare repo
+      await git(`push origin "${branch}"`)
+      this.logger.log(`[workspace-pr] pushed branch ${branch} from ${workspacePath}`)
+
+      // 6. Create PR record in company service
+      const response = await fetch(
+        `${COMPANY_SERVICE_URL}/companies/${companyId}/workspace/push-requests`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            personId,
+            projectId,
+            projectPath: workspacePath,
+            sourceBranch: branch,
+            targetRef: targetBranch,
+            summary,
+          }),
+        },
+      )
+
+      if (!response.ok) {
+        const errText = await response.text()
+        throw new Error(`Company service returned ${response.status}: ${errText}`)
+      }
+
+      const pr = await response.json() as Record<string, unknown>
+      const duration = Date.now() - startedAt
+      this.logger.log(`[workspace-pr] PR created: ${pr['id']} in ${duration}ms`)
+
+      return {
+        data: {
+          success: true,
+          prId: pr['id'],
+          prStatus: pr['status'],
+          branch,
+          targetBranch,
+          workspacePath,
+          duration,
+        },
+      }
+    } catch (err: any) {
+      const duration = Date.now() - startedAt
+      this.logger.warn(`[workspace-pr] failed in ${duration}ms: ${err.message}`)
+      return {
+        data: {
+          success: false,
+          error: err.message,
+          workspacePath,
+          branch,
+          duration,
+        },
+      }
+    }
+  }
+}
