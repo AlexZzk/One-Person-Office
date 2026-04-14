@@ -195,6 +195,7 @@ export class ExecutorService {
 
       case 'defer':
         await this.finishTodo(todo.id, 'deferred')
+        await this.notifyDeferred(person, todo, action.reason ?? 'No reason provided')
         this.logger.log(`[Executor] deferred person=${person.name} reason="${action.reason}"`)
         return action.reason
 
@@ -446,6 +447,59 @@ export class ExecutorService {
       this.logger.log(`[Executor] notified sourcePersonId=${todo.sourcePersonId} chat=${targetChatId} todo="${todo.title}"`)
     } catch (err: any) {
       this.logger.warn(`[Executor] notifyCompletion failed: ${err?.message}`)
+    }
+  }
+
+  /**
+   * Todo 被 defer 后通知委派者，说明任务未能完成及原因。
+   * 路由策略与 notifyCompletion 相同（优先原始 Chat，回退 Direct Chat）。
+   */
+  private async notifyDeferred(person: DbPersonWithRelations, todo: DbTodo, reason: string): Promise<void> {
+    if (!todo.sourcePersonId) return  // 无委派者，无需通知
+
+    try {
+      const sourcePerson = await this.store.findPersonBasic(todo.sourcePersonId)
+      const notifyContent = sourcePerson
+        ? `@${sourcePerson.name}，任务「${todo.title}」未能完成，已暂缓处理。\n原因：${reason}`
+        : `任务「${todo.title}」未能完成，已暂缓处理。\n原因：${reason}`
+
+      let targetChatId: string | null = null
+      let sessionId: string | null = null
+
+      if (todo.sourceId) {
+        const sourceChat = await this.store.findChat(todo.sourceId).catch(() => null)
+        if (sourceChat) {
+          const isParticipant = sourceChat.participants.some(p => p.personId === person.id)
+          if (isParticipant) {
+            targetChatId = sourceChat.id
+            sessionId = await this.ensureSession(sourceChat.id, person.id)
+          }
+        }
+      }
+
+      if (!targetChatId) {
+        const chat = await this.findOrCreateDirectChat(person.id, todo.sourcePersonId)
+        targetChatId = chat.id
+        sessionId = await this.ensureSession(chat.id, person.id)
+      }
+
+      if (!targetChatId) return
+
+      await this.store.createChatMessage({
+        chatId: targetChatId,
+        sessionId,
+        fromPersonId: person.id,
+        toPersonId: todo.sourcePersonId,
+        content: notifyContent,
+        intent: 'RESULT_REPORT',
+        mentionedIds: [],
+        relayDepth: 0,
+      })
+      await this.store.touchChat(targetChatId)
+
+      this.logger.log(`[Executor] notifyDeferred sourcePersonId=${todo.sourcePersonId} chat=${targetChatId} todo="${todo.title}"`)
+    } catch (err: any) {
+      this.logger.warn(`[Executor] notifyDeferred failed: ${err?.message}`)
     }
   }
 
