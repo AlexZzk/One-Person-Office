@@ -88,6 +88,10 @@ export class UpdateCognitionDto {
   @IsString()
   customNoProxy?: string      // 不走代理的域名/IP 列表（逗号分隔）
 
+  @IsOptional()
+  @IsNumber()
+  llmTimeoutMs?: number       // LLM 请求超时（毫秒）；建议私有化部署时设置为 600000+
+
   // 审视模型（心跳/自主性检测）
   @IsOptional()
   @IsString()

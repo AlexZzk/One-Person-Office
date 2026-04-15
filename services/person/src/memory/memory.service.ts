@@ -178,6 +178,7 @@ export class MemoryService {
           `Here is the conversation transcript:\n\n${transcript}\n\n` +
           `Please write a memory summary from your (${person.name}'s) perspective.`,
         maxTokens: 300,
+        timeoutMs: cognition.llmTimeoutMs ?? undefined,
       })
 
       return result.content?.trim() || null

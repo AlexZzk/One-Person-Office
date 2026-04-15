@@ -618,6 +618,7 @@ export class PrismaStore extends IStore {
       ...(src.customSkipSsl !== undefined && { customSkipSsl: src.customSkipSsl }),
       ...(src.customBypassProxy !== undefined && { customBypassProxy: src.customBypassProxy }),
       ...(src.customNoProxy !== undefined && { customNoProxy: src.customNoProxy }),
+      ...(src.llmTimeoutMs !== undefined && { llmTimeoutMs: src.llmTimeoutMs }),
       ...(src.watchProvider !== undefined && { watchProvider: src.watchProvider }),
       ...(src.watchModel !== undefined && { watchModel: src.watchModel }),
       ...(src.watchToken !== undefined && { watchToken: src.watchToken }),

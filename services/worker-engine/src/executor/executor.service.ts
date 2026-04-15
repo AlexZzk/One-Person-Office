@@ -26,7 +26,8 @@ import { PersonStateService } from '../person-state/person-state.service'
 import type { DbPersonWithRelations, DbTodo } from '../storage/types'
 
 const MAX_STEPS = 5
-const EXECUTION_TIMEOUT_MS = 5 * 60 * 1000  // 5 minutes
+/** 单次 Todo 执行的整体超时。需≥ LLM 默认超时（10 min），以避免 LLM 还在等待时就被中断。 */
+const EXECUTION_TIMEOUT_MS = 15 * 60 * 1000  // 15 minutes
 
 /** ask_colleague 真正暂停时的返回标志 */
 const ASK_SUSPENDED = '__ASK_SUSPENDED__'

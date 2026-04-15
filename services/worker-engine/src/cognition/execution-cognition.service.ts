@@ -103,6 +103,7 @@ export class ExecutionCognitionService {
       systemPrompt,
       messages: [],
       userMessage,
+      timeoutMs: cog.llmTimeoutMs ?? undefined,
     })
 
     return result.content

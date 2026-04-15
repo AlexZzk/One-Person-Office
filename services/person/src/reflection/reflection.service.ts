@@ -200,6 +200,7 @@ export class ReflectionService {
         messages: [],
         userMessage,
         maxTokens: 600,
+        timeoutMs: cognition.llmTimeoutMs ?? undefined,
       })
 
       const raw = result.content?.trim()

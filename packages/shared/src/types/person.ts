@@ -108,6 +108,7 @@ export interface LLMCognitionConfig {
   skipSsl?: boolean         // 是否跳过 SSL 证书验证
   bypassProxy?: boolean     // 是否完全绕过系统代理
   noProxy?: string          // 不走代理的域名/IP 列表（逗号分隔），bypassProxy=false 时有效
+  llmTimeoutMs?: number     // LLM 请求超时（毫秒）；未设置时使用默认值（10 分钟）
 }
 
 // 审视模型（心跳/自主性检测用）
