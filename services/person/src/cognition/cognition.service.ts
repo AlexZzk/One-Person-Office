@@ -149,6 +149,7 @@ export class CognitionService {
       systemPrompt,
       messages: history,
       userMessage,
+      timeoutMs: cog.llmTimeoutMs ?? undefined,
     })
 
     this.logger.log(
@@ -202,6 +203,7 @@ export class CognitionService {
       systemPrompt,
       messages: [],
       userMessage,
+      timeoutMs: cog.llmTimeoutMs ?? undefined,
     })
 
     return result.content

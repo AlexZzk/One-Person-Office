@@ -829,7 +829,7 @@ export class FileStore extends IStore {
       llmToken: src.llmToken ?? null, llmTokenOwnerId: null,
       customBaseUrl: src.customBaseUrl ?? null, customModelAlias: src.customModelAlias ?? null,
       customSkipSsl: src.customSkipSsl ?? false, customBypassProxy: src.customBypassProxy ?? false,
-      customNoProxy: src.customNoProxy ?? null,
+      customNoProxy: src.customNoProxy ?? null, llmTimeoutMs: src.llmTimeoutMs ?? null,
       watchProvider: src.watchProvider ?? null, watchModel: src.watchModel ?? null,
       watchToken: src.watchToken ?? null, watchBaseUrl: src.watchBaseUrl ?? null,
       ruleConfig: src.ruleConfig ?? null,
@@ -845,7 +845,7 @@ export class FileStore extends IStore {
     const fields: Record<string, unknown> = {}
     const keys: (keyof CognitionUpdateInput)[] = [
       'mode', 'modelSource', 'llmProvider', 'llmModel', 'llmToken', 'ruleConfig',
-      'customBaseUrl', 'customModelAlias', 'customSkipSsl', 'customBypassProxy', 'customNoProxy',
+      'customBaseUrl', 'customModelAlias', 'customSkipSsl', 'customBypassProxy', 'customNoProxy', 'llmTimeoutMs',
       'watchProvider', 'watchModel', 'watchToken', 'watchBaseUrl',
       // Phase E2
       'embeddingProvider', 'embeddingModel', 'embeddingToken', 'embeddingBaseUrl',

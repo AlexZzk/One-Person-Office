@@ -26,7 +26,8 @@ import { PersonStateService } from '../person-state/person-state.service'
 import type { DbPersonWithRelations, DbTodo } from '../storage/types'
 
 const MAX_STEPS = 5
-const EXECUTION_TIMEOUT_MS = 5 * 60 * 1000  // 5 minutes
+/** 单次 Todo 执行的整体超时。需≥ LLM 默认超时（10 min），以避免 LLM 还在等待时就被中断。 */
+const EXECUTION_TIMEOUT_MS = 15 * 60 * 1000  // 15 minutes
 
 /** ask_colleague 真正暂停时的返回标志 */
 const ASK_SUSPENDED = '__ASK_SUSPENDED__'
@@ -195,6 +196,7 @@ export class ExecutorService {
 
       case 'defer':
         await this.finishTodo(todo.id, 'deferred')
+        await this.notifyDeferred(person, todo, action.reason ?? 'No reason provided')
         this.logger.log(`[Executor] deferred person=${person.name} reason="${action.reason}"`)
         return action.reason
 
@@ -446,6 +448,59 @@ export class ExecutorService {
       this.logger.log(`[Executor] notified sourcePersonId=${todo.sourcePersonId} chat=${targetChatId} todo="${todo.title}"`)
     } catch (err: any) {
       this.logger.warn(`[Executor] notifyCompletion failed: ${err?.message}`)
+    }
+  }
+
+  /**
+   * Todo 被 defer 后通知委派者，说明任务未能完成及原因。
+   * 路由策略与 notifyCompletion 相同（优先原始 Chat，回退 Direct Chat）。
+   */
+  private async notifyDeferred(person: DbPersonWithRelations, todo: DbTodo, reason: string): Promise<void> {
+    if (!todo.sourcePersonId) return  // 无委派者，无需通知
+
+    try {
+      const sourcePerson = await this.store.findPersonBasic(todo.sourcePersonId)
+      const notifyContent = sourcePerson
+        ? `@${sourcePerson.name}，任务「${todo.title}」未能完成，已暂缓处理。\n原因：${reason}`
+        : `任务「${todo.title}」未能完成，已暂缓处理。\n原因：${reason}`
+
+      let targetChatId: string | null = null
+      let sessionId: string | null = null
+
+      if (todo.sourceId) {
+        const sourceChat = await this.store.findChat(todo.sourceId).catch(() => null)
+        if (sourceChat) {
+          const isParticipant = sourceChat.participants.some(p => p.personId === person.id)
+          if (isParticipant) {
+            targetChatId = sourceChat.id
+            sessionId = await this.ensureSession(sourceChat.id, person.id)
+          }
+        }
+      }
+
+      if (!targetChatId) {
+        const chat = await this.findOrCreateDirectChat(person.id, todo.sourcePersonId)
+        targetChatId = chat.id
+        sessionId = await this.ensureSession(chat.id, person.id)
+      }
+
+      if (!targetChatId) return
+
+      await this.store.createChatMessage({
+        chatId: targetChatId,
+        sessionId,
+        fromPersonId: person.id,
+        toPersonId: todo.sourcePersonId,
+        content: notifyContent,
+        intent: 'RESULT_REPORT',
+        mentionedIds: [],
+        relayDepth: 0,
+      })
+      await this.store.touchChat(targetChatId)
+
+      this.logger.log(`[Executor] notifyDeferred sourcePersonId=${todo.sourcePersonId} chat=${targetChatId} todo="${todo.title}"`)
+    } catch (err: any) {
+      this.logger.warn(`[Executor] notifyDeferred failed: ${err?.message}`)
     }
   }
 
