@@ -476,8 +476,23 @@ export class ChatService {
 
       return finalContent
     } catch (err: any) {
-      this.logger.warn(`[CHAT] AI reply failed for person=${recipientId}: ${err?.message}`)
-      return null
+      this.logger.error(`[CHAT] AI reply failed for person=${recipientId}: ${err?.message}`, err?.stack)
+      // Send a visible fallback so the user knows the AI failed to respond
+      const fallbackContent = '抱歉，我在生成回复时遇到了一些问题，请稍后再试。'
+      try {
+        await this.sendMessage(chatId, {
+          fromPersonId: recipientId,
+          toPersonId: senderPersonId,
+          content: fallbackContent,
+          intent: 'NOTIFY',
+          sessionId,
+          mentionedIds: [],
+          _relayDepth: currentDepth + 1,
+        })
+      } catch {
+        // best-effort only
+      }
+      return fallbackContent
     }
   }
 

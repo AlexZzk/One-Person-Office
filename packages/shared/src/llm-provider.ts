@@ -67,7 +67,7 @@ export class AnthropicProvider implements LLMProvider {
 
     const response = await client.messages.create({
       model: params.model,
-      max_tokens: params.maxTokens ?? 1024,
+      max_tokens: params.maxTokens ?? 4096,
       system: params.systemPrompt,
       messages,
     })
@@ -98,15 +98,22 @@ export class OpenAIProvider implements LLMProvider {
 
     const response = await client.chat.completions.create({
       model: params.model,
-      max_tokens: params.maxTokens ?? 1024,
+      max_tokens: params.maxTokens ?? 4096,
       messages,
     })
 
     const choice = response.choices[0]
-    if (!choice.message.content) throw new Error('Empty LLM response')
+    const content = choice.message.content
+    if (!content) {
+      const finishReason = choice.finish_reason
+      if (finishReason === 'length') {
+        throw new Error(`LLM response truncated: max_tokens limit reached (finish_reason=length). Consider increasing maxTokens.`)
+      }
+      throw new Error(`Empty LLM response (finish_reason=${finishReason ?? 'unknown'})`)
+    }
 
     return {
-      content: choice.message.content,
+      content,
       inputTokens: response.usage?.prompt_tokens,
       outputTokens: response.usage?.completion_tokens,
     }
@@ -137,7 +144,7 @@ export class CustomProvider implements LLMProvider {
     const send = () => this.callOpenAICompatible(params, messages)
 
     let response: {
-      choices: Array<{ message: { content: string | null } }>
+      choices: Array<{ message: { content: string | null }; finish_reason?: string | null }>
       usage?: { prompt_tokens?: number; completion_tokens?: number }
     }
     try {
@@ -152,10 +159,20 @@ export class CustomProvider implements LLMProvider {
     }
 
     const choice = response.choices[0]
-    if (!choice.message.content) throw new Error('Empty LLM response from custom provider')
+    const content = choice.message.content
+    if (!content) {
+      const finishReason = choice.finish_reason
+      if (finishReason === 'length') {
+        throw new Error(`LLM response truncated: max_tokens limit reached (finish_reason=length). Consider increasing maxTokens.`)
+      }
+      if (finishReason === 'content_filter') {
+        throw new Error(`LLM response blocked by content filter (finish_reason=content_filter)`)
+      }
+      throw new Error(`Empty LLM response from custom provider (finish_reason=${finishReason ?? 'unknown'})`)
+    }
 
     return {
-      content: choice.message.content,
+      content,
       inputTokens: response.usage?.prompt_tokens,
       outputTokens: response.usage?.completion_tokens,
     }
@@ -173,7 +190,7 @@ export class CustomProvider implements LLMProvider {
       try {
         const payload = {
           model: params.model,
-          max_tokens: params.maxTokens ?? 1024,
+          max_tokens: params.maxTokens ?? 4096,
           messages,
         }
         const raw = await this.postJson(endpoint, payload, {
@@ -188,14 +205,17 @@ export class CustomProvider implements LLMProvider {
         }
 
         const data = JSON.parse(raw.body) as {
-          choices?: Array<{ message?: { content?: string | null } }>
+          choices?: Array<{ message?: { content?: string | null }; finish_reason?: string | null }>
           usage?: { prompt_tokens?: number; completion_tokens?: number }
         }
         if (!data.choices?.length) {
           throw new Error(`No choices returned from ${endpoint}`)
         }
         return {
-          choices: data.choices.map((c) => ({ message: { content: c.message?.content ?? null } })),
+          choices: data.choices.map((c) => ({
+            message: { content: c.message?.content ?? null },
+            finish_reason: c.finish_reason ?? null,
+          })),
           usage: {
             prompt_tokens: data.usage?.prompt_tokens,
             completion_tokens: data.usage?.completion_tokens,
