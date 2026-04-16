@@ -22,7 +22,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common'
 import { IStore } from '../storage/store.interface'
 import { EmbeddingService } from '../memory/embedding.service'
-import { createLLMProvider } from '../cognition/llm.provider'
+import { createLLMProvider } from '@claw/shared'
 import type { DbCognition, SkillDelta } from '../storage/types'
 
 // LLM 输出的反思结构

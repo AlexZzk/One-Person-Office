@@ -11,7 +11,7 @@
 
 import { Inject, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common'
 import { IStore } from '../storage/store.interface'
-import { createLLMProvider } from './llm.provider'
+import { createLLMProvider } from '@claw/shared'
 import { SoulProfileService } from '../soul/soul-profile.service'
 
 /** Worker Engine 任务执行模式的上下文 */

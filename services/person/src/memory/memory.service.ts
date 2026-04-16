@@ -14,7 +14,7 @@
 
 import { Inject, Injectable, Logger } from '@nestjs/common'
 import { IStore } from '../storage/store.interface'
-import { createLLMProvider } from '../cognition/llm.provider'
+import { createLLMProvider } from '@claw/shared'
 import { EmbeddingService } from './embedding.service'
 import type { DbCognition } from '../storage/types'
 

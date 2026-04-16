@@ -12,7 +12,7 @@
 
 import { Inject, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common'
 import { IStore } from '../storage/store.interface'
-import { createLLMProvider, LLMMessage } from './llm.provider'
+import { createLLMProvider, LLMMessage } from '@claw/shared'
 import { MemoryService } from '../memory/memory.service'
 import { SoulProfileService } from '../person/soul-profile.service'
 import { deriveSharedPath, deriveMemberPath } from '../company/company.mapper'
