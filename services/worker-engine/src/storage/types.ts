@@ -43,6 +43,7 @@ export type DbCognition = {
   customSkipSsl: boolean
   customBypassProxy: boolean
   customNoProxy: string | null
+  llmTimeoutMs: number | null
   watchProvider: string | null
   watchModel: string | null
   watchToken: string | null

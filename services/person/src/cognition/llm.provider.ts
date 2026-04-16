@@ -20,6 +20,9 @@ export interface LLMMessage {
   content: string
 }
 
+/** LLM 请求默认超时：10 分钟。私有化部署模型推理可能较慢，不应使用短超时。 */
+const DEFAULT_LLM_TIMEOUT_MS = 10 * 60 * 1000  // 10 minutes
+
 export interface LLMCallParams {
   model: string
   apiKey: string
@@ -27,6 +30,8 @@ export interface LLMCallParams {
   messages: LLMMessage[]  // 历史对话，不含当前新消息
   userMessage: string     // 当前轮次的用户消息
   maxTokens?: number
+  /** LLM 请求超时（毫秒）。未设置时使用 DEFAULT_LLM_TIMEOUT_MS（10 分钟）。 */
+  timeoutMs?: number
 }
 
 export interface LLMCallResult {
@@ -53,7 +58,7 @@ export interface LLMProvider {
 export class AnthropicProvider implements LLMProvider {
   async call(params: LLMCallParams): Promise<LLMCallResult> {
     const Anthropic = (await import('@anthropic-ai/sdk')).default
-    const client = new Anthropic({ apiKey: params.apiKey })
+    const client = new Anthropic({ apiKey: params.apiKey, timeout: params.timeoutMs ?? DEFAULT_LLM_TIMEOUT_MS })
 
     const messages: LLMMessage[] = [
       ...params.messages,
@@ -83,7 +88,7 @@ export class AnthropicProvider implements LLMProvider {
 export class OpenAIProvider implements LLMProvider {
   async call(params: LLMCallParams): Promise<LLMCallResult> {
     const OpenAI = (await import('openai')).default
-    const client = new OpenAI({ apiKey: params.apiKey })
+    const client = new OpenAI({ apiKey: params.apiKey, timeout: params.timeoutMs ?? DEFAULT_LLM_TIMEOUT_MS })
 
     const messages = [
       { role: 'system' as const, content: params.systemPrompt },
@@ -174,7 +179,7 @@ export class CustomProvider implements LLMProvider {
         const raw = await this.postJson(endpoint, payload, {
           'Content-Type': 'application/json',
           ...(params.apiKey ? { Authorization: `Bearer ${params.apiKey}` } : {}),
-        }, this.options.skipSsl ?? false)
+        }, this.options.skipSsl ?? false, params.timeoutMs ?? DEFAULT_LLM_TIMEOUT_MS)
 
         if (raw.status < 200 || raw.status >= 300) {
           throw new Error(
@@ -210,6 +215,7 @@ export class CustomProvider implements LLMProvider {
     payload: unknown,
     headers: Record<string, string>,
     skipSsl: boolean,
+    timeoutMs: number = DEFAULT_LLM_TIMEOUT_MS,
   ): Promise<{ status: number; body: string }> {
     const url = new URL(endpoint)
     const body = JSON.stringify(payload)
@@ -217,7 +223,6 @@ export class CustomProvider implements LLMProvider {
       ...headers,
       'Content-Length': Buffer.byteLength(body).toString(),
     }
-    const timeoutMs = 30_000
 
     return new Promise((resolve, reject) => {
       const onResponse = (res: import('http').IncomingMessage) => {
