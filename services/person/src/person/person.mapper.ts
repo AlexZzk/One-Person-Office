@@ -49,6 +49,7 @@ export function toCognitionDto(c: DbCognition): CognitionDto {
         bypassProxy: c.customBypassProxy,
         ...(c.customNoProxy && { noProxy: c.customNoProxy }),
         ...(c.llmTimeoutMs !== null && c.llmTimeoutMs !== undefined && { llmTimeoutMs: c.llmTimeoutMs }),
+        ...(c.llmMaxTokens !== null && c.llmMaxTokens !== undefined && { llmMaxTokens: c.llmMaxTokens }),
       },
       ...(embeddingConfig && { embedding: embeddingConfig }),
     }

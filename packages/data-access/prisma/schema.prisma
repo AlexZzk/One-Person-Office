@@ -214,6 +214,7 @@ model Cognition {
   customBypassProxy Boolean  @default(false)
   customNoProxy     String?
   llmTimeoutMs      Int?     // LLM 请求超时（毫秒）；null = 使用默认值（10 分钟）
+  llmMaxTokens      Int?     // 单次 LLM 回复最大 Token 数；null = 使用默认值（8192）
 
   // 审视模型(心跳/自主性检测,E4+)
   watchProvider  String?

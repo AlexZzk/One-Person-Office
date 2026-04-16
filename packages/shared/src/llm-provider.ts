@@ -23,6 +23,13 @@ export interface LLMMessage {
 /** LLM 请求默认超时：10 分钟。私有化部署模型推理可能较慢，不应使用短超时。 */
 const DEFAULT_LLM_TIMEOUT_MS = 10 * 60 * 1000  // 10 minutes
 
+/**
+ * 单次 LLM 回复默认最大 Token 数：8192。
+ * 推荐值：4096 / 8192 / 16384 / 32768（根据模型上下文窗口和需求选择）。
+ * 可通过 Person Cognition 配置中的 llmMaxTokens 字段覆盖。
+ */
+export const DEFAULT_MAX_TOKENS = 8192
+
 export interface LLMCallParams {
   model: string
   apiKey: string
@@ -67,7 +74,7 @@ export class AnthropicProvider implements LLMProvider {
 
     const response = await client.messages.create({
       model: params.model,
-      max_tokens: params.maxTokens ?? 4096,
+      max_tokens: params.maxTokens ?? DEFAULT_MAX_TOKENS,
       system: params.systemPrompt,
       messages,
     })
@@ -98,7 +105,7 @@ export class OpenAIProvider implements LLMProvider {
 
     const response = await client.chat.completions.create({
       model: params.model,
-      max_tokens: params.maxTokens ?? 4096,
+      max_tokens: params.maxTokens ?? DEFAULT_MAX_TOKENS,
       messages,
     })
 
@@ -190,7 +197,7 @@ export class CustomProvider implements LLMProvider {
       try {
         const payload = {
           model: params.model,
-          max_tokens: params.maxTokens ?? 4096,
+          max_tokens: params.maxTokens ?? DEFAULT_MAX_TOKENS,
           messages,
         }
         const raw = await this.postJson(endpoint, payload, {
