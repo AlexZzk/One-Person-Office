@@ -92,6 +92,10 @@ export class UpdateCognitionDto {
   @IsNumber()
   llmTimeoutMs?: number       // LLM 请求超时（毫秒）；建议私有化部署时设置为 600000+
 
+  @IsOptional()
+  @IsNumber()
+  llmMaxTokens?: number       // 单次回复最大 Token 数；推荐值：4096 / 8192 / 16384 / 32768
+
   // 审视模型（心跳/自主性检测）
   @IsOptional()
   @IsString()

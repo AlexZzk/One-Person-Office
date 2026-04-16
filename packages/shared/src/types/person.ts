@@ -109,6 +109,7 @@ export interface LLMCognitionConfig {
   bypassProxy?: boolean     // 是否完全绕过系统代理
   noProxy?: string          // 不走代理的域名/IP 列表（逗号分隔），bypassProxy=false 时有效
   llmTimeoutMs?: number     // LLM 请求超时（毫秒）；未设置时使用默认值（10 分钟）
+  llmMaxTokens?: number     // 单次回复最大 Token 数；未设置时使用默认值（8192）。推荐值：4096 / 8192 / 16384 / 32768
 }
 
 // 审视模型（心跳/自主性检测用）

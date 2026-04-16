@@ -104,6 +104,7 @@ export class ExecutionCognitionService {
       messages: [],
       userMessage,
       timeoutMs: cog.llmTimeoutMs ?? undefined,
+      maxTokens: cog.llmMaxTokens ?? undefined,
     })
 
     return result.content

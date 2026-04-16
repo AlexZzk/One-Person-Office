@@ -12,7 +12,7 @@
 
 import { Inject, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common'
 import { IStore } from '../storage/store.interface'
-import { createLLMProvider, LLMMessage } from '@claw/shared'
+import { createLLMProvider, CustomProviderOptions, DEFAULT_MAX_TOKENS, LLMMessage } from '@claw/shared'
 import { MemoryService } from '../memory/memory.service'
 import { SoulProfileService } from '../person/soul-profile.service'
 import { deriveSharedPath, deriveMemberPath } from '../company/company.mapper'
@@ -125,7 +125,8 @@ export class CognitionService {
     const systemPrompt = basePrompt + memorySuffix + p2pSuffix
 
     // 4. 从 ChatMessage 加载历史（按时间升序，以 personId 区分 assistant/user）
-    const history = await this.loadChatHistory(chatId, sessionId, personId)
+    const rawHistory = await this.loadChatHistory(chatId, sessionId, personId)
+    const maxTokens = cog.llmMaxTokens ?? DEFAULT_MAX_TOKENS
 
     // 5. 调用 LLM
     const customOptions =
@@ -138,9 +139,12 @@ export class CognitionService {
           }
         : undefined
 
+    // 压缩超长历史（当估算 token 数超出预算时，将旧消息摘要为一条 summary 消息）
+    const history = await this.compressHistoryIfNeeded(rawHistory, cog, customOptions)
+
     const llmProvider = createLLMProvider(cog.llmProvider, customOptions)
     this.logger.log(
-      `[LLM] calling provider=${cog.llmProvider} model=${cog.llmModel} person=${person.name} history=${history.length}`,
+      `[LLM] calling provider=${cog.llmProvider} model=${cog.llmModel} person=${person.name} history=${history.length}(raw=${rawHistory.length})`,
     )
     const startedAt = Date.now()
     const result = await llmProvider.call({
@@ -149,6 +153,7 @@ export class CognitionService {
       systemPrompt,
       messages: history,
       userMessage,
+      maxTokens,
       timeoutMs: cog.llmTimeoutMs ?? undefined,
     })
 
@@ -203,6 +208,7 @@ export class CognitionService {
       systemPrompt,
       messages: [],
       userMessage,
+      maxTokens: cog.llmMaxTokens ?? DEFAULT_MAX_TOKENS,
       timeoutMs: cog.llmTimeoutMs ?? undefined,
     })
 
@@ -424,6 +430,86 @@ export class CognitionService {
       role: m.fromPersonId === personId ? 'assistant' : 'user' as 'assistant' | 'user',
       content: m.content,
     }))
+  }
+
+  // ─── 历史压缩 ──────────────────────────────────────────────────────────────
+
+  /**
+   * 粗略估算文本的 Token 数量。
+   * 中英混合内容约 1 token = 2 个字符（保守估算，宁可高估避免超限）。
+   */
+  private estimateTokens(text: string): number {
+    return Math.ceil(text.length / 2)
+  }
+
+  /**
+   * 当历史消息估算 token 数超过阈值时，将旧消息摘要压缩。
+   *
+   * 策略：
+   *  - 保留最近 HISTORY_RECENT_KEEP 条消息原文
+   *  - 将更早的消息通过 LLM 生成摘要，替换为一条 summary 消息
+   *  - 摘要失败时退化为只保留最近消息（不抛出错误）
+   */
+  private readonly HISTORY_COMPRESS_THRESHOLD = 6000  // ~3000 中文字符或 ~6000 英文词
+  private readonly HISTORY_RECENT_KEEP = 10
+
+  private async compressHistoryIfNeeded(
+    history: LLMMessage[],
+    cog: { llmProvider: string | null; llmModel: string | null; llmToken: string | null; llmTimeoutMs: number | null },
+    customOptions: CustomProviderOptions | undefined,
+  ): Promise<LLMMessage[]> {
+    if (history.length <= this.HISTORY_RECENT_KEEP) return history
+
+    const totalTokens = history.reduce((sum, m) => sum + this.estimateTokens(m.content), 0)
+    if (totalTokens <= this.HISTORY_COMPRESS_THRESHOLD) return history
+
+    const toSummarize = history.slice(0, history.length - this.HISTORY_RECENT_KEEP)
+    const recent = history.slice(history.length - this.HISTORY_RECENT_KEEP)
+
+    this.logger.log(
+      `[LLM] history compression: ${toSummarize.length} old messages (~${totalTokens} tokens) → summary`,
+    )
+
+    try {
+      const summary = await this.summarizeHistory(toSummarize, cog, customOptions)
+      return [
+        { role: 'user', content: `[Earlier conversation summary: ${summary}]` },
+        ...recent,
+      ]
+    } catch (err: any) {
+      this.logger.warn(`[LLM] history compression failed, falling back to recent-only: ${err?.message}`)
+      return recent
+    }
+  }
+
+  private async summarizeHistory(
+    messages: LLMMessage[],
+    cog: { llmProvider: string | null; llmModel: string | null; llmToken: string | null; llmTimeoutMs: number | null },
+    customOptions: CustomProviderOptions | undefined,
+  ): Promise<string> {
+    if (!cog.llmProvider || !cog.llmModel) {
+      throw new Error('Cannot summarize history: LLM not configured')
+    }
+
+    const provider = createLLMProvider(cog.llmProvider, customOptions)
+    const conversationText = messages
+      .map(m => `${m.role === 'assistant' ? 'AI' : 'User'}: ${m.content.slice(0, 800)}`)
+      .join('\n---\n')
+
+    const result = await provider.call({
+      model: cog.llmModel,
+      apiKey: cog.llmToken ?? '',
+      systemPrompt:
+        'You are a concise conversation summarizer. ' +
+        'Summarize the key points, facts, decisions, and context from the conversation in 3-5 sentences. ' +
+        'Preserve important information that may be referenced later in the conversation.',
+      messages: [],
+      userMessage: `Please summarize this conversation history:\n\n${conversationText}`,
+      maxTokens: 512,
+      timeoutMs: cog.llmTimeoutMs ?? undefined,
+    })
+
+    return result.content
   }
 
   // ─── 任务执行模式 Prompt 构建 ────────────────────────────────────────────────
