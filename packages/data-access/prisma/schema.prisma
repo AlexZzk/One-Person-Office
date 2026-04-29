@@ -125,6 +125,8 @@ model Chat {
   name      String?
   // 若设置,则为该公司的官方团队群聊(Company Group Chat)
   companyId String?
+  // M0.1: Group Chat = 一个需求,必关联 project; Direct Chat 可空
+  projectId String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -133,6 +135,7 @@ model Chat {
   messages     ChatMessage[]
 
   @@index([companyId])
+  @@index([projectId])
   @@map("chats")
 }
 
@@ -159,6 +162,8 @@ model ChatSession {
   topic             String
   status            String    @default("active")   // "active" | "closed"
   createdByPersonId String
+  // M0.1: 仅 Direct Chat 的 Session 使用; 关联到讨论的项目(可空,如纯闲聊)
+  projectId         String?
   createdAt         DateTime  @default(now())
   closedAt          DateTime?
 
@@ -166,6 +171,7 @@ model ChatSession {
   messages ChatMessage[]
 
   @@index([chatId])
+  @@index([projectId])
   @@map("chat_sessions")
 }
 
@@ -424,6 +430,14 @@ model TodoItem {
   sourceId       String?
   sourcePersonId String?
 
+  // M0.1: 协作上下文关联(让任务知道自己来自哪、回报到哪、在哪个项目工作)
+  // chatId    : 必有(决定回报通知去处);保持 String? 是为了向前兼容旧记录,新建 todo 必填
+  // sessionId : Direct Chat 来源时有值;Group Chat 来源时为 null
+  // projectId : 工作类任务有值;闲聊/提醒类任务为 null
+  chatId    String?
+  sessionId String?
+  projectId String?
+
   interruptable Boolean   @default(true)
   dueAt         DateTime?
 
@@ -437,6 +451,9 @@ model TodoItem {
   person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
 
   @@index([personId, status])
+  @@index([chatId])
+  @@index([sessionId])
+  @@index([projectId])
   @@map("todo_items")
 }
 

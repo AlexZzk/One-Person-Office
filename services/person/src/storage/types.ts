@@ -132,6 +132,13 @@ export type DbTodo = {
   sourceType: string
   sourceId: string | null
   sourcePersonId: string | null
+  // M0.1: 协作上下文关联
+  /** 任务来自哪个 chat（决定完成时回报到哪） */
+  chatId: string | null
+  /** 任务来自哪个 session（仅 Direct Chat 来源时有值） */
+  sessionId: string | null
+  /** 任务关联的项目（工作类任务必有，闲聊/提醒类可空） */
+  projectId: string | null
   interruptable: boolean
   dueAt: Date | null
   /** ask_colleague 挂起时记录等待的 chatId（status=waiting_reply 时有效） */
@@ -286,6 +293,8 @@ export type DbChat = {
   name: string | null
   /** 公司官方团队群聊时设置（Company Group Chat） */
   companyId: string | null
+  /** M0.1: 关联项目 ID（group chat 通常有；direct chat 可空） */
+  projectId: string | null
   createdAt: Date
   updatedAt: Date
 }
@@ -305,6 +314,8 @@ export type DbChatSession = {
   topic: string
   status: string      // "active" | "closed"
   createdByPersonId: string
+  /** M0.1: 该 Session 讨论的项目（仅 Direct Chat 使用，可空） */
+  projectId: string | null
   createdAt: Date
   closedAt: Date | null
 }
@@ -337,6 +348,10 @@ export interface CreateChatInput {
   createdByPersonId: string
   /** 公司官方群聊时传入，标记归属 */
   companyId?: string
+  /** M0.1: 关联项目（group chat 推荐有；direct chat 通常空） */
+  projectId?: string
+  /** M0.1: direct chat 初始 session 关联的项目 */
+  initialSessionProjectId?: string
 }
 
 export interface CreateChatMessageInput {

@@ -36,6 +36,8 @@ export interface ChatSessionDTO {
   topic: string
   status: 'active' | 'closed'
   createdByPersonId: string
+  /** M0.1: 关联讨论的项目(Direct Chat 内可选;Group Chat 不使用 Session) */
+  projectId?: string | null
   createdAt: Date
   closedAt?: Date
 }
@@ -58,6 +60,12 @@ export interface ChatDTO {
   type: ChatType
   /** group 聊天的项目名称 */
   name: string | null
+  /** 公司归属(可空) */
+  companyId?: string | null
+  /** M0.1: 关联的项目 ID
+   *  - Group Chat: 必有(一个群聊 = 一个需求;需求挂在 Project 下)
+   *  - Direct Chat: 可空(纯闲聊/咨询时无项目) */
+  projectId?: string | null
   participants: ChatParticipantDTO[]
   /** direct 聊天的话题列表 */
   sessions: ChatSessionDTO[]
@@ -73,7 +81,7 @@ export interface ChatDTO {
 
 export interface CreateChatDTO {
   type: ChatType
-  /** group 聊天：项目名称 */
+  /** group 聊天：需求/项目名称 */
   name?: string
   /** 参与者 ID 列表（direct = 2 人，group >= 2 人） */
   participantIds: string[]
@@ -81,11 +89,19 @@ export interface CreateChatDTO {
   initialSessionTopic?: string
   /** 发起人 Person ID */
   createdByPersonId: string
+  /** 公司归属(group 通常需要) */
+  companyId?: string
+  /** M0.1: 关联项目 ID(group chat 推荐有值;direct chat 通常空) */
+  projectId?: string
+  /** M0.1: direct chat 初始 session 关联的项目(可空) */
+  initialSessionProjectId?: string
 }
 
 export interface CreateChatSessionDTO {
   topic: string
   createdByPersonId: string
+  /** M0.1: 该 session 讨论的项目 ID(可空) */
+  projectId?: string
 }
 
 export interface SendChatMessageDTO {

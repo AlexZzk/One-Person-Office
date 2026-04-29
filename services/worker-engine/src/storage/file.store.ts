@@ -285,10 +285,12 @@ export class FileStore extends IStore {
   async createTodo(data: {
     personId: string; title: string; description?: string; priority: number;
     status: string; sourceType: string; sourceId?: string; sourcePersonId?: string | null;
+    chatId?: string | null; sessionId?: string | null; projectId?: string | null;
     interruptable: boolean; dueAt?: Date | null; waitingChatId?: string | null
   }): Promise<DbTodo> {
     const todo = {
       id: this.id(), description: null, sourceId: null, sourcePersonId: null, dueAt: null,
+      chatId: null, sessionId: null, projectId: null,
       startedAt: null, completedAt: null, waitingChatId: null, ...data, createdAt: this.now(),
     }
     this.data.todos[todo.id] = todo
@@ -358,6 +360,14 @@ export class FileStore extends IStore {
       if (m.companyId === id) delete this.data.companyMembers[mid]
     }
     this.save()
+  }
+
+  /** M0.1: 按 ID 反查项目（含 companyId）。FileStore 与 company-service 共享同一 JSON 文件 */
+  async findProject(id: string): Promise<{ id: string; name: string; description: string | null; companyId: string } | null> {
+    const projects = (this.data as any).projects ?? {}
+    const p = projects[id]
+    if (!p) return null
+    return { id: p.id, name: p.name, description: p.description ?? null, companyId: p.companyId }
   }
 
   // ── CompanyMember ──────────────────────────────────────────────────────────
@@ -556,7 +566,15 @@ export class FileStore extends IStore {
 
   async createChat(input: CreateChatInput): Promise<DbChatWithDetails> {
     const now = this.now()
-    const chat = { id: this.id(), type: input.type, name: input.name ?? null, companyId: input.companyId ?? null, createdAt: now, updatedAt: now }
+    const chat = {
+      id: this.id(),
+      type: input.type,
+      name: input.name ?? null,
+      companyId: input.companyId ?? null,
+      projectId: input.projectId ?? null,
+      createdAt: now,
+      updatedAt: now,
+    }
     this.data.chats[chat.id] = chat
 
     const participants = input.participantIds.map((pid, i) => {
@@ -567,7 +585,16 @@ export class FileStore extends IStore {
 
     let sessions: any[] = []
     if (input.type === 'direct' && input.initialSessionTopic) {
-      const s = { id: this.id(), chatId: chat.id, topic: input.initialSessionTopic, status: 'active', createdByPersonId: input.createdByPersonId, createdAt: now, closedAt: null }
+      const s = {
+        id: this.id(),
+        chatId: chat.id,
+        topic: input.initialSessionTopic,
+        status: 'active',
+        createdByPersonId: input.createdByPersonId,
+        projectId: input.initialSessionProjectId ?? null,
+        createdAt: now,
+        closedAt: null,
+      }
       this.data.chatSessions[s.id] = s
       sessions = [s]
     }
@@ -616,8 +643,17 @@ export class FileStore extends IStore {
     return Object.values(this.data.chatParticipants).find((p: any) => p.chatId === chatId && p.personId === personId) as DbChatParticipant | null ?? null
   }
 
-  async createChatSession(data: { chatId: string; topic: string; createdByPersonId: string }): Promise<DbChatSession> {
-    const s = { id: this.id(), ...data, status: 'active', createdAt: this.now(), closedAt: null }
+  async createChatSession(data: { chatId: string; topic: string; createdByPersonId: string; projectId?: string | null }): Promise<DbChatSession> {
+    const s = {
+      id: this.id(),
+      chatId: data.chatId,
+      topic: data.topic,
+      createdByPersonId: data.createdByPersonId,
+      projectId: data.projectId ?? null,
+      status: 'active',
+      createdAt: this.now(),
+      closedAt: null,
+    }
     this.data.chatSessions[s.id] = s
     this.save()
     return s

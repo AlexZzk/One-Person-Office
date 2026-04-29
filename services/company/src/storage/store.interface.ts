@@ -96,6 +96,10 @@ export abstract class IStore {
     sourceType: string
     sourceId?: string
     sourcePersonId?: string | null
+    // M0.1: 协作上下文
+    chatId?: string | null
+    sessionId?: string | null
+    projectId?: string | null
     interruptable: boolean
     dueAt?: Date | null
     waitingChatId?: string | null
@@ -202,7 +206,7 @@ export abstract class IStore {
   abstract addChatParticipant(chatId: string, personId: string, role?: string): Promise<DbChatParticipant>
   abstract removeChatParticipant(chatId: string, personId: string): Promise<void>
   abstract findChatParticipant(chatId: string, personId: string): Promise<DbChatParticipant | null>
-  abstract createChatSession(data: { chatId: string; topic: string; createdByPersonId: string }): Promise<DbChatSession>
+  abstract createChatSession(data: { chatId: string; topic: string; createdByPersonId: string; projectId?: string | null }): Promise<DbChatSession>
   abstract findChatSessions(chatId: string): Promise<DbChatSession[]>
   abstract closeChatSession(sessionId: string): Promise<DbChatSession>
   abstract createChatMessage(input: CreateChatMessageInput): Promise<DbChatMessage>

@@ -204,6 +204,7 @@ export class PrismaStore extends IStore {
   async createTodo(data: {
     personId: string; title: string; description?: string; priority: number;
     status: string; sourceType: string; sourceId?: string; sourcePersonId?: string | null;
+    chatId?: string | null; sessionId?: string | null; projectId?: string | null;
     interruptable: boolean; dueAt?: Date | null; waitingChatId?: string | null
   }): Promise<DbTodo> {
     return this.db.todoItem.create({ data: data as any }) as unknown as DbTodo
@@ -270,6 +271,13 @@ export class PrismaStore extends IStore {
 
   async deleteCompany(id: string): Promise<void> {
     await this.db.company.delete({ where: { id } })
+  }
+
+  /** M0.1: 按 ID 反查项目（含 companyId） */
+  async findProject(id: string): Promise<{ id: string; name: string; description: string | null; companyId: string } | null> {
+    const p = await this.db.project.findUnique({ where: { id } }) as any
+    if (!p) return null
+    return { id: p.id, name: p.name, description: p.description ?? null, companyId: p.companyId }
   }
 
   // ── CompanyMember ──────────────────────────────────────────────────────────
@@ -473,6 +481,7 @@ export class PrismaStore extends IStore {
         type: input.type,
         name: input.name ?? null,
         ...(input.companyId ? { companyId: input.companyId } : {}),
+        ...(input.projectId ? { projectId: input.projectId } : {}),
         participants: {
           create: input.participantIds.map((pid, i) => ({
             personId: pid,
@@ -485,6 +494,7 @@ export class PrismaStore extends IStore {
               topic: input.initialSessionTopic,
               status: 'active',
               createdByPersonId: input.createdByPersonId,
+              ...(input.initialSessionProjectId ? { projectId: input.initialSessionProjectId } : {}),
             }],
           },
         } : {}),
@@ -529,8 +539,8 @@ export class PrismaStore extends IStore {
     }) as unknown as DbChatParticipant | null
   }
 
-  async createChatSession(data: { chatId: string; topic: string; createdByPersonId: string }): Promise<DbChatSession> {
-    return this.db.chatSession.create({ data: { ...data, status: 'active' } }) as unknown as DbChatSession
+  async createChatSession(data: { chatId: string; topic: string; createdByPersonId: string; projectId?: string | null }): Promise<DbChatSession> {
+    return this.db.chatSession.create({ data: { ...data, status: 'active' } as any }) as unknown as DbChatSession
   }
 
   async findChatSessions(chatId: string): Promise<DbChatSession[]> {

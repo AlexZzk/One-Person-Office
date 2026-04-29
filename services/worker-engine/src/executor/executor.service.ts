@@ -88,7 +88,8 @@ export class ExecutorService {
     const resumedWithReply = await this.loadResumedReply(person.id, todo)
 
     // ── 加载 workspace 上下文（给编码任务提供 workspace 路径、API 端点等）
-    const workspace = await this.loadWorkspaceContext(person)
+    // M0.1: 由 todo.projectId 驱动定位项目；无项目则只给基础工作空间
+    const workspace = await this.loadWorkspaceContext(person, todo)
 
     // ── 超时保障
     const timeoutHandle = setTimeout(async () => {
@@ -662,61 +663,83 @@ export class ExecutorService {
   /**
    * 加载 Person 的 workspace 上下文。
    *
-   * 从公司成员信息和项目列表中获取：
-   *   - workersBasePath：{workspaceRoot}/worker/{personId}/
-   *   - sharedWorkspacePath：{workspaceRoot}/share/
-   *   - companyId、companyName
-   *   - branch（分支名，基于 person.name 生成）
-   *   - companyServiceUrl
-   *   - projects（公司内已有项目列表）
+   * M0.1: 由 todo.projectId 驱动定位当前任务在哪个项目工作。
    *
-   * 若 person 不属于任何公司，返回 undefined（无 workspace 指引）。
+   * 流程：
+   *   1. todo.projectId 有值 → 反查项目 → 用项目所属公司作为上下文 + 注入 projectName/projectWorkspacePath
+   *   2. todo.projectId 为空 → 取 Person 的第一家公司（兼容旧任务）；只给基础 workersBasePath，不给项目路径
+   *   3. Person 不属于任何公司 → 返回 undefined
    */
-  private async loadWorkspaceContext(person: DbPersonWithRelations): Promise<WorkspaceContext | undefined> {
+  private async loadWorkspaceContext(person: DbPersonWithRelations, todo: DbTodo): Promise<WorkspaceContext | undefined> {
     try {
-      const memberships = await this.store.findPersonCompanies(person.id)
-      if (memberships.length === 0) return undefined
+      let companyId: string | null = null
+      let project: { id: string; name: string; description?: string | null } | null = null
 
-      const membership = memberships[0]
-      const company = await this.store.findCompany(membership.companyId)
+      // 1. 优先用 todo.projectId 解析项目（直接走 store，与 company-service 共享底层数据）
+      if (todo.projectId) {
+        const found = await this.store.findProject(todo.projectId).catch(() => null)
+        if (found) {
+          project = found
+          companyId = found.companyId
+          // 校验 person 是该公司成员（M0.1 防跨公司污染）
+          const membership = await this.store.findPersonCompanies(person.id).catch(() => [])
+          const isMember = membership.some(m => m.companyId === companyId)
+          if (!isMember) {
+            this.logger.warn(`[Executor] person ${person.id} is not a member of project ${todo.projectId}'s company ${companyId}`)
+            return undefined
+          }
+        } else {
+          this.logger.warn(`[Executor] todo.projectId=${todo.projectId} but project not found`)
+        }
+      }
+
+      // 2. 无 projectId 时回退到 Person 第一家公司（兼容闲聊/提醒类任务）
+      if (!companyId) {
+        const memberships = await this.store.findPersonCompanies(person.id)
+        if (memberships.length === 0) return undefined
+        companyId = memberships[0].companyId
+      }
+
+      const company = await this.store.findCompany(companyId)
       if (!company) return undefined
 
       const workspaceRoot = company.sharedWorkspacePath ?? `/workspace/companies/${company.id}`
       const branch = `feature/${this.toSlug(person.name)}`
       const companyServiceUrl = (process.env.COMPANY_SERVICE_URL ?? 'http://localhost:8083').replace(/\/+$/, '')
-
-      // 派生 worker 路径：{root}/worker/{personId}/
       const workersBasePath = `${workspaceRoot.replace(/\/$/, '')}/worker/${person.id}`
 
-      // 加载公司项目列表（从 company service HTTP API 获取）
-      let projects: Array<{ id: string; name: string; description?: string }> = []
-      try {
-        const res = await fetch(`${companyServiceUrl}/companies/${company.id}/projects?status=active`)
-        if (res.ok) {
-          const data = await res.json() as any[]
-          projects = data.slice(0, 20).map((p: any) => ({
-            id: p.id,
-            name: p.name,
-            description: p.description,
-          }))
-        }
-      } catch {
-        // ignore — projects list is informational only
-      }
-
-      return {
+      const ctx: WorkspaceContext = {
         companyId: company.id,
         companyName: company.name,
         workersBasePath,
         sharedWorkspacePath: workspaceRoot,
         branch,
         companyServiceUrl,
-        projects,
       }
+
+      // 3. 当前任务有项目 → 注入项目工作目录（这是 AI 写文件的目标位置）
+      if (project) {
+        const safeName = this.sanitizeProjectName(project.name)
+        ctx.projectId = project.id
+        ctx.projectName = project.name
+        ctx.projectDescription = project.description ?? undefined
+        ctx.projectWorkspacePath = `${workersBasePath}/${safeName}`
+        ctx.projectBareRepoPath = `${workspaceRoot.replace(/\/$/, '')}/share/${safeName}`
+      }
+
+      return ctx
     } catch (err: any) {
       this.logger.warn(`[Executor] loadWorkspaceContext failed: ${err?.message}`)
       return undefined
     }
+  }
+
+  /**
+   * M0.1: 与 company.service.ts 中 sanitizeName 保持一致的项目名规范化。
+   * 这样 worker-engine 派生的工作目录路径与 company-service 创建的目录路径一致。
+   */
+  private sanitizeProjectName(name: string): string {
+    return name.replace(/[<>:"/\\|?*\x00-\x1F]/g, '').replace(/\s+/g, '_').replace(/\.+$/, '') || 'unnamed'
   }
 
   /**
