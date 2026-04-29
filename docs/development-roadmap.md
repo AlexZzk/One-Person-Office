@@ -1,261 +1,225 @@
 # 开发路线图
 
-> 版本：v0.2
-> 日期：2026-03-28
+> 版本：v1.0（重写）
+> 日期：2026-04-29
+
+本路线图是 ClawOffice 平台围绕**"AI 协作交付平台 —— CEO 一句话指令，AI 团队自主沟通、协作、交付"**愿景的重新规划。
+
+旧版本（v0.2，E1–E5 + 工具 + 公司 + UI + 市场）已作废。原愿景中的 2D/3D 场景、Web3 市场、ROBOT 类型移至文末"长期/搁置"章节。
 
 ---
 
-## 一、总体开发顺序
+## 一、平台定位
 
-```
-前置：Monorepo 骨架
-  └─► 人员模块（E1 → E5）      ← 最优先：Person 是一切的基础
-        └─► 工具模块（T1 → T3）    ← E1 完成后可并行开始
-        └─► 公司模块（C1 → C3）    ← E1 完成后开始；让 Person 入驻公司
-              └─► UI 模块（U1 → U3）
-              └─► 资产模块（A1）
-                    └─► 市场模块（Phase 2）
-```
+**目标场景**：一个真实人（CEO）+ 多个 AI Person 组成的"一人公司"，CEO 通过自然语言下达需求，AI 自主拆解、委派、协作，最终以 PR / 项目档案的形式交付。
 
-**原则**：每个阶段（E1、T1 等）完成后都有独立可用的里程碑，后续模块在已有能力上叠加，不重写。
+**业务隔离单位**：Company（用户可同时拥有多家公司，如开发公司 + 移民服务公司）。
+
+**当前阶段聚焦**：软件开发场景。其他业务（如咨询服务）可在同一框架下扩展。
 
 ---
 
-## 二、前置：Monorepo 骨架
+## 二、当前已完成（不再变动，仅修复 bug）
 
-**状态**：✅ 已完成并验证
-
-**产出**：
-- pnpm workspace 多包管理
-- 共享类型包（`packages/shared`）
-- 数据访问包（`packages/data-access`，含 Prisma）
-- 三个 NestJS 服务骨架：`gateway`、`person`、`worker-engine`
-- Vue3 前端骨架：`apps/web`
-- Docker Compose（PostgreSQL + Redis）
-- 一键启动脚本（Linux/Mac/Windows 三平台）
-
-**验收**：所有服务编译通过，`/health` 端点正常响应 ✅
-
----
-
-## 三、人员模块开发计划
-
-人员模块构建**「人（Person）」**这一基础实体。不论 AI、机器人，还是真实用户，都是 Person 的具体形式，通过认知层（Cognition）的组合配置区分。
-
-### Phase E1：核心实体 + 1 对 1 对话
-
-**目标**：定义真正的「人」，创建一个有人格的 AI 类型 Person，通过 API 与他对话
-
-**开发内容**：
-- Prisma schema：Person（Identity + SOUL + State）+ Cognition（LLM 模式）+ TodoItem（Action 层）
-- `person-service`：Person CRUD，支持 AI / HUMAN / ROBOT 三种认知类型
-- Cognition 管理：LLM 配置（provider/model/token），credential 与 model_preference 分离
-- 消息接收：`POST /persons/:id/messages`，intent 区分 COMMAND / CHAT，转 TodoItem 或直接响应
-- `worker-engine` 最小版：轮询 TodoItem → 加载 SOUL → 构建 Prompt → 调用 AI → 返回响应
-- `gateway-service` 最小版：路由转发 + JWT 鉴权
-- 共享类型：PersonDTO（含独立的 identity / soul 字段）、TodoItem、SendMessageDTO
-
-**验收**：
-```
-POST /persons                    → 创建 AI 类型 Person「Alice」（SOUL + Cognition）
-POST /chat/:personId             → 发消息给 Alice
-                                 → Alice 用她的性格和风格回应
-GET  /persons/:personId          → 查看 Alice 的完整信息
-```
-
-**里程碑意义**：有了这个，就能演示"有人格的 AI"，验证整体架构可行。「人」的概念落地。
-
----
-
-### Phase E2：记忆系统
-
-**状态**：✅ 已完成（2026-04-05）
-
-**目标**：Person 能记住之前的对话，表现出"认识你"的感觉
-
-**已实现内容**：
-- 数据库切换到 PostgreSQL + pgvector 扩展
-- `EpisodicMemory` 模型：存储 LLM 生成的会话摘要 + pgvector 向量
-- `EmbeddingService`：OpenAI 兼容协议（官方 API / Ollama / vLLM），多级配置优先级
-- `MemoryService`：`summarizeAndStore()`（关闭 Session 触发）+ `retrieveRelevant()`（对话前检索）
-- `Person.memoryEnabled` 开关：默认关闭，用户可单独为每个 Person 启用
-- Embedding 配置层级：`Person.Cognition` 个人配置 → 系统 `.env` 默认配置
-- Session 关闭 API：`POST /chats/:id/sessions/:sessionId/close`
-- 优雅降级：FileStore / 无 pgvector 时记忆功能静默跳过，不影响正常对话
-- 前端：Session 关闭按钮、Person 记忆开关、Cognition Embedding 配置界面
-
-**使用方式**：
-1. 启动 PostgreSQL + pgvector（docker compose up -d postgres）
-2. 在 `.env` 配置 `DATABASE_URL` + `EMBEDDING_*` 或在 Person 的大脑配置中设置个人 Embedding
-3. 在 Person 详情页启用「记忆系统」开关
-4. 与 Person 对话，关闭话题（Session）后触发记忆生成
-5. 下次对话时 Person 会自动检索相关历史经历
-
-**验收**：
-```
-第一次：告诉 Alice 你喜欢喝咖啡 → 关闭话题（触发记忆写入）
-新会话：问 Alice 你之前说过喜欢什么？
-      → Alice 能回忆起"你提过喜欢咖啡"
-```
-
----
-
-### Phase E3：反思系统
-
-**目标**：Person 能在工作后自我成长，技能熟练度随经历动态变化
-
-**开发内容**：
-- 反思 Prompt 模板（任务目标 + 执行过程 + 结果 → 自评 + 经验总结 + 技能调整）
-- 对话/任务结束后触发反思（异步，不阻塞主流程）
-- 解析反思结果，更新技能熟练度
-- 反思记录写入情节记忆
-
-**验收**：
-```
-多次完成编程相关对话后
-→ Alice 的「编程技能」熟练度有所提升
-→ 可查询 Alice 的反思记录列表
-```
-
----
-
-### Phase E4：行为系统
-
-**目标**：Person（AI/ROBOT 类型）在空闲时有自主行为，不再是"等待被调用的函数"
-
-**核心概念**：
-- **被动行为（Reactive）**：收到消息/任务 → 响应执行（E1 已实现）
-- **主动行为（Proactive）**：无任务时 → 自主触发（本阶段新增）
-
-**开发内容**：
-- 行为定义 Schema（触发条件、执行逻辑、优先级）
-- ROBOT 认知类型正式启用（规则引擎驱动 Cognition.mode = RULE）
-- 内置基础行为：
-  - `idle_reflection`：空闲超过 N 分钟，自动整理近期记忆
-  - `status_update`：定时更新自身状态描述
-- Worker 引擎 Idle Loop：定时扫描空闲 Person，触发对应主动行为
-- Person 状态机：`idle` / `busy` / `reflecting`（`wandering` 预留，办公室阶段启用）
-
-**验收**：
-```
-Person 长时间无任务
-→ 自动触发 idle_reflection
-→ 状态变为 reflecting，完成后回到 idle
-→ 可查询 Person 当前状态和最近行为日志
-```
-
----
-
-### Phase E5：真人 Person + 关系层
-
-**目标**：真实用户可作为 HUMAN 类型 Person 参与，Person 间建立协作关系网络
-
-**开发内容**：
-- HUMAN 类型 Person Profile（无 Cognition，无自主行为）
-- HUMAN 任务收件箱（接收委派任务，通过 API/UI 手动完成）
-- 关系层 Schema（target_person_id、trust_score、collaboration_count、notes）
-- 关系更新 Hook：每次协作完成后自动更新双方关系层
-
-**验收**：
-```
-创建 HUMAN 类型 Person 账号
-→ 接收 AI 类型 Person 委派的任务
-→ 手动完成后，AI Person 关系层中记录协作历史
-→ 多次协作后 trust_score 有变化
-```
-
----
-
-## 四、人员模块完成后：下一个模块
-
-人员模块的 **E1 完成后**，即可开始以下模块（不必等到 E5）：
-
-### 工具模块（Tool Module）
-
-**为什么此时开始**：工具是独立实体，与 Person 无强依赖。E1 的 worker-engine 已具备调用工具的接口预留。
-
-**开发阶段**：
-| 阶段 | 内容 |
+| 模块 | 内容 |
 |------|------|
-| T1 | 工具定义 + 注册（元信息、inputSchema、handler） |
-| T2 | 归属管理（公司工具/Person 工具）+ 使用授权 |
-| T3 | 工具直接调用 API（无需 Person）+ 副本机制 |
+| Monorepo 骨架 | pnpm workspace + 4 服务（gateway/person/company/worker-engine）+ Vue3 web |
+| Person | CRUD、SOUL Profile、Cognition（LLM 配置）、SOUL 自动生成 |
+| 记忆系统（旧 E2） | EpisodicMemory + pgvector + 多级 Embedding 配置 |
+| 反思系统（旧 E3） | ReflectionService（Session 关闭触发） |
+| Chat 基础 | Chat / Session / Message / Group Chat / unread badge |
+| Worker Engine | IdleLoop + ExecutionCognition + 多步执行 + ask_colleague 挂起 |
+| 公司模块 | Company + Member + group chat 创建 |
+| 工具系统（旧 T1–T3） | 8 个内置工具 + Person 级授权 + 执行历史 |
+| Workspace 雏形 | bare repo + worker 副本 + PR 创建/审核/合并 |
 
 ---
 
-### 公司模块（Company Module）
+## 三、新路线图：M0 → M5+
 
-**为什么此时开始**：有了 Person 才有组织的意义。E1 提供的 Person CRUD 是公司模块的基础。公司模块通过 `company_member` 表让 Person「成为员工」。
+### M0：协作底层修复 ⏳ 当前阶段
 
-**开发阶段**：
-| 阶段 | 内容 |
+**目标**：修复 AI 在共享空间协作开发的底层缺陷，让后续委派、看板、自审等功能有可靠地基。
+
+**子步骤**（每步独立 PR）：
+
+| 步骤 | 内容 |
 |------|------|
-| C1 | 公司 CRUD + Person 关联（company_member 表，Person 在此获得「员工」身份） |
-| C2 | 任务协调层（任务分发给 AI/HUMAN/ROBOT 类型 Person）+ 调度层（定时任务） |
-| C3 | 多 Worker 协作（任务委派链）+ 公司内广播通信 |
+| M0.1 | TodoItem / Chat / Session 接入 projectId；Worker Engine 工作上下文重构 |
+| M0.2 | file-write 路径沙箱；强制限制在 `{root}/worker/{personId}/{projectName}/` |
+| M0.3 | 单一 clone 入口；执行前自动 ensure clone |
+| M0.4 | merge 冲突检测；workspace-pr 幂等 |
+| M0.5 | 删除 DB 文档双轨（ProjectDocument/PersonalDocument 等），统一为 git 单轨 |
+| M0.6 | tool handler 去重，抽到 `packages/tools-runtime/` |
 
-**E1 + C1 组合**：可以把多个 Person 组织进一家公司并协调工作。
+**详细设计**：[m0-design.md](./architecture/m0-design.md)
+
+**协作模型**：[collaboration-model.md](./architecture/collaboration-model.md)
+
+**验收**：
+- AI 接到 todo 时自动准备好工作目录
+- file-write 越界写入被拒绝
+- 两 AI 改同一文件冲突被检测、不会丢代码
+- 数据库无 PersonalDocument 表，所有项目内容存 git
+- handler 不再有重复拷贝
 
 ---
 
-### UI 模块（UI Module）
+### M1：DELEGATION 强语义 + 委派树
 
-**为什么在公司模块后开始**：UI 需要展示"公司场景"，没有公司模块就只是一个普通的管理界面。
+**目标**：让"负责人 AI 把任务派给同事 AI"形成强语义任务关系，而不是单纯发消息。
 
-**开发阶段**：
-| 阶段 | 内容 |
+**内容**：
+
+- TodoItem schema 扩展：`parentTodoId` / `delegatedByPersonId` / `waitingForTodoIds[]` / `blockedReason` / `blockedDetail`
+- Worker Engine 新增 `delegate` action：原子操作（创建子 todo + 父 todo 进 waiting + 同步 chat 通知）
+- 子 todo 完成后自动通知父 todo 所在 person，触发父 todo 重新调度
+- "缺人"通用反馈机制：blockedReason=`NEED_PERSON` 时通知委派方，逐级冒泡到 CEO
+- 超时检测：派出去的任务 N 小时无响应自动告警委派方
+
+**验收**：
+- CEO 给 PM 派任务，PM 拆 3 个子任务给 3 个 Dev
+- 3 个 Dev 各自完成后，PM 自动收到 RESULT_REPORT 并继续主任务
+- 如果某 Dev 缺技能/缺人，blocked 状态会冒泡到 CEO
+
+---
+
+### M2：委派树可视化 + 公司全局看板
+
+**目标**：CEO 视角能一眼看到"我的公司现在在干什么"。
+
+**内容**：
+
+- **委派树视图**：从 CEO 最初命令长出的整棵任务树，点开任意节点能看到执行细节
+- **公司看板**：当前所有 active 项目、active 群聊、活跃 todo、阻塞点、PR 队列
+- **AI 活动流**：实时显示每个 AI 现在在做什么（基于 BehaviorLog）
+- **PR 跨公司汇总**已有，整合到看板入口
+
+**验收**：
+- CEO 在看板上能看到"公司 A 有 2 个项目在跑、PM 在等 Dev A 完成 3 个子任务、有 1 个 PR 待审核"
+- 点开任一 todo 能看到"我是因为 X 任务被派的"
+
+---
+
+### M2.5：Tool / Skill 系统重构
+
+**目标**：建立可扩展、低 token 消耗的"AI 能力配置中心"。
+
+**内容**：
+
+1. **删除 Capability**：去掉旧 `Skill` 表（现存的"内在能力 + 熟练度"概念）。详细论证见会议记录；本质是装饰性数据，由 SOUL 和新 Skill 取代。
+2. **引入新 Skill（Claude Code 风格）**：
+   - 每个 Skill = `<skillName>/SKILL.md` + 可选脚本/参考资料
+   - 可挂载到 Person 或 Company
+   - 按当前任务描述自动匹配加载（节省 token）
+   - 支持 `git submodule` 引入社区 skill
+3. **Tool 公司级共享授权**：CEO 在公司级配一次 SMTP，全公司 AI 默认继承；Person 级覆盖
+4. **Tool / Skill 按需注入**：不再常驻 system prompt，AI 调用前通过 BehaviorLog 显式声明，UI 同步显示在"AI 活动"侧栏
+5. **Marketplace 雏形**：Skill 包和 Tool 包的 manifest 标准化，便于社区分享
+
+**详细设计**：M2 完成后单独写 `m2.5-design.md`
+
+**验收**：
+- 删除旧 Skill 相关代码（schema/service/UI）约 600–800 行
+- AI 加载 react-best-practices skill 后能按里面的指南写代码
+- AI 调用工具时聊天界面无干扰，"AI 活动"侧栏可见
+
+---
+
+### M3：AI Reviewer + 反思扩展 + 缺技能反馈
+
+**目标**：让交付质量在没有第二真人的情况下仍可控。
+
+**内容**：
+
+- **AI Reviewer**：PR 创建时根据公司配置自动派给"AI 审核员"角色
+- **归档反思**：Group Chat 归档时触发需求级反思，写 EpisodicMemory；Project 归档时触发跨需求反思
+- **AI 主动询问未完成 todo**：归档前如果发现未终态 todo，AI 在群里问"这个是真没做完，还是只是没更新？"
+- **缺技能反馈机制**：AI 接到任务发现缺某项 Skill 时，blocked 上报"需要 X 技能包"，CEO 可一键 install
+- **交付物清单**：merge 后自动生成 manifest（文件路径 + checksum + 责任人 + 时间）
+
+**验收**：
+- 一个完整需求从 CEO 一句话开始，AI 自主拆解、开发、自审、归档
+- 归档时正确处理未完成 todo
+- AI 缺 Skill 时能向上请求
+
+---
+
+### M4：关系层 + 历史项目查看页
+
+**目标**：AI 间的协作有"信任记忆"；项目交付物可追溯。
+
+**内容**：
+
+- **Relationship 层**：trustScore / collaborationCount / lastInteractionAt / notes（AI 反思后写入）
+- **影响行为**：AI 接受同事委派时参考 trustScore；优先回应高信任度同事的消息
+- **历史项目查看页**：列出所有 archived 项目，点开能看聊天记录、文档、git tag、merged PR、archived reflections
+- **项目档案搜索**：通过关键词检索历史项目（基于 EpisodicMemory + 文件全文索引）
+
+**验收**：
+- CEO 能查询"我们过去做过哪些登录系统？" → 列表 + 关键设计文档
+- AI 接同事委派时，trustScore 影响接受/协商行为
+
+---
+
+### M5+：长期愿景（AI 自我成长）
+
+**目标**：AI 通过一次次开发不断优化自己。
+
+**内容（不强制时间表）**：
+
+- AI 反思后自动更新自身 Skill 文档（"这次我学到了 X，要更新到 frontend-development/SKILL.md"）
+- 跨项目元反思（"我做过 5 个登录系统，模式 A 比模式 B 效果好"）
+- 沟通风格周期性反思（"我跟 CEO 说话太啰嗦，要更简洁"）
+- 项目档案跨公司召回——AI 在新公司接到类似任务时主动调用过往经验
+- AI 创建 AI（替 CEO 自动补人）
+
+每个阶段（M0–M4）的 schema 设计都为这部分预留扩展位。
+
+---
+
+## 四、长期/搁置（暂不实施）
+
+以下方向曾出现在旧规划中，目前不在路线图内。如未来需求变化可再讨论：
+
+- **2D / 3D / VR 办公室场景**：管理 SPA 已经满足当前需求，沉浸式场景投入产出比低
+- **Web3 / NFT / 资产市场**：脱离平台核心价值，先把协作做扎实
+- **ROBOT（规则引擎）类型 Person**：AI 已能覆盖大部分场景，规则引擎暂不引入
+- **Redis / BullMQ 异步队列**：当前 IdleLoop + 直接 HTTP 调用足够；引入会增加运维复杂度
+- **多真实员工 + 账号系统**：当前一人公司不需要
+
+---
+
+## 五、模块独立验收标准
+
+| 阶段 | 验收方式 |
+|------|---------|
+| M0 | 写一个完整开发 todo，AI 自动准备工作目录、file-write 沙箱生效、merge 检测冲突 |
+| M1 | CEO → PM → Dev 链路 端到端跑通；阻塞冒泡到 CEO 可见 |
+| M2 | 看板上能实时看到所有 AI 状态、委派树、PR 队列 |
+| M2.5 | 加载社区 skill 后 AI 行为按 skill 指南；handler 不再重复 |
+| M3 | 一个需求从一句话到 PR 自审到归档全自动；缺 skill 能反馈 |
+| M4 | 历史项目可查；AI 接派活时考虑 trustScore |
+| M5+ | 同一 AI 在不同时间段同类任务表现进步可观察 |
+
+---
+
+## 六、文档地图
+
+| 文档 | 状态 |
 |------|------|
-| U1 | 基础管理界面（Person 列表、创建、对话、工具管理）← 可在 E1 后开始 |
-| U2 | 2D 办公室场景（Gather 风格，Person 可视化在场景中）← 需要 C1 |
-| U3 | 实时状态更新（WebSocket 推送 Person 状态、任务进度）← 需要 C2 |
-
----
-
-### 资产模块（Asset Module）
-
-**配合 UI 模块 U2 阶段开始**：为 Person 提供视觉形象（2D 贴图/动画），不影响核心功能。
-
----
-
-## 五、完整时间线（模块视角）
-
-```
-Monorepo 骨架 ✅
-    │
-    ▼
-E1：Person 核心实体 + 对话 ────────────────────────────────────────┐
-    │                                                             │
-    ├──► T1：工具定义注册                                          │
-    │         └──► T2：归属授权                                    ▼
-    │                   └──► T3：直接调用                     U1：管理界面
-    │                                                             │
-    └──► C1：公司 + Person 关联（Person 在此成为"员工"）            │
-              └──► C2：任务协调调度                                 ▼
-                        └──► C3：多 Worker 协作            U2：2D 办公室场景
-                                                                  │
-E2：记忆系统                                                       ▼
-E3：反思系统                                             U3：实时状态推送
-E4：行为系统 + ROBOT 类型激活 ──────────────────────► U2 激活 wandering 行为
-E5：HUMAN Person + 关系层
-    │
-    ▼
-  资产模块（A1：视觉资产管理）
-    │
-    ▼
-  市场模块（Phase 2：Web3 资产交易）
-```
-
----
-
-## 六、各模块独立验收标准
-
-每个模块完成后，不依赖 UI，通过 API 即可验收：
-
-| 模块 | 独立验收方式 |
-|------|------------|
-| 人员模块 E1 | `curl` 创建 AI 类型 Person + 发消息，收到有人格的回复 |
-| 人员模块 E2 | 新会话中 Person 能引用旧对话内容 |
-| 工具模块 T1 | `POST /tools/:id/execute` 直接触发工具 |
-| 公司模块 C1 | API 创建公司，关联 Person，查询公司成员 |
-| 公司模块 C2 | API 下达任务，任务自动分发给对应 Person 并执行 |
-| UI 模块 U1 | 浏览器打开，能完成 Person 创建和对话 |
+| [project-overview.md](./project-overview.md) | 待 M2.5 之前同步重写（去掉 2D/Web3 章节） |
+| [development-roadmap.md](./development-roadmap.md) | 本文档（v1.0 已重写） |
+| [architecture/collaboration-model.md](./architecture/collaboration-model.md) | M0 阶段定稿 |
+| [architecture/m0-design.md](./architecture/m0-design.md) | M0 阶段定稿 |
+| architecture/m1-design.md | M0 完成后写 |
+| architecture/m2-design.md | M1 完成后写 |
+| architecture/m2.5-design.md | M2 完成后写 |
+| [architecture/system-design.md](./architecture/system-design.md) | Redis 章节标记搁置 |
+| [architecture/communication.md](./architecture/communication.md) | 大部分被 collaboration-model 取代，待清理 |
+| [architecture/workspace-flow.md](./architecture/workspace-flow.md) | 目录模型部分作废，PR 状态机保留 |
+| [architecture/tools-and-skills.md](./architecture/tools-and-skills.md) | 待 M2.5 重写 |
+| [architecture/person-structure.md](./architecture/person-structure.md) | 待 M2.5 删除 Capability 时同步修订 |
+| [architecture/memory-system.md](./architecture/memory-system.md) | 不变 |
+| [architecture/worker-engine.md](./architecture/worker-engine.md) | 保留绑定/状态机；执行流程在 M0/M1 中扩展 |
+| [architecture/company-workspace-ui-plan.md](./architecture/company-workspace-ui-plan.md) | 保留 PR 一级菜单设计 |

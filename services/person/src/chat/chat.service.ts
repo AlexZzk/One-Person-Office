@@ -99,6 +99,9 @@ export class ChatService {
       initialSessionTopic: dto.type === 'direct' ? (dto.initialSessionTopic ?? 'default') : undefined,
       createdByPersonId: dto.createdByPersonId,
       companyId: dto.companyId,
+      // M0.1: 协作模型——group chat = 一个需求,挂 project;direct chat 可空
+      projectId: dto.projectId,
+      initialSessionProjectId: dto.initialSessionProjectId ?? dto.projectId,
     })
     return mapChat(created)
   }
@@ -125,11 +128,11 @@ export class ChatService {
   }
 
   /** 获取或创建 Direct Chat 内某 topic 的 Session */
-  async findOrCreateSession(chatId: string, topic: string, createdByPersonId: string) {
+  async findOrCreateSession(chatId: string, topic: string, createdByPersonId: string, projectId?: string | null) {
     const sessions = await this.store.findChatSessions(chatId)
     const existing = sessions.find(s => s.topic === topic && s.status === 'active')
     if (existing) return existing
-    return this.store.createChatSession({ chatId, topic, createdByPersonId })
+    return this.store.createChatSession({ chatId, topic, createdByPersonId, projectId })
   }
 
   async listChats(personId?: string, readerPersonId?: string) {
@@ -342,6 +345,28 @@ export class ChatService {
     return ACK_ONLY_RE.test(trimmed)
   }
 
+  /**
+   * M0.1: 解析任务关联的项目 ID。
+   *
+   *   - Group Chat（一个群聊 = 一个需求）→ 取 chat.projectId
+   *   - Direct Chat（1v1）→ 取 session.projectId（不同 session 可关联不同项目，可空）
+   *
+   * 找不到项目时返回 null（闲聊/咨询/提醒类任务允许）。
+   */
+  private async resolveProjectIdForChat(chatId: string, sessionId: string | null): Promise<string | null> {
+    const chat = await this.store.findChat(chatId).catch(() => null)
+    if (!chat) return null
+    if (chat.type === 'group') {
+      return chat.projectId ?? null
+    }
+    // direct chat: session 维度
+    if (sessionId) {
+      const session = (chat.sessions as any[]).find((s: any) => s.id === sessionId)
+      if (session?.projectId) return session.projectId
+    }
+    return null
+  }
+
   // ── AI 回复生成 ────────────────────────────────────────────────────────────
 
   private async generateAIReply(
@@ -412,6 +437,10 @@ export class ChatService {
             if (!isNaN(parsed.getTime())) dueAt = parsed
           }
 
+          // M0.1: 计算 projectId（group 取 chat.projectId，direct 取 session.projectId）
+          // 这样 worker engine 知道任务在哪个项目工作；完成时通过 chatId/sessionId 精准回报
+          const inheritedProjectId = await this.resolveProjectIdForChat(chatId, sessionId)
+
           const todo = await this.store.createTodo({
             personId: recipientId,
             title: action.title,
@@ -421,6 +450,10 @@ export class ChatService {
             sourceType: 'SELF',
             sourceId: chatId,
             sourcePersonId: senderPersonId,
+            // M0.1: 协作上下文继承——决定完成回报去处 + 工作项目定位
+            chatId,
+            sessionId: chatType === 'direct' ? sessionId : null,
+            projectId: inheritedProjectId,
             interruptable: true,
             dueAt,
           })

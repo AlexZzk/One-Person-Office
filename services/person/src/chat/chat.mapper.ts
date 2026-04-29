@@ -14,6 +14,8 @@ export function mapChat(raw: DbChatWithDetails, unreadCount = 0) {
     id:        raw.id,
     type:      raw.type,
     name:      raw.name,
+    companyId: raw.companyId,
+    projectId: raw.projectId,
     createdAt: raw.createdAt,
     updatedAt: raw.updatedAt,
     participants: raw.participants.map((p: any) => ({
@@ -40,6 +42,7 @@ export function mapSession(s: DbChatSession) {
     topic:             s.topic,
     status:            s.status,
     createdByPersonId: s.createdByPersonId,
+    projectId:         s.projectId,
     createdAt:         s.createdAt,
     closedAt:          s.closedAt,
   }

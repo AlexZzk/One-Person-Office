@@ -31,8 +31,10 @@ export interface TaskExecutionContext {
 /**
  * 工作空间上下文 — 注入到编码任务执行的提示词中。
  *
- * 包含 person 的个人工作目录、公司共享空间路径、API 端点等，
- * 让 AI 知道如何写文件、提交、创建 PR。
+ * 包含 person 的个人工作目录、当前任务关联的项目、API 端点等，
+ * 让 AI 知道在哪个项目工作、如何写文件、提交、创建 PR。
+ *
+ * M0.1: 由 todo.projectId 驱动定位项目（不再是"所有项目列表丢给 LLM 自选"）。
  */
 export interface WorkspaceContext {
   /** 所属公司 ID */
@@ -47,8 +49,23 @@ export interface WorkspaceContext {
   branch: string
   /** company-service HTTP 基础 URL */
   companyServiceUrl: string
-  /** 公司内已有的项目列表（供 Person 选择） */
-  projects: Array<{ id: string; name: string; description?: string }>
+
+  // ── M0.1: 当前任务关联的项目（todo.projectId 解析后注入；无项目时全部空） ──
+
+  /** 当前任务所在项目 ID（任务无项目时为空） */
+  projectId?: string
+  /** 当前任务所在项目名称 */
+  projectName?: string
+  /** 项目描述（注入提示词，让 AI 理解上下文） */
+  projectDescription?: string
+  /**
+   * 当前项目的工作副本绝对路径：{workersBasePath}/{projectName}
+   *
+   * AI 写文件必须落在此目录下；越界由 file-write handler 强制拒绝（M0.2）。
+   */
+  projectWorkspacePath?: string
+  /** 共享 bare repo 路径：{sharedWorkspacePath}/share/{projectName}（用于 PR 流程引用） */
+  projectBareRepoPath?: string
 }
 
 @Injectable()
@@ -237,80 +254,58 @@ export class ExecutionCognitionService {
       lines.push(`Company: "${ws.companyName}" (ID: ${ws.companyId})`)
       lines.push(`Your Person ID: ${person.id}`)
       lines.push(`Your workers base path: ${ws.workersBasePath}`)
-      lines.push(`  Each project is cloned to: ${ws.workersBasePath}/<projectName>/`)
       lines.push(`Company Service API: ${ws.companyServiceUrl}`)
       lines.push(`Your branch name: ${ws.branch}`)
       lines.push('')
 
-      if (ws.projects.length > 0) {
-        lines.push('Registered projects in this company (for reference):')
-        ws.projects.forEach(p => {
-          lines.push(`  • ${p.name} (id: ${p.id})${p.description ? ' — ' + p.description : ''}`)
-        })
+      if (ws.projectId && ws.projectWorkspacePath) {
+        // M0.1: 任务关联了项目 — 给出明确的工作目录,不再让 AI 自选项目
+        lines.push('━━━ Current Task Project (BOUND) ━━━')
+        lines.push(`Project: "${ws.projectName}" (ID: ${ws.projectId})`)
+        if (ws.projectDescription) lines.push(`Project description: ${ws.projectDescription}`)
+        lines.push(`Your project workspace path: ${ws.projectWorkspacePath}`)
+        lines.push(`Project shared bare repo: ${ws.projectBareRepoPath}`)
+        lines.push('')
+        lines.push('IMPORTANT: This task is BOUND to the project above. You MUST work inside')
+        lines.push(`  ${ws.projectWorkspacePath}/`)
+        lines.push('Do NOT pick a different project. Do NOT write outside this directory.')
+        lines.push('')
+        lines.push('━━━ WORKFLOW — Read or Write files within this project ━━━')
+        lines.push('')
+        lines.push('READ existing project documents (no local copy needed):')
+        lines.push(`  <execution>{"action":"use_tool","toolId":"http-request","input":{"url":"${ws.companyServiceUrl}/companies/${ws.companyId}/projects/${ws.projectId}/documents","method":"GET"}}</execution>`)
+        lines.push('  ✓ Returns JSON array of {title, content, contentType}.')
+        lines.push('')
+        lines.push('WRITE files (must use the bound project path above):')
+        lines.push(`  STEP 1 — Ensure your local clone exists (idempotent):`)
+        lines.push(`    <execution>{"action":"use_tool","toolId":"http-request","input":{"url":"${ws.companyServiceUrl}/companies/${ws.companyId}/workspace/ensure-local","method":"POST","headers":{"Content-Type":"application/json"},"body":{"projectName":"${ws.projectName}","personId":"${person.id}"}}}</execution>`)
+        lines.push(`  STEP 2 — Write files via the file-write tool to ${ws.projectWorkspacePath}/<filename>:`)
+        lines.push(`    <execution>{"action":"use_tool","toolId":"file-write","input":{"filePath":"${ws.projectWorkspacePath}/<filename>","content":"<full file content>"}}</execution>`)
+        lines.push('    • One file-write call per file. Include the COMPLETE file content.')
+        lines.push('    • file-write rejects any path outside your project workspace path (M0 sandbox).')
+        lines.push('  STEP 3 — Complete with 1-3 sentence natural-language summary:')
+        lines.push('    <execution>{"action":"complete","result":"<short summary of what you wrote>"}</execution>')
+        lines.push('')
+        lines.push('CRITICAL RULES:')
+        lines.push(`  ✗ NEVER write files outside ${ws.projectWorkspacePath}/`)
+        lines.push('  ✗ NEVER use shell-runner to write files — always use file-write.')
+        lines.push('  ✗ NEVER output "complete" if any STEP result starts with TOOL_FAILED.')
+        lines.push('  ✓ The project workspace is already bound by this task — do NOT pick another project.')
       } else {
-        lines.push('No registered projects exist yet in this company — this is fine.')
-        lines.push('You can still create a local workspace folder for any project name (see STEP 2 below).')
+        // M0.1: 任务无项目（闲聊 / 提醒 / 咨询类） — 不给文件操作指引,避免误用
+        lines.push('━━━ This task is NOT bound to a project ━━━')
+        lines.push('No project is associated with this todo. This is normal for:')
+        lines.push('  • Reminder / scheduling tasks (e.g. "remind me at 9am to take meds")')
+        lines.push('  • Informal Q&A or consulting')
+        lines.push('  • General assistant tasks that do not produce code or documents')
+        lines.push('')
+        lines.push('Do NOT write project files for this task. Use complete to deliver your answer:')
+        lines.push('  <execution>{"action":"complete","result":"<your answer or confirmation>"}</execution>')
+        lines.push('')
+        lines.push('If the task clearly requires writing project files but no projectId is set,')
+        lines.push('use ask_colleague to confirm which project this should belong to, instead of')
+        lines.push('guessing — DO NOT call ensure-local or file-write without a bound project.')
       }
-
-      lines.push('')
-      lines.push('━━━ WORKFLOW A — Read / Analyze existing project code or documents ━━━')
-      lines.push('Use this workflow when your task is to READ, REVIEW, SUMMARIZE, or ANALYZE an existing project.')
-      lines.push('')
-      lines.push('STEP A1 — Find the project ID:')
-      lines.push('  Look at the "Registered projects" list above. Find the project by name and note its id.')
-      lines.push('  • If the project is listed → proceed to STEP A2 with that id.')
-      lines.push('  • If NOT listed → use ask_colleague to confirm the exact project name.')
-      lines.push('')
-      lines.push('STEP A2 — Fetch the project documents from the company API:')
-      lines.push(`  <execution>{"action":"use_tool","toolId":"http-request","input":{"url":"${ws.companyServiceUrl}/companies/${ws.companyId}/projects/PROJECT_ID_HERE/documents","method":"GET"}}</execution>`)
-      lines.push('  Replace PROJECT_ID_HERE with the actual project id from STEP A1.')
-      lines.push('  ✓ Success: response is a JSON array of documents, each with "title", "content", "contentType".')
-      lines.push('  ⚠ TOOL_FAILED: defer with the error message.')
-      lines.push('')
-      lines.push('STEP A3 — Analyze the content and complete:')
-      lines.push('  Read all document contents returned in STEP A2.')
-      lines.push('  Then produce your analysis / summary and output complete:')
-      lines.push('  <execution>{"action":"complete","result":"<your analysis or summary here>"}</execution>')
-      lines.push('  The result should be a clear, natural-language response — NOT raw JSON or file paths.')
-      lines.push('')
-      lines.push('CRITICAL RULES for READ tasks:')
-      lines.push('  ✗ Do NOT call ensure-local for read-only tasks — it is only needed when writing files.')
-      lines.push('  ✗ Do NOT use shell-runner just to read files — use the HTTP API above instead.')
-      lines.push('  ✗ NEVER output "complete" if STEP A2 result starts with TOOL_FAILED.')
-      lines.push('  ✓ You do NOT need to clone or copy the project locally to read its documents.')
-      lines.push('')
-      lines.push('━━━ WORKFLOW B — Create / Write files into a project ━━━')
-      lines.push('Use this workflow when your task is to CREATE, WRITE, or UPDATE files in a project.')
-      lines.push('')
-      lines.push('STEP B1 — Determine the project name:')
-      lines.push('  Read the task description to identify the project name.')
-      lines.push('  Use a short, clear name without spaces (e.g. "personal-blog", "api-docs").')
-      lines.push('  • If the project name is obvious from the task → proceed to STEP B2.')
-      lines.push('  • If genuinely unclear → use ask_colleague to confirm with the requester.')
-      lines.push('')
-      lines.push('STEP B2 — Ensure your local workspace folder exists (run once per project):')
-      lines.push(`  <execution>{"action":"use_tool","toolId":"http-request","input":{"url":"${ws.companyServiceUrl}/companies/${ws.companyId}/workspace/ensure-local","method":"POST","headers":{"Content-Type":"application/json"},"body":{"projectName":"PROJECT_NAME_HERE","personId":"${person.id}"}}}</execution>`)
-      lines.push('  ✓ Success: response body contains "workspacePath" — use that exact path in STEP B3.')
-      lines.push('  ⚠ TOOL_FAILED: defer with the error message — do NOT attempt to write files.')
-      lines.push('  Typical resulting path: ' + ws.workersBasePath + '/<projectName>/')
-      lines.push('')
-      lines.push('STEP B3 — Write each file to your local workspace using the file-write tool:')
-      lines.push('  <execution>{"action":"use_tool","toolId":"file-write","input":{"filePath":"<workspacePath>/<filename>","content":"<full file content here>"}}</execution>')
-      lines.push('  • One file-write call per file. Include the COMPLETE file content.')
-      lines.push('  • Do NOT use shell-runner to write files — always use file-write instead.')
-      lines.push('  • Do NOT abbreviate content with "..." placeholders.')
-      lines.push('  • Check for TOOL_FAILED after each write. If one fails, defer immediately.')
-      lines.push('')
-      lines.push('STEP B4 — Complete with a SHORT human-readable summary:')
-      lines.push('  <execution>{"action":"complete","result":"<1-3 sentences describing what was written>"}</execution>')
-      lines.push('  The result must be a natural sentence, NOT JSON or file paths.')
-      lines.push('  Example: "Created the personal-blog project plan with README and architecture doc."')
-      lines.push('')
-      lines.push('CRITICAL RULES for WRITE tasks:')
-      lines.push('  ✗ NEVER skip STEP B2 — always call ensure-local first to get the workspacePath.')
-      lines.push('  ✗ NEVER use shell-runner to write files — always use file-write.')
-      lines.push('  ✗ NEVER output "complete" if any STEP result starts with TOOL_FAILED.')
-      lines.push('  ✓ The project name can be new — you do NOT need admin approval to create a local folder.')
     }
 
     return lines.join('\n')

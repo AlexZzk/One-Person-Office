@@ -83,6 +83,14 @@ export interface TodoItem {
   sourceId?: string         // 来源记录 ID（消息 ID、反思 ID 等）
   sourcePersonId?: string   // 发起人（DELEGATION 时有值）
 
+  // M0.1: 协作上下文关联
+  // chatId    : 决定回报通知发到哪个 chat(Direct/Group 均有效)
+  // sessionId : Direct Chat 来源时填;Group Chat 来源时空
+  // projectId : 工作类任务有值;闲聊/提醒类可空
+  chatId?: string
+  sessionId?: string
+  projectId?: string
+
   interruptable: boolean    // 执行中能否被更高优先级任务打断
   dueAt?: Date
 

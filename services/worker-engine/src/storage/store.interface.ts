@@ -88,6 +88,10 @@ export abstract class IStore {
     sourceType: string
     sourceId?: string
     sourcePersonId?: string | null
+    // M0.1: 协作上下文
+    chatId?: string | null
+    sessionId?: string | null
+    projectId?: string | null
     interruptable: boolean
     dueAt?: Date | null
     waitingChatId?: string | null
@@ -113,6 +117,9 @@ export abstract class IStore {
   abstract findCompany(id: string): Promise<DbCompanyWithMembers | null>
   abstract updateCompany(id: string, data: UpdateCompanyInput): Promise<DbCompany>
   abstract deleteCompany(id: string): Promise<void>
+
+  /** M0.1: 按 ID 直接反查项目（含 companyId）。worker-engine 解析 todo.projectId 用 */
+  abstract findProject(id: string): Promise<{ id: string; name: string; description: string | null; companyId: string } | null>
 
   // ── CompanyMember ──────────────────────────────────────────────────────────
   abstract addMember(input: AddMemberInput): Promise<DbCompanyMember>
@@ -170,7 +177,7 @@ export abstract class IStore {
   abstract addChatParticipant(chatId: string, personId: string, role?: string): Promise<DbChatParticipant>
   abstract removeChatParticipant(chatId: string, personId: string): Promise<void>
   abstract findChatParticipant(chatId: string, personId: string): Promise<DbChatParticipant | null>
-  abstract createChatSession(data: { chatId: string; topic: string; createdByPersonId: string }): Promise<DbChatSession>
+  abstract createChatSession(data: { chatId: string; topic: string; createdByPersonId: string; projectId?: string | null }): Promise<DbChatSession>
   abstract findChatSessions(chatId: string): Promise<DbChatSession[]>
   abstract closeChatSession(sessionId: string): Promise<DbChatSession>
   abstract createChatMessage(input: CreateChatMessageInput): Promise<DbChatMessage>
