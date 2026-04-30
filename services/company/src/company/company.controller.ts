@@ -140,8 +140,11 @@ export class CompanyController {
   }
 
   /**
-   * 确保 Person 的工作空间已 clone（git clone bare repo → workers/<personId>/<projectId>/）
+   * 确保 Person 的工作空间已 clone（git clone bare repo → workers/<personId>/<projectName>/）
    * POST /companies/:id/workspace/clone
+   *
+   * M0.3: 单一 clone 入口。原 POST .../workspace/ensure-local（cp -r 版）已删除。
+   * worker-engine 在执行有 project 的 todo 前会自动调用本接口确保副本就绪。
    */
   @Post(':id/workspace/clone')
   @HttpCode(200)
@@ -150,22 +153,6 @@ export class CompanyController {
     @Body() body: { projectId: string; personId: string },
   ) {
     return this.companyService.ensurePersonWorkspaceClone(id, body.projectId, body.personId)
-      .then(workspacePath => ({ workspacePath }))
-  }
-
-  /**
-   * 确保 Person 的本地项目工作目录存在（轻量版，无 git 操作）
-   * POST /companies/:id/workspace/ensure-local
-   * Body: { projectName: string, personId: string }
-   * 返回: { workspacePath: string }
-   */
-  @Post(':id/workspace/ensure-local')
-  @HttpCode(200)
-  ensureLocalWorkspace(
-    @Param('id') id: string,
-    @Body() body: { projectName: string; personId: string },
-  ) {
-    return this.companyService.ensureLocalWorkspace(id, body.projectName, body.personId)
       .then(workspacePath => ({ workspacePath }))
   }
 
