@@ -134,8 +134,8 @@ export class ExecutorService {
 
         this.logger.log(`[Executor] step=${step} action=${action.action} person=${person.name}`)
 
-        // ── 派发动作
-        const stepResult = await this.dispatch(person, todo, action, step)
+        // ── 派发动作（M0.2: 把 workspace 传下去,file-write 工具需要它做沙箱）
+        const stepResult = await this.dispatch(person, todo, action, step, workspace)
         executionHistory!.push({ step, thought: rawResponse.split('<execution>')[0].trim().slice(0, 300), action: action.action, result: stepResult })
 
         // 终止动作：退出循环
@@ -176,6 +176,7 @@ export class ExecutorService {
     todo: DbTodo,
     action: WorkerAction,
     step: number,
+    workspace?: WorkspaceContext,
   ): Promise<string | undefined> {
     switch (action.action) {
       case 'complete':
@@ -189,7 +190,7 @@ export class ExecutorService {
         return this.handleAskColleague(person, todo, action)
 
       case 'use_tool':
-        return this.handleUseTool(person, todo, action)
+        return this.handleUseTool(person, todo, action, workspace)
 
       case 'create_subtodo':
         await this.handleCreateSubtodo(person, todo, action)
@@ -330,17 +331,41 @@ export class ExecutorService {
     return ASK_SUSPENDED
   }
 
-  /** use_tool: 调用已授权工具 */
-  private async handleUseTool(person: DbPersonWithRelations, _todo: DbTodo, action: WorkerAction): Promise<string | undefined> {
+  /** use_tool: 调用已授权工具
+   *
+   * M0.2: 对 file-write 工具自动注入 _workspaceRoot 沙箱根（来自当前任务关联的项目）。
+   *   - 任务有 project → _workspaceRoot = workspace.projectWorkspacePath
+   *   - 任务无 project → 直接拒绝(handler 也会再校验一次,双重保险)
+   *   - LLM 即使在 input 里塞 _workspaceRoot 也会被这里覆盖
+   */
+  private async handleUseTool(
+    person: DbPersonWithRelations,
+    _todo: DbTodo,
+    action: WorkerAction,
+    workspace?: WorkspaceContext,
+  ): Promise<string | undefined> {
     if (!action.toolId) {
       this.logger.warn(`[Executor] use_tool missing toolId`)
       return 'TOOL_FAILED: No toolId provided'
     }
 
+    // M0.2: 沙箱注入(file-write 专属;其他工具不受影响)
+    let input: Record<string, unknown> = { ...(action.input ?? {}) }
+    if (action.toolId === 'file-write') {
+      // 不允许 LLM 自己设置 _workspaceRoot;一律由执行器覆盖
+      delete (input as any)._workspaceRoot
+      if (!workspace?.projectWorkspacePath) {
+        this.logger.warn(`[Executor] use_tool BLOCKED file-write without project workspace person=${person.name}`)
+        return 'TOOL_FAILED: file-write requires a project-bound task. The current task has no project workspace; cannot write files. ' +
+          'Use ask_colleague to confirm which project this task belongs to.'
+      }
+      input._workspaceRoot = workspace.projectWorkspacePath
+    }
+
     try {
       const result = await this.toolService.executeTool(action.toolId, {
         personId: person.id,
-        input: action.input ?? {},
+        input,
       })
 
       // Check for tool-level failure (success=false or error field present)

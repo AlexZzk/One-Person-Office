@@ -2,7 +2,7 @@
   "id": "file-write",
   "name": "Write File",
   "type": "storage",
-  "description": "将内容写入工作空间中的文件。Person 用于创建设计文档、代码等文件。写入后需配合 workspace_pr 工具提交推送。",
+  "description": "将内容写入当前任务绑定的项目工作目录。AI 必须在系统提示词给出的 projectWorkspacePath 范围内提供 filePath；越界路径会被沙箱拒绝。写入后需配合 workspace_pr 工具提交推送。",
   "version": "1.0.0",
   "handler": "file-write",
   "handlerType": "builtin",
@@ -11,11 +11,11 @@
     "properties": {
       "filePath": {
         "type": "string",
-        "description": "写入目标的绝对路径，例如 /data/workspace/company-id/workers/person-id/project-id/README.md"
+        "description": "写入目标的绝对路径。M0.2 沙箱要求该路径必须落在系统提示词给出的 projectWorkspacePath 内（{workersBasePath}/{projectName}/...），越界写入会被拒绝。"
       },
       "content": {
         "type": "string",
-        "description": "写入的文件内容"
+        "description": "写入的完整文件内容（不要用 ... 占位）"
       },
       "encoding": {
         "type": "string",
