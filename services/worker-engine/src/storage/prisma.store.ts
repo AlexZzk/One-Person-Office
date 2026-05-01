@@ -393,12 +393,15 @@ export class PrismaStore extends IStore {
     }) as unknown as DbWorkspacePushRequest[]
   }
 
-  async listAllWorkspacePushRequests(filter?: { companyId?: string; status?: string; projectPath?: string }): Promise<DbWorkspacePushRequest[]> {
+  async listAllWorkspacePushRequests(filter?: { companyId?: string; status?: string; projectPath?: string; personId?: string; projectId?: string; sourceBranch?: string }): Promise<DbWorkspacePushRequest[]> {
     return this.db.workspacePushRequest.findMany({
       where: {
         ...(filter?.companyId ? { companyId: filter.companyId } : {}),
         ...(filter?.status ? { status: filter.status } : {}),
         ...(filter?.projectPath ? { projectPath: filter.projectPath } : {}),
+        ...(filter?.personId ? { personId: filter.personId } : {}),
+        ...(filter?.projectId ? { projectId: filter.projectId } : {}),
+        ...(filter?.sourceBranch ? { sourceBranch: filter.sourceBranch } : {}),
       },
       orderBy: { createdAt: 'desc' },
     }) as unknown as DbWorkspacePushRequest[]

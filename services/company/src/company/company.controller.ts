@@ -62,8 +62,12 @@ export class CompanyController {
     @Query('companyId') companyId?: string,
     @Query('status') status?: 'open' | 'approved' | 'merged' | 'rejected',
     @Query('projectPath') projectPath?: string,
+    // M0.4: workspace-pr 工具幂等查重时使用
+    @Query('personId') personId?: string,
+    @Query('projectId') projectId?: string,
+    @Query('sourceBranch') sourceBranch?: string,
   ) {
-    return this.companyService.listGlobalWorkspacePushRequests({ companyId, status, projectPath })
+    return this.companyService.listGlobalWorkspacePushRequests({ companyId, status, projectPath, personId, projectId, sourceBranch })
   }
 
   /**

@@ -488,11 +488,14 @@ export class FileStore extends IStore {
       .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()) as DbWorkspacePushRequest[]
   }
 
-  async listAllWorkspacePushRequests(filter?: { companyId?: string; status?: string; projectPath?: string }): Promise<DbWorkspacePushRequest[]> {
+  async listAllWorkspacePushRequests(filter?: { companyId?: string; status?: string; projectPath?: string; personId?: string; projectId?: string; sourceBranch?: string }): Promise<DbWorkspacePushRequest[]> {
     return Object.values(this.data.workspacePushRequests)
       .filter((pr: any) => (filter?.companyId ? pr.companyId === filter.companyId : true))
       .filter((pr: any) => (filter?.status ? pr.status === filter.status : true))
       .filter((pr: any) => (filter?.projectPath ? pr.projectPath === filter.projectPath : true))
+      .filter((pr: any) => (filter?.personId ? pr.personId === filter.personId : true))
+      .filter((pr: any) => (filter?.projectId ? pr.projectId === filter.projectId : true))
+      .filter((pr: any) => (filter?.sourceBranch ? pr.sourceBranch === filter.sourceBranch : true))
       .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()) as DbWorkspacePushRequest[]
   }
 

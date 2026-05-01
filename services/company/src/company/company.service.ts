@@ -284,6 +284,10 @@ export class CompanyService {
     companyId?: string
     status?: 'open' | 'approved' | 'merged' | 'rejected'
     projectPath?: string
+    // M0.4: 用于 workspace-pr 工具的幂等查重
+    personId?: string
+    projectId?: string
+    sourceBranch?: string
   }) {
     const prs = await this.store.listAllWorkspacePushRequests(filter)
     const companies = await this.store.findCompanies()
@@ -670,6 +674,52 @@ export class CompanyService {
         const { stdout: sha } = await execAsync(
           `git -C "${bareRepo}" rev-parse "${pr.sourceBranch}"`,
         )
+
+        // M0.4: 检测是否真正可以 fast-forward(避免盲目快进覆盖目标分支)
+        // targetRef 已存在时,sourceBranch 必须是 targetRef 的祖先(或并列)才能快进
+        // 否则两个 PR 在 main 上分叉,后者会丢前者的 commit → 必须拒绝
+        let targetExists = true
+        try {
+          await execAsync(`git -C "${bareRepo}" rev-parse --verify "refs/heads/${pr.targetRef}"`)
+        } catch {
+          targetExists = false  // 第一次 PR 进空 repo,允许直接创建 ref
+        }
+
+        if (targetExists) {
+          // M0.4: 用 git merge-tree 检测是否有内容冲突
+          // (即使 sourceBranch 不是 targetRef 后代,只要内容不冲突也允许 — 但我们先严格只允许 fast-forward)
+          //
+          // 严格策略:必须 sourceBranch 包含 targetRef(即 sourceBranch 是后代或等于 targetRef)
+          // git merge-base --is-ancestor <ancestor> <descendant>: 退出码 0 表示是祖先
+          const ffCheck = await execAsync(
+            `git -C "${bareRepo}" merge-base --is-ancestor "${pr.targetRef}" "${pr.sourceBranch}"`,
+          ).then(() => true).catch(() => false)
+
+          if (!ffCheck) {
+            // 不是 fast-forward → 检测内容冲突来给出有意义的错误信息
+            const conflicts = await this.detectMergeConflicts(bareRepo, pr.targetRef, pr.sourceBranch)
+            const reason = conflicts.length > 0
+              ? `Merge conflict in: ${conflicts.slice(0, 5).join(', ')}${conflicts.length > 5 ? `, +${conflicts.length - 5} more` : ''}`
+              : `Branch "${pr.sourceBranch}" is not a fast-forward of "${pr.targetRef}". Sync your worker copy to latest ${pr.targetRef} and resolve any conflicts before re-submitting.`
+
+            // 自动把 PR 状态改回 changes_requested,并写一条 review 记录留痕
+            await this.store.updateWorkspacePushRequest(pushRequestId, {
+              status: 'changes_requested',
+              reviewComment: reason,
+            }).catch(() => {})
+            await this.store.createWorkspaceReview({
+              companyId,
+              pushRequestId,
+              reviewerPersonId: dto.mergedByPersonId,
+              decision: 'changes_requested',
+              comment: `[auto] ${reason}`,
+            }).catch(() => {})
+
+            this.logger.warn(`[Workspace] merge BLOCKED ${pr.sourceBranch} → ${pr.targetRef}: ${reason}`)
+            throw new ConflictException(reason)
+          }
+        }
+
         // Fast-forward targetRef to sourceBranch SHA
         // update-ref creates the branch if it doesn't exist (works for first PR into empty repo)
         await this.execGit(
@@ -677,6 +727,7 @@ export class CompanyService {
         )
         this.logger.log(`[Workspace] merged ${pr.sourceBranch} → ${pr.targetRef} in ${bareRepo}`)
       } catch (err: any) {
+        if (err instanceof ConflictException) throw err
         throw new ConflictException(`Git merge failed: ${err.message}`)
       }
 
@@ -780,6 +831,44 @@ export class CompanyService {
     await this.execGit(`git clone "${bareRepo}" "${cloneTarget}"`)
     this.logger.log(`[Workspace] cloned ${bareRepo} → ${cloneTarget}`)
     return cloneTarget
+  }
+
+  /**
+   * M0.4: 通过 `git merge-tree` 检测两条分支合并时是否有内容冲突,返回冲突文件列表。
+   *
+   * - 走 `git merge-tree --write-tree --merge-base=<base> <a> <b>`(git 2.38+ 三参数模式)
+   *   stdout 第一行是合并 tree id,后续行是 "1\t<path>" 之类冲突描述
+   * - 失败或无冲突 → 返回空数组
+   * - 仅用于在 fast-forward 不成立时给出"是哪些文件冲突"的有意义错误
+   */
+  private async detectMergeConflicts(bareRepo: string, targetRef: string, sourceBranch: string): Promise<string[]> {
+    try {
+      const { stdout: baseSha } = await execAsync(
+        `git -C "${bareRepo}" merge-base "${targetRef}" "${sourceBranch}"`,
+      )
+      const base = baseSha.trim()
+      if (!base) return []
+
+      // git merge-tree 三参数模式:第一个 stdout 行是合并 tree,之后跟冲突文件信息
+      const { stdout } = await execAsync(
+        `git -C "${bareRepo}" merge-tree --write-tree --merge-base="${base}" "${targetRef}" "${sourceBranch}"`,
+      ).catch((err: any) => ({ stdout: String(err?.stdout ?? '') }))
+
+      // 第一行通常是合并 tree id;后续以 \0 或 \n 分隔的冲突描述
+      const lines = stdout.split(/\r?\n/).filter(Boolean)
+      const conflicts: string[] = []
+      // 跳过第一行(tree id),从第 2 行开始解析
+      for (const line of lines.slice(1)) {
+        // 行格式:<mode> <oid> <stage>\t<path>  或纯 <path>
+        const match = line.match(/\t(.+)$/)
+        if (match) conflicts.push(match[1])
+        else if (line.trim()) conflicts.push(line.trim())
+      }
+      // 去重
+      return Array.from(new Set(conflicts))
+    } catch {
+      return []
+    }
   }
 
   /**

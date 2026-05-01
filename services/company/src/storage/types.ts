@@ -283,6 +283,10 @@ export interface ListWorkspacePushRequestsFilter {
   companyId?: string
   status?: string
   projectPath?: string
+  // M0.4: 用于 workspace-pr 工具的幂等查重
+  personId?: string
+  projectId?: string
+  sourceBranch?: string
 }
 
 // ─── Chat types ───────────────────────────────────────────────────────────────
