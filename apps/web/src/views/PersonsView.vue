@@ -517,30 +517,7 @@
               </div>
             </div>
 
-            <!-- 项目副本列表 -->
-            <div class="ws-copies-title" style="margin-top:20px">项目副本</div>
-            <div v-if="!workspaceCopies.length" style="padding:16px 0">
-              <el-empty description="暂无工作空间副本" :image-size="48" />
-            </div>
-            <div v-else class="workspace-copy-list">
-              <div v-for="copy in workspaceCopies" :key="copy.id" class="workspace-copy-row">
-                <div class="wc-main">
-                  <div class="wc-project">{{ copy.projectName }}</div>
-                  <div class="wc-company">{{ copy.companyName }}</div>
-                  <code class="wc-branch">{{ copy.branch }}</code>
-                </div>
-                <div class="wc-meta">
-                  <el-tag size="small" type="info">{{ copy.documentCount }} 个文档</el-tag>
-                  <el-tag v-if="copy.changedDocumentCount > 0" size="small" type="warning">
-                    {{ copy.changedDocumentCount }} 处修改
-                  </el-tag>
-                </div>
-                <div class="wc-status">
-                  <el-tag size="small" :type="copyStatusType(copy.status)">{{ copyStatusLabel(copy.status) }}</el-tag>
-                </div>
-                <div class="wc-time">{{ formatDateTime(copy.clonedAt) }}</div>
-              </div>
-            </div>
+            <!-- M0.5: 项目副本列表已删除(PersonalProjectCopy 表废止);项目页可直接编辑文件 -->
           </template>
         </div>
 
@@ -765,7 +742,6 @@ const detailTabs = [
 ]
 
 // ── Workspace tab state ──────────────────────────────────────────────────────
-const workspaceCopies    = ref<import('@claw/shared').PersonalProjectCopyDTO[]>([])
 const personCompanies    = ref<import('@/api/persons').PersonCompanyInfo[]>([])
 const loadingWorkspace   = ref(false)
 
@@ -773,23 +749,12 @@ async function loadWorkspaceCopies() {
   if (!person.value) return
   loadingWorkspace.value = true
   try {
-    const { getPersonWorkspaceCopies, getPersonCompanies } = await import('@/api/persons')
-    const [copies, companies] = await Promise.all([
-      getPersonWorkspaceCopies(person.value.id),
-      getPersonCompanies(person.value.id),
-    ])
-    workspaceCopies.value = copies
-    personCompanies.value = companies
+    // M0.5: 不再展示 PersonalProjectCopy 列表(表已废止);只显示工作目录
+    const { getPersonCompanies } = await import('@/api/persons')
+    personCompanies.value = await getPersonCompanies(person.value.id)
   } finally {
     loadingWorkspace.value = false
   }
-}
-
-function copyStatusLabel(status: string) {
-  return ({ active: '开发中', pr_submitted: 'PR 审核中', merged: '已合并', closed: '已关闭' } as any)[status] ?? status
-}
-function copyStatusType(status: string): 'success' | 'warning' | 'info' | 'danger' {
-  return ({ active: 'info', pr_submitted: 'warning', merged: 'success', closed: 'info' } as any)[status] ?? 'info'
 }
 function formatDateTime(d: Date | string) {
   return new Date(d).toLocaleString('zh-CN')

@@ -20,11 +20,7 @@ import {
   SyncWorkspaceDto,
 } from './dto/workspace.dto'
 import {
-  CloneProjectDto,
-  CreateProjectDocumentDto,
   CreateProjectDto,
-  UpdatePersonalDocumentDto,
-  UpdateProjectDocumentDto,
   UpdateProjectDto,
 } from './dto/project.dto'
 
@@ -289,97 +285,13 @@ export class CompanyController {
     return this.companyService.deleteProject(id, projectId)
   }
 
-  /** GET /companies/:id/projects/:projectId/documents */
-  @Get(':id/projects/:projectId/documents')
-  listProjectDocuments(@Param('id') id: string, @Param('projectId') projectId: string) {
-    return this.companyService.listProjectDocuments(id, projectId)
-  }
-
-  /** POST /companies/:id/projects/:projectId/documents */
-  @Post(':id/projects/:projectId/documents')
-  @HttpCode(201)
-  createProjectDocument(
-    @Param('id') id: string,
-    @Param('projectId') projectId: string,
-    @Body() dto: CreateProjectDocumentDto,
-  ) {
-    return this.companyService.createProjectDocument(id, projectId, dto)
-  }
-
-  /** PATCH /companies/:id/projects/:projectId/documents/:docId */
-  @Patch(':id/projects/:projectId/documents/:docId')
-  updateProjectDocument(
-    @Param('id') id: string,
-    @Param('projectId') projectId: string,
-    @Param('docId') docId: string,
-    @Body() dto: UpdateProjectDocumentDto,
-  ) {
-    return this.companyService.updateProjectDocument(id, projectId, docId, dto)
-  }
-
-  /** DELETE /companies/:id/projects/:projectId/documents/:docId */
-  @Delete(':id/projects/:projectId/documents/:docId')
-  @HttpCode(204)
-  deleteProjectDocument(
-    @Param('id') id: string,
-    @Param('projectId') projectId: string,
-    @Param('docId') docId: string,
-  ) {
-    return this.companyService.deleteProjectDocument(id, projectId, docId)
-  }
-
   /**
-   * Clone 项目到个人工作空间
-   * POST /companies/:id/projects/:projectId/clone
-   */
-  @Post(':id/projects/:projectId/clone')
-  @HttpCode(200)
-  cloneProject(
-    @Param('id') id: string,
-    @Param('projectId') projectId: string,
-    @Body() dto: CloneProjectDto,
-  ) {
-    return this.companyService.cloneProject(id, projectId, dto)
-  }
-
-  /**
-   * 获取某 Person 在此公司的工作空间副本列表
-   * GET /companies/:id/workspace/my-copies?personId=xxx
-   */
-  @Get(':id/workspace/my-copies')
-  getPersonWorkspaceCopies(@Param('id') id: string, @Query('personId') personId: string) {
-    return this.companyService.getPersonWorkspaceCopies(personId, id)
-  }
-
-  /**
-   * 获取副本中的文档列表
-   * GET /companies/:id/workspace/copies/:copyId/documents
-   */
-  @Get(':id/workspace/copies/:copyId/documents')
-  getPersonalCopyDocuments(
-    @Param('id') _id: string,
-    @Param('copyId') copyId: string,
-  ) {
-    return this.companyService.getPersonalCopyDocuments(copyId)
-  }
-
-  /**
-   * 编辑个人副本中的文档
-   * PATCH /companies/:id/workspace/copies/:copyId/documents/:docId
-   */
-  @Patch(':id/workspace/copies/:copyId/documents/:docId')
-  updatePersonalDocument(
-    @Param('id') _id: string,
-    @Param('copyId') copyId: string,
-    @Param('docId') docId: string,
-    @Body() dto: UpdatePersonalDocumentDto,
-  ) {
-    return this.companyService.updatePersonalDocument(copyId, docId, dto)
-  }
-
-  /**
-   * PR Diff：获取 PR 中文档变更对比
+   * PR Diff：获取 PR 中文件变更对比（git diff）
    * GET /companies/:id/workspace/push-requests/:pushRequestId/diff
+   *
+   * M0.5: 此 controller 是 person-service 的内嵌 company 控制器,gateway 不路由到这里;
+   * 所有 /documents、/clone、/workspace/copies 旧路由已删除,与单一事实源 (services/company)
+   * 保持一致。M0.6 会做 person-service / company-service 的 controller 去重。
    */
   @Get(':id/workspace/push-requests/:pushRequestId/diff')
   getWorkspacePRDiff(@Param('id') id: string, @Param('pushRequestId') pushRequestId: string) {

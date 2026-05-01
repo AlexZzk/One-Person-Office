@@ -520,70 +520,14 @@ export type DbProject = {
   updatedAt: Date
 }
 
-export type DbProjectDocument = {
-  id: string
-  projectId: string
-  title: string
-  contentType: string       // "markdown" | "text"
-  content: string
-  orderIndex: number
-  createdByPersonId: string
-  createdAt: Date
-  updatedAt: Date
-}
-
-export type DbPersonalProjectCopy = {
-  id: string
-  projectId: string
-  companyId: string
-  personId: string
-  workspaceSnapshotId: string | null
-  branch: string
-  status: string            // "active" | "pr_submitted" | "merged" | "closed"
-  clonedAt: Date
-  updatedAt: Date
-}
-
-export type DbPersonalDocument = {
-  id: string
-  copyId: string
-  originalDocId: string | null
-  title: string
-  contentType: string
-  content: string
-  hasChanges: boolean
-  createdAt: Date
-  updatedAt: Date
-}
+// M0.5: 已删除——
+//   DbProjectDocument / DbPersonalProjectCopy / DbPersonalDocument
+//   CreateProjectDocumentInput / CreatePersonalProjectCopyInput / CreatePersonalDocumentInput
+// (git 单轨制,所有项目内容存于文件系统)
 
 export interface CreateProjectInput {
   companyId: string
   name: string
   description?: string
   createdByPersonId: string
-}
-
-export interface CreateProjectDocumentInput {
-  projectId: string
-  title: string
-  contentType?: string
-  content?: string
-  orderIndex?: number
-  createdByPersonId: string
-}
-
-export interface CreatePersonalProjectCopyInput {
-  projectId: string
-  companyId: string
-  personId: string
-  workspaceSnapshotId?: string
-  branch: string
-}
-
-export interface CreatePersonalDocumentInput {
-  copyId: string
-  originalDocId?: string | null
-  title: string
-  contentType?: string
-  content?: string
 }

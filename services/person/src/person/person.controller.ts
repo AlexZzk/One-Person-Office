@@ -284,17 +284,11 @@ export class PersonController {
   }
 
   /**
-   * 获取 Person 的工作空间副本（所有公司）
-   * GET /persons/:id/workspace/copies?companyId=xxx
-   */
-  @Get(':id/workspace/copies')
-  getWorkspaceCopies(@Param('id') id: string, @Query('companyId') companyId?: string) {
-    return this.companyService.getPersonWorkspaceCopies(id, companyId)
-  }
-
-  /**
    * 获取 Person 所属公司列表（含工作空间路径）
    * GET /persons/:id/companies
+   *
+   * M0.5: 旧 GET /persons/:id/workspace/copies 路由已删除
+   * (PersonalProjectCopy 表已废止;前端用 /persons/:id/companies 取工作目录)
    */
   @Get(':id/companies')
   getPersonCompanies(@Param('id') id: string) {
