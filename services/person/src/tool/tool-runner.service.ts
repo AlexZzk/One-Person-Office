@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { ToolRegistryService } from './tool-registry.service'
-import type { ToolOutput } from './interfaces/tool-handler.interface'
+import type { ToolOutput } from '@claw/tools-runtime'
 
 @Injectable()
 export class ToolRunnerService {

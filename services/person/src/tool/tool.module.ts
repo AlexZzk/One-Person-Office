@@ -1,11 +1,14 @@
 import { Logger, Module } from '@nestjs/common'
 import { StorageModule } from '../storage/storage.module'
-import { ShellRunnerHandler } from './handlers/shell-runner.handler'
-import { HttpRequestHandler } from './handlers/http-request.handler'
-import { EmailHandler } from './handlers/email.handler'
-import { BrowserAutomationHandler } from './handlers/browser-automation.handler'
-import { PdfHandler } from './handlers/pdf.handler'
-import { OfficeHandler } from './handlers/office.handler'
+// M0.6: 共享 handlers 来自 @claw/tools-runtime
+import {
+  ShellRunnerHandler,
+  HttpRequestHandler,
+  EmailHandler,
+  BrowserAutomationHandler,
+  PdfHandler,
+  OfficeHandler,
+} from '@claw/tools-runtime'
 import { ToolRegistryService } from './tool-registry.service'
 import { ToolRunnerService } from './tool-runner.service'
 import { ToolService } from './tool.service'

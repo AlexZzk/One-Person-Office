@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { exec } from 'node:child_process'
 import { promisify } from 'node:util'
-import type { IToolHandler, ToolOutput } from '../interfaces/tool-handler.interface'
+import type { IToolHandler, ToolOutput } from '@claw/tools-runtime'
 
 const execAsync = promisify(exec)
 
