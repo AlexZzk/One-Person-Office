@@ -81,6 +81,8 @@ export abstract class IStore {
 
   // ── Todos ──────────────────────────────────────────────────────────────────
   abstract findTodos(personId: string, status?: string): Promise<DbTodo[]>
+  /** M1: 按 todoId 查找单条 todo (用于委派树:子 todo 完成时反查父 todo) */
+  abstract findTodoById(id: string): Promise<DbTodo | null>
   abstract createTodo(data: {
     personId: string
     title: string
@@ -94,6 +96,12 @@ export abstract class IStore {
     chatId?: string | null
     sessionId?: string | null
     projectId?: string | null
+    // M1: 委派树
+    parentTodoId?: string | null
+    delegatedByPersonId?: string | null
+    waitingForTodoIds?: string  // JSON array string, defaults to "[]"
+    blockedReason?: string | null
+    blockedDetail?: string | null
     interruptable: boolean
     dueAt?: Date | null
     waitingChatId?: string | null
@@ -103,6 +111,10 @@ export abstract class IStore {
     startedAt?: Date | null
     completedAt?: Date | null
     waitingChatId?: string | null
+    // M1: 委派树状态变更
+    waitingForTodoIds?: string
+    blockedReason?: string | null
+    blockedDetail?: string | null
   }): Promise<DbTodo>
 
   // ── Person Activity (Worker Engine) ───────────────────────────────────────

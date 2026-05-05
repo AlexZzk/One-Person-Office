@@ -423,7 +423,9 @@ model TodoItem {
   title       String
   description String?
   priority    Int      @default(50)
-  // status: "pending" | "in_progress" | "waiting_reply" | "done" | "deferred"
+  // status: "pending" | "in_progress" | "waiting_reply" | "waiting_for_subtasks" |
+  //         "blocked" | "done" | "deferred" | "cancelled"
+  // M1: waiting_for_subtasks (delegate 后等子任务完成) / blocked (NEED_PERSON 等阻塞)
   status      String   @default("pending")
 
   sourceType     String
@@ -437,6 +439,19 @@ model TodoItem {
   chatId    String?
   sessionId String?
   projectId String?
+
+  // M1: 委派树关联
+  // parentTodoId        : 由谁的任务委派出来的(null = 顶层任务,直接来自 CEO)
+  // delegatedByPersonId : 派给我的人(parent.personId 的副本,便于直接查询通知去处)
+  // waitingForTodoIds   : 我在等哪些子任务完成(JSON array of TodoItem.id)
+  //                       仅当 status = waiting_for_subtasks 时有意义
+  // blockedReason       : 阻塞原因(NEED_PERSON / NEED_TOOL / NEED_INFO / OTHER)
+  // blockedDetail       : 阻塞详情(JSON,如 {roleNeeded:"frontend",why:"..."})
+  parentTodoId        String?
+  delegatedByPersonId String?
+  waitingForTodoIds   String  @default("[]")
+  blockedReason       String?
+  blockedDetail       String?
 
   interruptable Boolean   @default(true)
   dueAt         DateTime?
@@ -454,6 +469,8 @@ model TodoItem {
   @@index([chatId])
   @@index([sessionId])
   @@index([projectId])
+  @@index([parentTodoId])
+  @@index([delegatedByPersonId])
   @@map("todo_items")
 }
 

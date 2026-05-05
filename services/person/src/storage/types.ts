@@ -127,7 +127,9 @@ export type DbTodo = {
   title: string
   description: string | null
   priority: number
-  // "pending" | "in_progress" | "waiting_reply" | "done" | "deferred"
+  // M1: 新增 waiting_for_subtasks(等子任务完成) / blocked(NEED_PERSON 等阻塞)
+  // "pending" | "in_progress" | "waiting_reply" | "waiting_for_subtasks" | "blocked"
+  // | "done" | "cancelled" | "deferred"
   status: string
   sourceType: string
   sourceId: string | null
@@ -139,6 +141,17 @@ export type DbTodo = {
   sessionId: string | null
   /** 任务关联的项目（工作类任务必有，闲聊/提醒类可空） */
   projectId: string | null
+  // M1: 委派树关联
+  /** 父任务 ID(顶层任务为 null) */
+  parentTodoId: string | null
+  /** 派给我的人(=parent.personId,便于直接通知) */
+  delegatedByPersonId: string | null
+  /** 我在等哪些子任务完成(JSON array of TodoItem.id;仅 waiting_for_subtasks 有意义) */
+  waitingForTodoIds: string
+  /** 阻塞原因 (NEED_PERSON / NEED_TOOL / NEED_INFO / OTHER) */
+  blockedReason: string | null
+  /** 阻塞详情 (JSON 字符串) */
+  blockedDetail: string | null
   interruptable: boolean
   dueAt: Date | null
   /** ask_colleague 挂起时记录等待的 chatId（status=waiting_reply 时有效） */
