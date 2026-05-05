@@ -1,5 +1,5 @@
 import client from './client'
-import type { PersonDTO, CreatePersonDTO, UpdatePersonDTO, PersonalProjectCopyDTO } from '@claw/shared'
+import type { PersonDTO, CreatePersonDTO, UpdatePersonDTO } from '@claw/shared'
 
 // ─── Person CRUD ─────────────────────────────────────────────────────────────
 
@@ -95,9 +95,8 @@ export function getTodos(personId: string, status?: string) {
 
 // ─── Workspace ────────────────────────────────────────────────────────────────
 
-export function getPersonWorkspaceCopies(personId: string, companyId?: string) {
-  return client.get<PersonalProjectCopyDTO[]>(`/persons/${personId}/workspace/copies`, { params: { companyId } }).then((r) => r.data)
-}
+// M0.5: getPersonWorkspaceCopies 已删除(PersonalProjectCopy 表废止);
+//       工作目录信息现在通过 GET /persons/:id/companies 取(每条带 workspacePath)
 
 export interface PersonCompanyInfo {
   companyId: string

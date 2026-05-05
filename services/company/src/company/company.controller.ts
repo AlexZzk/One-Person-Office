@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
 } from '@nestjs/common'
 import { CompanyService } from './company.service'
@@ -20,11 +21,7 @@ import {
   SyncWorkspaceDto,
 } from './dto/workspace.dto'
 import {
-  CloneProjectDto,
-  CreateProjectDocumentDto,
   CreateProjectDto,
-  UpdatePersonalDocumentDto,
-  UpdateProjectDocumentDto,
   UpdateProjectDto,
 } from './dto/project.dto'
 
@@ -62,8 +59,12 @@ export class CompanyController {
     @Query('companyId') companyId?: string,
     @Query('status') status?: 'open' | 'approved' | 'merged' | 'rejected',
     @Query('projectPath') projectPath?: string,
+    // M0.4: workspace-pr 工具幂等查重时使用
+    @Query('personId') personId?: string,
+    @Query('projectId') projectId?: string,
+    @Query('sourceBranch') sourceBranch?: string,
   ) {
-    return this.companyService.listGlobalWorkspacePushRequests({ companyId, status, projectPath })
+    return this.companyService.listGlobalWorkspacePushRequests({ companyId, status, projectPath, personId, projectId, sourceBranch })
   }
 
   /**
@@ -140,8 +141,11 @@ export class CompanyController {
   }
 
   /**
-   * 确保 Person 的工作空间已 clone（git clone bare repo → workers/<personId>/<projectId>/）
+   * 确保 Person 的工作空间已 clone（git clone bare repo → workers/<personId>/<projectName>/）
    * POST /companies/:id/workspace/clone
+   *
+   * M0.3: 单一 clone 入口。原 POST .../workspace/ensure-local（cp -r 版）已删除。
+   * worker-engine 在执行有 project 的 todo 前会自动调用本接口确保副本就绪。
    */
   @Post(':id/workspace/clone')
   @HttpCode(200)
@@ -150,22 +154,6 @@ export class CompanyController {
     @Body() body: { projectId: string; personId: string },
   ) {
     return this.companyService.ensurePersonWorkspaceClone(id, body.projectId, body.personId)
-      .then(workspacePath => ({ workspacePath }))
-  }
-
-  /**
-   * 确保 Person 的本地项目工作目录存在（轻量版，无 git 操作）
-   * POST /companies/:id/workspace/ensure-local
-   * Body: { projectName: string, personId: string }
-   * 返回: { workspacePath: string }
-   */
-  @Post(':id/workspace/ensure-local')
-  @HttpCode(200)
-  ensureLocalWorkspace(
-    @Param('id') id: string,
-    @Body() body: { projectName: string; personId: string },
-  ) {
-    return this.companyService.ensureLocalWorkspace(id, body.projectName, body.personId)
       .then(workspacePath => ({ workspacePath }))
   }
 
@@ -329,96 +317,59 @@ export class CompanyController {
     return this.companyService.deleteProject(id, projectId)
   }
 
-  /** GET /companies/:id/projects/:projectId/documents */
-  @Get(':id/projects/:projectId/documents')
-  listProjectDocuments(@Param('id') id: string, @Param('projectId') projectId: string) {
-    return this.companyService.listProjectDocuments(id, projectId)
-  }
-
-  /** POST /companies/:id/projects/:projectId/documents */
-  @Post(':id/projects/:projectId/documents')
-  @HttpCode(201)
-  createProjectDocument(
+  /**
+   * M0.5: 项目文件 API(取代 ProjectDocument / PersonalDocument 双轨制)
+   *
+   * 全部走 personId 的工作副本(必填 query.personId);写后需通过 workspace-pr
+   * 工具提交 + 创建 PR + merge → 共享空间才看到。
+   *
+   * GET /companies/:id/projects/:pid/files?personId=&path=
+   *   列出 path 目录下的文件清单(path 默认空 = 项目根目录)
+   */
+  @Get(':id/projects/:projectId/files')
+  listProjectFiles(
     @Param('id') id: string,
     @Param('projectId') projectId: string,
-    @Body() dto: CreateProjectDocumentDto,
+    @Query('personId') personId: string,
+    @Query('path') path?: string,
   ) {
-    return this.companyService.createProjectDocument(id, projectId, dto)
+    return this.companyService.listProjectFiles(id, projectId, personId, path ?? '')
   }
 
-  /** PATCH /companies/:id/projects/:projectId/documents/:docId */
-  @Patch(':id/projects/:projectId/documents/:docId')
-  updateProjectDocument(
+  /** GET /companies/:id/projects/:pid/file?personId=&path= → 读取文件内容 */
+  @Get(':id/projects/:projectId/file')
+  readProjectFile(
     @Param('id') id: string,
     @Param('projectId') projectId: string,
-    @Param('docId') docId: string,
-    @Body() dto: UpdateProjectDocumentDto,
+    @Query('personId') personId: string,
+    @Query('path') path: string,
   ) {
-    return this.companyService.updateProjectDocument(id, projectId, docId, dto)
+    return this.companyService.readProjectFile(id, projectId, personId, path)
   }
 
-  /** DELETE /companies/:id/projects/:projectId/documents/:docId */
-  @Delete(':id/projects/:projectId/documents/:docId')
-  @HttpCode(204)
-  deleteProjectDocument(
+  /** PUT /companies/:id/projects/:pid/file → 写入文件内容 */
+  @Put(':id/projects/:projectId/file')
+  writeProjectFile(
     @Param('id') id: string,
     @Param('projectId') projectId: string,
-    @Param('docId') docId: string,
+    @Body() body: { personId: string; path: string; content: string },
   ) {
-    return this.companyService.deleteProjectDocument(id, projectId, docId)
+    return this.companyService.writeProjectFile(id, projectId, body.personId, body.path, body.content)
   }
 
-  /**
-   * Clone 项目到个人工作空间
-   * POST /companies/:id/projects/:projectId/clone
-   */
-  @Post(':id/projects/:projectId/clone')
-  @HttpCode(200)
-  cloneProject(
+  /** DELETE /companies/:id/projects/:pid/file?personId=&path= → 删除文件 */
+  @Delete(':id/projects/:projectId/file')
+  deleteProjectFile(
     @Param('id') id: string,
     @Param('projectId') projectId: string,
-    @Body() dto: CloneProjectDto,
+    @Query('personId') personId: string,
+    @Query('path') path: string,
   ) {
-    return this.companyService.cloneProject(id, projectId, dto)
+    return this.companyService.deleteProjectFile(id, projectId, personId, path)
   }
 
   /**
-   * 获取某 Person 在此公司的工作空间副本列表
-   * GET /companies/:id/workspace/my-copies?personId=xxx
-   */
-  @Get(':id/workspace/my-copies')
-  getPersonWorkspaceCopies(@Param('id') id: string, @Query('personId') personId: string) {
-    return this.companyService.getPersonWorkspaceCopies(personId, id)
-  }
-
-  /**
-   * 获取副本中的文档列表
-   * GET /companies/:id/workspace/copies/:copyId/documents
-   */
-  @Get(':id/workspace/copies/:copyId/documents')
-  getPersonalCopyDocuments(
-    @Param('id') _id: string,
-    @Param('copyId') copyId: string,
-  ) {
-    return this.companyService.getPersonalCopyDocuments(copyId)
-  }
-
-  /**
-   * 编辑个人副本中的文档
-   * PATCH /companies/:id/workspace/copies/:copyId/documents/:docId
-   */
-  @Patch(':id/workspace/copies/:copyId/documents/:docId')
-  updatePersonalDocument(
-    @Param('id') _id: string,
-    @Param('copyId') copyId: string,
-    @Param('docId') docId: string,
-    @Body() dto: UpdatePersonalDocumentDto,
-  ) {
-    return this.companyService.updatePersonalDocument(copyId, docId, dto)
-  }
-
-  /**
-   * PR Diff：获取 PR 中文档变更对比
+   * PR Diff：获取 PR 中文件变更对比（git diff）
    * GET /companies/:id/workspace/push-requests/:pushRequestId/diff
    */
   @Get(':id/workspace/push-requests/:pushRequestId/diff')

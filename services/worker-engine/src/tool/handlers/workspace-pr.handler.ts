@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { exec } from 'node:child_process'
 import { promisify } from 'node:util'
-import type { IToolHandler, ToolOutput } from '../interfaces/tool-handler.interface'
+import type { IToolHandler, ToolOutput } from '@claw/tools-runtime'
 
 const execAsync = promisify(exec)
 
@@ -65,6 +65,42 @@ export class WorkspacePrHandler implements IToolHandler {
     const git = (cmd: string) => execAsync(`git -C "${workspacePath}" ${cmd}`)
 
     try {
+      // M0.4 幂等性 (前置检查):若已经有 personId+projectId+branch 组合的 open/approved PR,
+      // 直接返回该 PR,不再重复 push/创建。避免 LLM 多步循环里多次调用造成 PR 污染。
+      try {
+        const existingResp = await fetch(
+          `${COMPANY_SERVICE_URL}/companies/workspace/push-requests?` +
+          `companyId=${encodeURIComponent(companyId)}` +
+          `&personId=${encodeURIComponent(personId)}` +
+          `&projectId=${encodeURIComponent(projectId)}` +
+          `&sourceBranch=${encodeURIComponent(branch)}` +
+          `&status=open`,
+        )
+        if (existingResp.ok) {
+          const existingList = await existingResp.json() as Array<Record<string, unknown>>
+          const existing = Array.isArray(existingList) && existingList.length > 0 ? existingList[0] : null
+          if (existing) {
+            const duration = Date.now() - startedAt
+            this.logger.log(`[workspace-pr] PR already open, returning existing: ${existing['id']}`)
+            return {
+              data: {
+                success: true,
+                prId: existing['id'],
+                prStatus: existing['status'],
+                branch,
+                targetBranch,
+                workspacePath,
+                duration,
+                idempotentHit: true,
+              },
+            }
+          }
+        }
+      } catch (err: any) {
+        // 查重失败不阻塞主流程,只记日志
+        this.logger.warn(`[workspace-pr] idempotency check failed (continuing): ${err?.message}`)
+      }
+
       // 1. Checkout branch (create if needed)
       try {
         await git(`checkout -b "${branch}"`)

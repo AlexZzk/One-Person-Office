@@ -91,6 +91,13 @@ export class ExecutorService {
     // M0.1: 由 todo.projectId 驱动定位项目；无项目则只给基础工作空间
     const workspace = await this.loadWorkspaceContext(person, todo)
 
+    // M0.3: 任务有 project 绑定时,执行前自动 clone 副本（幂等）。
+    // 失败 → defer 当前 todo,通知委派方,避免后续 file-write 在不存在/非 git 的目录上踩坑
+    if (workspace?.projectId) {
+      const cloneOk = await this.ensureProjectClone(workspace, person, todo)
+      if (!cloneOk) return
+    }
+
     // ── 超时保障
     const timeoutHandle = setTimeout(async () => {
       if (!completed) {
@@ -134,8 +141,8 @@ export class ExecutorService {
 
         this.logger.log(`[Executor] step=${step} action=${action.action} person=${person.name}`)
 
-        // ── 派发动作
-        const stepResult = await this.dispatch(person, todo, action, step)
+        // ── 派发动作（M0.2: 把 workspace 传下去,file-write 工具需要它做沙箱）
+        const stepResult = await this.dispatch(person, todo, action, step, workspace)
         executionHistory!.push({ step, thought: rawResponse.split('<execution>')[0].trim().slice(0, 300), action: action.action, result: stepResult })
 
         // 终止动作：退出循环
@@ -176,6 +183,7 @@ export class ExecutorService {
     todo: DbTodo,
     action: WorkerAction,
     step: number,
+    workspace?: WorkspaceContext,
   ): Promise<string | undefined> {
     switch (action.action) {
       case 'complete':
@@ -189,7 +197,7 @@ export class ExecutorService {
         return this.handleAskColleague(person, todo, action)
 
       case 'use_tool':
-        return this.handleUseTool(person, todo, action)
+        return this.handleUseTool(person, todo, action, workspace)
 
       case 'create_subtodo':
         await this.handleCreateSubtodo(person, todo, action)
@@ -330,17 +338,41 @@ export class ExecutorService {
     return ASK_SUSPENDED
   }
 
-  /** use_tool: 调用已授权工具 */
-  private async handleUseTool(person: DbPersonWithRelations, _todo: DbTodo, action: WorkerAction): Promise<string | undefined> {
+  /** use_tool: 调用已授权工具
+   *
+   * M0.2: 对 file-write 工具自动注入 _workspaceRoot 沙箱根（来自当前任务关联的项目）。
+   *   - 任务有 project → _workspaceRoot = workspace.projectWorkspacePath
+   *   - 任务无 project → 直接拒绝(handler 也会再校验一次,双重保险)
+   *   - LLM 即使在 input 里塞 _workspaceRoot 也会被这里覆盖
+   */
+  private async handleUseTool(
+    person: DbPersonWithRelations,
+    _todo: DbTodo,
+    action: WorkerAction,
+    workspace?: WorkspaceContext,
+  ): Promise<string | undefined> {
     if (!action.toolId) {
       this.logger.warn(`[Executor] use_tool missing toolId`)
       return 'TOOL_FAILED: No toolId provided'
     }
 
+    // M0.2: 沙箱注入(file-write 专属;其他工具不受影响)
+    let input: Record<string, unknown> = { ...(action.input ?? {}) }
+    if (action.toolId === 'file-write') {
+      // 不允许 LLM 自己设置 _workspaceRoot;一律由执行器覆盖
+      delete (input as any)._workspaceRoot
+      if (!workspace?.projectWorkspacePath) {
+        this.logger.warn(`[Executor] use_tool BLOCKED file-write without project workspace person=${person.name}`)
+        return 'TOOL_FAILED: file-write requires a project-bound task. The current task has no project workspace; cannot write files. ' +
+          'Use ask_colleague to confirm which project this task belongs to.'
+      }
+      input._workspaceRoot = workspace.projectWorkspacePath
+    }
+
     try {
       const result = await this.toolService.executeTool(action.toolId, {
         personId: person.id,
-        input: action.input ?? {},
+        input,
       })
 
       // Check for tool-level failure (success=false or error field present)
@@ -740,6 +772,79 @@ export class ExecutorService {
    */
   private sanitizeProjectName(name: string): string {
     return name.replace(/[<>:"/\\|?*\x00-\x1F]/g, '').replace(/\s+/g, '_').replace(/\.+$/, '') || 'unnamed'
+  }
+
+  /**
+   * M0.3: 调用 company-service 的 POST /companies/:id/workspace/clone 确保 Person 副本就绪。
+   *
+   * - 接口幂等:已 clone 直接返回路径
+   * - 失败 → defer 当前 todo,通知委派方,返回 false 让调用者直接 return
+   * - 成功 → 返回 true,继续主执行循环
+   *
+   * 走 HTTP 而非直接读 store,是为了让 git 操作集中在 company-service 进程,
+   * 避免 worker-engine 进程也需要 git 二进制 + 文件系统写权限。
+   */
+  private async ensureProjectClone(
+    workspace: WorkspaceContext,
+    person: DbPersonWithRelations,
+    todo: DbTodo,
+  ): Promise<boolean> {
+    if (!workspace.projectId) return true
+    const url = `${workspace.companyServiceUrl}/companies/${workspace.companyId}/workspace/clone`
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectId: workspace.projectId, personId: person.id }),
+      })
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '')
+        const reason = `clone API returned ${res.status}: ${errText.slice(0, 300)}`
+        this.logger.warn(`[Executor] ensureProjectClone FAILED person=${person.name} project=${workspace.projectName}: ${reason}`)
+        await this.deferTodoWithReason(person, todo, `Failed to prepare project workspace: ${reason}`)
+        return false
+      }
+      this.logger.log(`[Executor] ensureProjectClone OK person=${person.name} project=${workspace.projectName} → ${workspace.projectWorkspacePath}`)
+      return true
+    } catch (err: any) {
+      const reason = `clone API unreachable: ${err?.message ?? err}`
+      this.logger.warn(`[Executor] ensureProjectClone FAILED person=${person.name} project=${workspace.projectName}: ${reason}`)
+      await this.deferTodoWithReason(person, todo, `Failed to prepare project workspace: ${reason}`)
+      return false
+    }
+  }
+
+  /**
+   * M0.3: 因前置准备失败而 defer 任务时,同时把原因通知委派方
+   * 让委派树的上游能感知 (而非任务静默地从队列里消失)。
+   *
+   * 直接走 IStore.createChatMessage,与 worker-engine 内其他通信路径一致 (RESULT_REPORT
+   * intent,不触发对方 ChatService 自动回复,避免循环)。
+   */
+  private async deferTodoWithReason(
+    person: DbPersonWithRelations,
+    todo: DbTodo,
+    reason: string,
+  ): Promise<void> {
+    await this.finishTodo(todo.id, 'deferred').catch(() => {})
+    await this.personState.markIdle(person.id).catch(() => {})
+
+    // 通知委派方 (若 todo 有 chat 上下文且有委派来源)
+    if (todo.sourcePersonId && todo.chatId) {
+      try {
+        await this.store.createChatMessage({
+          chatId: todo.chatId,
+          sessionId: todo.sessionId ?? null,
+          fromPersonId: person.id,
+          toPersonId: todo.sourcePersonId,
+          content: `任务 "${todo.title}" 暂时无法执行: ${reason}`,
+          intent: 'RESULT_REPORT',
+          mentionedIds: [],
+        })
+      } catch (err: any) {
+        this.logger.warn(`[Executor] failed to notify source about deferred todo: ${err?.message}`)
+      }
+    }
   }
 
   /**

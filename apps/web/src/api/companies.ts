@@ -18,17 +18,14 @@ import type {
   WorkspaceReviewDTO,
   WorkspaceGlobalPushRequestDTO,
   ProjectDTO,
-  ProjectDocumentDTO,
   CreateProjectDTO,
   UpdateProjectDTO,
-  CreateProjectDocumentDTO,
-  UpdateProjectDocumentDTO,
-  CloneProjectDTO,
-  CloneProjectResultDTO,
-  PersonalProjectCopyDTO,
-  PersonalDocumentDTO,
-  UpdatePersonalDocumentDTO,
   WorkspacePRDiffDTO,
+  ProjectFileEntryDTO,
+  ProjectFilesListDTO,
+  ProjectFileContentDTO,
+  WriteProjectFileDTO,
+  WriteProjectFileResultDTO,
 } from '@claw/shared'
 
 // ─── Company CRUD ─────────────────────────────────────────────────────────────
@@ -160,7 +157,7 @@ export function createProject(companyId: string, dto: CreateProjectDTO) {
 }
 
 export function getProject(companyId: string, projectId: string) {
-  return client.get<ProjectDTO & { documents: ProjectDocumentDTO[] }>(`/companies/${companyId}/projects/${projectId}`).then((r) => r.data)
+  return client.get<ProjectDTO>(`/companies/${companyId}/projects/${projectId}`).then((r) => r.data)
 }
 
 export function updateProject(companyId: string, projectId: string, dto: UpdateProjectDTO) {
@@ -171,36 +168,32 @@ export function deleteProject(companyId: string, projectId: string) {
   return client.delete(`/companies/${companyId}/projects/${projectId}`)
 }
 
-export function listProjectDocuments(companyId: string, projectId: string) {
-  return client.get<ProjectDocumentDTO[]>(`/companies/${companyId}/projects/${projectId}/documents`).then((r) => r.data)
+// ─── Project Files (M0.5: git 单轨制,取代旧 ProjectDocument / PersonalDocument)──
+
+/** 列出 person 工作副本下某目录的文件清单 */
+export function listProjectFiles(companyId: string, projectId: string, personId: string, path: string = '') {
+  return client.get<ProjectFilesListDTO>(`/companies/${companyId}/projects/${projectId}/files`, {
+    params: { personId, path },
+  }).then((r) => r.data)
 }
 
-export function createProjectDocument(companyId: string, projectId: string, dto: CreateProjectDocumentDTO) {
-  return client.post<ProjectDocumentDTO>(`/companies/${companyId}/projects/${projectId}/documents`, dto).then((r) => r.data)
+/** 读取 person 工作副本下的文件内容 */
+export function readProjectFile(companyId: string, projectId: string, personId: string, path: string) {
+  return client.get<ProjectFileContentDTO>(`/companies/${companyId}/projects/${projectId}/file`, {
+    params: { personId, path },
+  }).then((r) => r.data)
 }
 
-export function updateProjectDocument(companyId: string, projectId: string, docId: string, dto: UpdateProjectDocumentDTO) {
-  return client.patch<ProjectDocumentDTO>(`/companies/${companyId}/projects/${projectId}/documents/${docId}`, dto).then((r) => r.data)
+/** 写入 person 工作副本的文件 */
+export function writeProjectFile(companyId: string, projectId: string, dto: WriteProjectFileDTO) {
+  return client.put<WriteProjectFileResultDTO>(`/companies/${companyId}/projects/${projectId}/file`, dto).then((r) => r.data)
 }
 
-export function deleteProjectDocument(companyId: string, projectId: string, docId: string) {
-  return client.delete(`/companies/${companyId}/projects/${projectId}/documents/${docId}`)
-}
-
-export function cloneProject(companyId: string, projectId: string, dto: CloneProjectDTO) {
-  return client.post<CloneProjectResultDTO>(`/companies/${companyId}/projects/${projectId}/clone`, dto).then((r) => r.data)
-}
-
-export function getPersonWorkspaceCopies(companyId: string, personId: string) {
-  return client.get<PersonalProjectCopyDTO[]>(`/companies/${companyId}/workspace/my-copies`, { params: { personId } }).then((r) => r.data)
-}
-
-export function getPersonalCopyDocuments(companyId: string, copyId: string) {
-  return client.get<PersonalDocumentDTO[]>(`/companies/${companyId}/workspace/copies/${copyId}/documents`).then((r) => r.data)
-}
-
-export function updatePersonalDocument(companyId: string, copyId: string, docId: string, dto: UpdatePersonalDocumentDTO) {
-  return client.patch<PersonalDocumentDTO>(`/companies/${companyId}/workspace/copies/${copyId}/documents/${docId}`, dto).then((r) => r.data)
+/** 删除 person 工作副本的文件 */
+export function deleteProjectFile(companyId: string, projectId: string, personId: string, path: string) {
+  return client.delete(`/companies/${companyId}/projects/${projectId}/file`, {
+    params: { personId, path },
+  }).then((r) => r.data)
 }
 
 export function getWorkspacePRDiff(companyId: string, pushRequestId: string) {

@@ -1,0 +1,25 @@
+{
+  "name": "@claw/tools-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch"
+  },
+  "dependencies": {
+    "@claw/shared": "workspace:*",
+    "@nestjs/common": "^10.3.0",
+    "docx": "^9.6.1",
+    "imapflow": "^1.2.18",
+    "nodemailer": "^8.0.5",
+    "pdf-lib": "^1.17.1",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/nodemailer": "^7.0.4",
+    "typescript": "^5.3.0"
+  }
+}

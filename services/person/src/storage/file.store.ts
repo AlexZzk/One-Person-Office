@@ -488,11 +488,14 @@ export class FileStore extends IStore {
       .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()) as DbWorkspacePushRequest[]
   }
 
-  async listAllWorkspacePushRequests(filter?: { companyId?: string; status?: string; projectPath?: string }): Promise<DbWorkspacePushRequest[]> {
+  async listAllWorkspacePushRequests(filter?: { companyId?: string; status?: string; projectPath?: string; personId?: string; projectId?: string; sourceBranch?: string }): Promise<DbWorkspacePushRequest[]> {
     return Object.values(this.data.workspacePushRequests)
       .filter((pr: any) => (filter?.companyId ? pr.companyId === filter.companyId : true))
       .filter((pr: any) => (filter?.status ? pr.status === filter.status : true))
       .filter((pr: any) => (filter?.projectPath ? pr.projectPath === filter.projectPath : true))
+      .filter((pr: any) => (filter?.personId ? pr.personId === filter.personId : true))
+      .filter((pr: any) => (filter?.projectId ? pr.projectId === filter.projectId : true))
+      .filter((pr: any) => (filter?.sourceBranch ? pr.sourceBranch === filter.sourceBranch : true))
       .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()) as DbWorkspacePushRequest[]
   }
 
@@ -983,85 +986,5 @@ export class FileStore extends IStore {
     this.save()
   }
 
-  async createProjectDocument(input: import('./types').CreateProjectDocumentInput): Promise<import('./types').DbProjectDocument> {
-    const now = this.now()
-    const rec: import('./types').DbProjectDocument = { id: this.id(), projectId: input.projectId, title: input.title, contentType: input.contentType ?? 'markdown', content: input.content ?? '', orderIndex: input.orderIndex ?? 0, createdByPersonId: input.createdByPersonId, createdAt: now, updatedAt: now }
-    ;(this.data as any).projectDocuments = (this.data as any).projectDocuments ?? {}
-    ;(this.data as any).projectDocuments[rec.id] = rec
-    this.save(); return rec
-  }
-
-  async findProjectDocuments(projectId: string): Promise<import('./types').DbProjectDocument[]> {
-    const all = Object.values((this.data as any).projectDocuments ?? {}) as import('./types').DbProjectDocument[]
-    return all.filter((d) => d.projectId === projectId).sort((a, b) => a.orderIndex - b.orderIndex)
-  }
-
-  async findProjectDocument(id: string): Promise<import('./types').DbProjectDocument | null> {
-    return ((this.data as any).projectDocuments ?? {})[id] ?? null
-  }
-
-  async updateProjectDocument(id: string, data: { title?: string; content?: string; contentType?: string; orderIndex?: number }): Promise<import('./types').DbProjectDocument> {
-    const d = ((this.data as any).projectDocuments ?? {})[id]
-    if (!d) throw new Error(`ProjectDocument ${id} not found`)
-    Object.assign(d, data, { updatedAt: this.now() })
-    this.save(); return d
-  }
-
-  async deleteProjectDocument(id: string): Promise<void> {
-    delete ((this.data as any).projectDocuments ?? {})[id]
-    this.save()
-  }
-
-  async createPersonalProjectCopy(input: import('./types').CreatePersonalProjectCopyInput): Promise<import('./types').DbPersonalProjectCopy> {
-    const now = this.now()
-    const rec: import('./types').DbPersonalProjectCopy = { id: this.id(), projectId: input.projectId, companyId: input.companyId, personId: input.personId, workspaceSnapshotId: input.workspaceSnapshotId ?? null, branch: input.branch, status: 'active', clonedAt: now, updatedAt: now }
-    ;(this.data as any).personalProjectCopies = (this.data as any).personalProjectCopies ?? {}
-    ;(this.data as any).personalProjectCopies[rec.id] = rec
-    this.save(); return rec
-  }
-
-  async findPersonalProjectCopies(personId: string, companyId?: string): Promise<import('./types').DbPersonalProjectCopy[]> {
-    const all = Object.values((this.data as any).personalProjectCopies ?? {}) as import('./types').DbPersonalProjectCopy[]
-    return all.filter((c) => c.personId === personId && (!companyId || c.companyId === companyId)).sort((a, b) => new Date(b.clonedAt).getTime() - new Date(a.clonedAt).getTime())
-  }
-
-  async findPersonalProjectCopy(id: string): Promise<import('./types').DbPersonalProjectCopy | null> {
-    return ((this.data as any).personalProjectCopies ?? {})[id] ?? null
-  }
-
-  async findActivePersonalProjectCopy(projectId: string, personId: string): Promise<import('./types').DbPersonalProjectCopy | null> {
-    const all = Object.values((this.data as any).personalProjectCopies ?? {}) as import('./types').DbPersonalProjectCopy[]
-    return all.find((c) => c.projectId === projectId && c.personId === personId && c.status === 'active') ?? null
-  }
-
-  async updatePersonalProjectCopy(id: string, data: { status?: string; workspaceSnapshotId?: string }): Promise<import('./types').DbPersonalProjectCopy> {
-    const c = ((this.data as any).personalProjectCopies ?? {})[id]
-    if (!c) throw new Error(`PersonalProjectCopy ${id} not found`)
-    Object.assign(c, data, { updatedAt: this.now() })
-    this.save(); return c
-  }
-
-  async createPersonalDocument(input: import('./types').CreatePersonalDocumentInput): Promise<import('./types').DbPersonalDocument> {
-    const now = this.now()
-    const rec: import('./types').DbPersonalDocument = { id: this.id(), copyId: input.copyId, originalDocId: input.originalDocId ?? null, title: input.title, contentType: input.contentType ?? 'markdown', content: input.content ?? '', hasChanges: false, createdAt: now, updatedAt: now }
-    ;(this.data as any).personalDocuments = (this.data as any).personalDocuments ?? {}
-    ;(this.data as any).personalDocuments[rec.id] = rec
-    this.save(); return rec
-  }
-
-  async findPersonalDocuments(copyId: string): Promise<import('./types').DbPersonalDocument[]> {
-    const all = Object.values((this.data as any).personalDocuments ?? {}) as import('./types').DbPersonalDocument[]
-    return all.filter((d) => d.copyId === copyId).sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
-  }
-
-  async findPersonalDocument(id: string): Promise<import('./types').DbPersonalDocument | null> {
-    return ((this.data as any).personalDocuments ?? {})[id] ?? null
-  }
-
-  async updatePersonalDocument(id: string, data: { title?: string; content?: string; hasChanges?: boolean }): Promise<import('./types').DbPersonalDocument> {
-    const d = ((this.data as any).personalDocuments ?? {})[id]
-    if (!d) throw new Error(`PersonalDocument ${id} not found`)
-    Object.assign(d, data, { updatedAt: this.now() })
-    this.save(); return d
-  }
+  // M0.5: ProjectDocument / PersonalProjectCopy / PersonalDocument 已删除
 }

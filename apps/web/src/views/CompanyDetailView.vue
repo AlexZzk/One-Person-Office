@@ -288,34 +288,39 @@
       </template>
     </el-dialog>
 
-    <!-- 项目文档弹窗 -->
+    <!-- 项目文件弹窗 (M0.5: git 单轨制,操作的是 owner 的 worker 副本) -->
     <el-dialog v-model="showProjectDetail" :title="activeProject?.name" width="780px" :close-on-click-modal="false" top="5vh">
       <div v-if="activeProject">
         <div style="display:flex; gap:8px; margin-bottom:16px; align-items:center">
-          <span style="font-size:13px; color:var(--color-text-secondary)">共享项目文档</span>
-          <el-button size="small" type="primary" :icon="Plus" @click="showAddDoc = true">添加文档</el-button>
+          <span style="font-size:13px; color:var(--color-text-secondary)">
+            项目文件 (我的工作副本 · {{ docViewerPersonName }})
+          </span>
+          <el-button size="small" type="primary" :icon="Plus" @click="showAddDoc = true" :disabled="!docViewerPersonId">添加文件</el-button>
         </div>
-        <div v-if="!projectDocs.length" style="text-align:center;padding:24px 0">
-          <el-empty description="暂无文档" :image-size="48" />
+        <div v-if="!docViewerPersonId" style="padding:16px 0; color:var(--color-text-secondary); font-size:13px">
+          请先在身份切换中选择一个公司成员才能查看/编辑项目文件。
+        </div>
+        <div v-else-if="!projectDocs.length" style="text-align:center;padding:24px 0">
+          <el-empty description="暂无文件" :image-size="48" />
         </div>
         <div v-else class="doc-list">
-          <div v-for="doc in projectDocs" :key="doc.id" class="doc-row">
-            <div class="doc-title">{{ doc.title }}</div>
-            <el-tag size="small" type="info">{{ doc.contentType }}</el-tag>
+          <div v-for="doc in projectDocs" :key="doc.path" class="doc-row">
+            <div class="doc-title">{{ doc.path }}</div>
+            <el-tag size="small" type="info">{{ doc.type }}</el-tag>
             <div class="doc-actions">
-              <el-button size="small" text type="primary" @click="editSharedDoc(doc)">编辑</el-button>
-              <el-button size="small" text type="danger" @click="handleDeleteDoc(doc)">删除</el-button>
+              <el-button size="small" text type="primary" @click="editSharedDoc(doc)" v-if="doc.type === 'file'">编辑</el-button>
+              <el-button size="small" text type="danger" @click="handleDeleteDoc(doc)" v-if="doc.type === 'file'">删除</el-button>
             </div>
           </div>
         </div>
       </div>
     </el-dialog>
 
-    <!-- 新增/编辑文档弹窗 -->
-    <el-dialog v-model="showDocEditor" :title="editingDoc ? '编辑文档' : '新建文档'" width="680px" :close-on-click-modal="false">
+    <!-- 新增/编辑文件弹窗 -->
+    <el-dialog v-model="showDocEditor" :title="editingDoc ? '编辑文件' : '新建文件'" width="680px" :close-on-click-modal="false">
       <el-form label-position="top">
-        <el-form-item label="文档标题">
-          <el-input v-model="docForm.title" />
+        <el-form-item label="文件路径 (相对项目根)">
+          <el-input v-model="docForm.title" :disabled="!!editingDoc" placeholder="例如 README.md" />
         </el-form-item>
         <el-form-item label="内容">
           <el-input v-model="docForm.content" type="textarea" :rows="12" style="font-family:monospace" />
@@ -327,17 +332,14 @@
       </template>
     </el-dialog>
 
-    <!-- 新增文档弹窗 (add doc in project) -->
-    <el-dialog v-model="showAddDoc" title="添加文档" width="440px" :close-on-click-modal="false">
+    <!-- 新增文件弹窗 -->
+    <el-dialog v-model="showAddDoc" title="添加文件" width="440px" :close-on-click-modal="false">
       <el-form label-position="top">
-        <el-form-item label="标题" required>
-          <el-input v-model="newDocForm.title" />
+        <el-form-item label="文件路径 (相对项目根)" required>
+          <el-input v-model="newDocForm.title" placeholder="例如 README.md / docs/spec.md" />
         </el-form-item>
-        <el-form-item label="格式">
-          <el-radio-group v-model="newDocForm.contentType">
-            <el-radio value="markdown">Markdown</el-radio>
-            <el-radio value="text">纯文本</el-radio>
-          </el-radio-group>
+        <el-form-item label="初始内容">
+          <el-input v-model="newDocForm.content" type="textarea" :rows="6" style="font-family:monospace" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -367,13 +369,13 @@ import {
   listProjects,
   createProject,
   deleteProject,
-  listProjectDocuments,
-  createProjectDocument,
-  updateProjectDocument,
-  deleteProjectDocument,
+  listProjectFiles,
+  readProjectFile,
+  writeProjectFile,
+  deleteProjectFile,
   initWorkspace,
 } from '@/api/companies'
-import type { CompanyMemberDTO, ProjectDTO, ProjectDocumentDTO } from '@claw/shared'
+import type { CompanyMemberDTO, ProjectDTO, ProjectFileEntryDTO } from '@claw/shared'
 
 const route         = useRoute()
 const router        = useRouter()
@@ -439,15 +441,26 @@ const showCreateProject  = ref(false)
 const creatingProject    = ref(false)
 const newProjectForm  = ref({ name: '', description: '' })
 const activeProject   = ref<ProjectDTO | null>(null)
-const projectDocs     = ref<ProjectDocumentDTO[]>([])
+const projectDocs     = ref<ProjectFileEntryDTO[]>([])
 const showProjectDetail = ref(false)
 const showDocEditor   = ref(false)
-const editingDoc      = ref<ProjectDocumentDTO | null>(null)
+const editingDoc      = ref<ProjectFileEntryDTO | null>(null)
 const savingDoc       = ref(false)
-const docForm         = ref({ title: '', content: '', contentType: 'markdown' as 'markdown' | 'text' })
+const docForm         = ref({ title: '', content: '' })
 const showAddDoc      = ref(false)
 const addingDoc       = ref(false)
-const newDocForm      = ref({ title: '', contentType: 'markdown' as 'markdown' | 'text' })
+const newDocForm      = ref({ title: '', content: '' })
+
+// M0.5: 文件操作走 owner 视角(后续可扩展为身份选择器)
+const docViewerPersonId = computed(() => {
+  const owner = company.value?.members?.find(m => m.role === 'owner')
+  return owner?.personId ?? company.value?.members?.[0]?.personId ?? null
+})
+const docViewerPersonName = computed(() => {
+  const id = docViewerPersonId.value
+  if (!id) return ''
+  return company.value?.members?.find(m => m.personId === id)?.person?.name ?? id
+})
 
 const company = computed(() => store.current)
 
@@ -624,7 +637,21 @@ async function handleCreateProject() {
 async function openProject(proj: ProjectDTO) {
   activeProject.value = proj
   showProjectDetail.value = true
-  projectDocs.value = await listProjectDocuments(company.value!.id, proj.id)
+  await reloadProjectFiles()
+}
+
+async function reloadProjectFiles() {
+  if (!activeProject.value || !docViewerPersonId.value) {
+    projectDocs.value = []
+    return
+  }
+  try {
+    const list = await listProjectFiles(company.value!.id, activeProject.value.id, docViewerPersonId.value)
+    projectDocs.value = list.entries
+  } catch (err: any) {
+    projectDocs.value = []
+    ElMessage.error(err?.response?.data?.message ?? '加载文件列表失败')
+  }
 }
 
 async function handleDeleteProject(proj: ProjectDTO) {
@@ -634,21 +661,30 @@ async function handleDeleteProject(proj: ProjectDTO) {
   ElMessage.success('项目已删除')
 }
 
-function editSharedDoc(doc: ProjectDocumentDTO) {
+async function editSharedDoc(doc: ProjectFileEntryDTO) {
+  if (!activeProject.value || !docViewerPersonId.value) return
   editingDoc.value = doc
-  docForm.value = { title: doc.title, content: doc.content, contentType: doc.contentType as 'markdown' | 'text' }
-  showDocEditor.value = true
+  try {
+    const file = await readProjectFile(company.value!.id, activeProject.value.id, docViewerPersonId.value, doc.path)
+    docForm.value = { title: doc.path, content: file.content }
+    showDocEditor.value = true
+  } catch (err: any) {
+    ElMessage.error(err?.response?.data?.message ?? '读取文件失败')
+  }
 }
 
 async function handleSaveDoc() {
-  if (!activeProject.value || !editingDoc.value) return
+  if (!activeProject.value || !editingDoc.value || !docViewerPersonId.value) return
   savingDoc.value = true
   try {
-    const updated = await updateProjectDocument(company.value!.id, activeProject.value.id, editingDoc.value.id, { title: docForm.value.title, content: docForm.value.content })
-    const idx = projectDocs.value.findIndex((d) => d.id === editingDoc.value!.id)
-    if (idx >= 0) projectDocs.value[idx] = updated
+    await writeProjectFile(company.value!.id, activeProject.value.id, {
+      personId: docViewerPersonId.value,
+      path: editingDoc.value.path,
+      content: docForm.value.content,
+    })
     showDocEditor.value = false
-    ElMessage.success('文档已保存')
+    ElMessage.success('文件已保存(到工作副本,需通过 PR 进入共享空间)')
+    await reloadProjectFiles()
   } catch (err: any) {
     ElMessage.error(err?.response?.data?.message ?? '保存失败')
   } finally {
@@ -656,27 +692,27 @@ async function handleSaveDoc() {
   }
 }
 
-async function handleDeleteDoc(doc: ProjectDocumentDTO) {
-  await ElMessageBox.confirm(`确认删除文档「${doc.title}」？`, '删除文档', { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' })
-  await deleteProjectDocument(company.value!.id, activeProject.value!.id, doc.id)
-  projectDocs.value = projectDocs.value.filter((d) => d.id !== doc.id)
-  ElMessage.success('文档已删除')
+async function handleDeleteDoc(doc: ProjectFileEntryDTO) {
+  if (!docViewerPersonId.value) return
+  await ElMessageBox.confirm(`确认删除文件「${doc.path}」？(只删工作副本)`, '删除文件', { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' })
+  await deleteProjectFile(company.value!.id, activeProject.value!.id, docViewerPersonId.value, doc.path)
+  projectDocs.value = projectDocs.value.filter((d) => d.path !== doc.path)
+  ElMessage.success('文件已删除')
 }
 
 async function handleAddDoc() {
-  const identityPersonId = identityStore.personId
-  if (!identityPersonId) { ElMessage.warning('请先设置身份'); return }
+  if (!docViewerPersonId.value) { ElMessage.warning('当前无可用 personId'); return }
   addingDoc.value = true
   try {
-    const doc = await createProjectDocument(company.value!.id, activeProject.value!.id, {
-      title: newDocForm.value.title,
-      contentType: newDocForm.value.contentType,
-      createdByPersonId: identityPersonId,
+    await writeProjectFile(company.value!.id, activeProject.value!.id, {
+      personId: docViewerPersonId.value,
+      path: newDocForm.value.title,
+      content: newDocForm.value.content,
     })
-    projectDocs.value.push(doc)
     showAddDoc.value = false
-    newDocForm.value = { title: '', contentType: 'markdown' }
-    ElMessage.success('文档已添加')
+    newDocForm.value = { title: '', content: '' }
+    ElMessage.success('文件已添加')
+    await reloadProjectFiles()
   } catch (err: any) {
     ElMessage.error(err?.response?.data?.message ?? '添加失败')
   } finally {

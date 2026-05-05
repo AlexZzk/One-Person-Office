@@ -1,16 +1,20 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common'
 import { join } from 'path'
 import { existsSync, readdirSync, readFileSync } from 'fs'
-import { ShellRunnerHandler } from './handlers/shell-runner.handler'
-import { HttpRequestHandler } from './handlers/http-request.handler'
-import { EmailHandler } from './handlers/email.handler'
-import { BrowserAutomationHandler } from './handlers/browser-automation.handler'
-import { PdfHandler } from './handlers/pdf.handler'
-import { OfficeHandler } from './handlers/office.handler'
+// M0.6: 共享 handlers 与 IToolHandler 接口都来自 @claw/tools-runtime
+import {
+  ShellRunnerHandler,
+  HttpRequestHandler,
+  EmailHandler,
+  BrowserAutomationHandler,
+  PdfHandler,
+  OfficeHandler,
+  WebhookHandler,
+  type IToolHandler,
+} from '@claw/tools-runtime'
+// worker-engine 专属 handlers (有特殊上下文需求,不抽到公共包)
 import { FileWriteHandler } from './handlers/file-write.handler'
 import { WorkspacePrHandler } from './handlers/workspace-pr.handler'
-import { WebhookHandler } from './handlers/webhook.handler'
-import type { IToolHandler } from './interfaces/tool-handler.interface'
 
 export interface ToolManifest {
   id: string

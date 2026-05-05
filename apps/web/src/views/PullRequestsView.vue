@@ -97,41 +97,15 @@
           <div v-if="loadingDiff" style="padding:16px 0"><el-skeleton :rows="3" animated /></div>
           <div v-else-if="!diff" class="diff-empty">点击「加载 Diff」查看文档变更</div>
 
-          <!-- Git unified diff mode -->
-          <template v-else-if="(diff as any).mode === 'git'">
-            <div v-if="(diff as any).commitLog" class="git-log-section">
-              <div class="diff-panel-label">提交记录</div>
-              <pre class="git-log">{{ (diff as any).commitLog }}</pre>
-            </div>
-            <div v-if="!(diff as any).gitDiff" class="diff-empty">暂无 git diff（分支可能尚未推送）</div>
-            <pre v-else class="git-diff-unified">{{ (diff as any).gitDiff }}</pre>
-          </template>
-
-          <!-- Legacy document mode -->
+          <!-- M0.5: 仅保留 git unified diff(legacy document diff 已删除) -->
           <template v-else>
-            <div v-if="(diff as any).totalChanges === 0" class="diff-empty">无文档变更</div>
-            <div v-else class="diff-list">
-              <div
-                v-for="d in [...((diff as any).changedDocuments ?? []), ...((diff as any).newDocuments ?? [])]"
-                :key="d.personalDocId"
-                class="diff-item"
-              >
-                <div class="diff-item-header">
-                  <span class="diff-item-title">{{ d.title }}</span>
-                  <el-tag size="small" :type="d.isNew ? 'success' : 'warning'">{{ d.isNew ? '新增' : '修改' }}</el-tag>
-                </div>
-                <div class="diff-panels">
-                  <div class="diff-panel diff-before">
-                    <div class="diff-panel-label">原始版本</div>
-                    <pre class="diff-content">{{ d.originalContent || '（空）' }}</pre>
-                  </div>
-                  <div class="diff-panel diff-after">
-                    <div class="diff-panel-label">修改版本</div>
-                    <pre class="diff-content">{{ d.personalContent || '（空）' }}</pre>
-                  </div>
-                </div>
-              </div>
+            <div v-if="diff.commitLog" class="git-log-section">
+              <div class="diff-panel-label">提交记录</div>
+              <pre class="git-log">{{ diff.commitLog }}</pre>
             </div>
+            <div v-if="diff.error" class="diff-empty">{{ diff.error }}</div>
+            <div v-else-if="!diff.gitDiff" class="diff-empty">暂无 git diff（分支可能尚未推送）</div>
+            <pre v-else class="git-diff-unified">{{ diff.gitDiff }}</pre>
           </template>
         </div>
 
@@ -308,8 +282,8 @@ async function loadDiff() {
   try {
     diff.value = await getWorkspacePRDiff(activePR.value.companyId, activePR.value.id)
   } catch {
-    ElMessage.warning('无法加载 Diff（可能该 PR 不关联项目副本）')
-    diff.value = { pushRequestId: activePR.value.id, projectId: null as any, projectName: null as any, copyId: '', changedDocuments: [], newDocuments: [], totalChanges: 0 }
+    ElMessage.warning('无法加载 Diff（PR 可能尚未推送）')
+    diff.value = { pushRequestId: activePR.value.id, projectId: null, projectName: null, mode: 'git', gitDiff: '', commitLog: '', sourceBranch: activePR.value.sourceBranch, targetRef: activePR.value.targetRef }
   } finally {
     loadingDiff.value = false
   }

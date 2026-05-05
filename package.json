@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "build": "pnpm --filter @claw/shared build && pnpm --filter @claw/data-access build && pnpm --filter !@claw/shared --filter !@claw/data-access -r build",
+    "build": "pnpm --filter @claw/shared build && pnpm --filter @claw/data-access build && pnpm --filter @claw/tools-runtime build && pnpm --filter !@claw/shared --filter !@claw/data-access --filter !@claw/tools-runtime -r build",
     "lint": "pnpm -r lint",
     "dev:gateway": "pnpm --filter @claw/gateway-service dev",
     "dev:person": "pnpm --filter @claw/person-service dev",
