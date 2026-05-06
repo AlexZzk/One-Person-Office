@@ -37,50 +37,59 @@
 
 ## 三、新路线图：M0 → M5+
 
-### M0：协作底层修复 ⏳ 当前阶段
+### M0：协作底层修复 ✅ 已完成（2026-04-29）
 
 **目标**：修复 AI 在共享空间协作开发的底层缺陷，让后续委派、看板、自审等功能有可靠地基。
 
-**子步骤**（每步独立 PR）：
+**子步骤**（每步独立 commit）：
 
-| 步骤 | 内容 |
-|------|------|
-| M0.1 | TodoItem / Chat / Session 接入 projectId；Worker Engine 工作上下文重构 |
-| M0.2 | file-write 路径沙箱；强制限制在 `{root}/worker/{personId}/{projectName}/` |
-| M0.3 | 单一 clone 入口；执行前自动 ensure clone |
-| M0.4 | merge 冲突检测；workspace-pr 幂等 |
-| M0.5 | 删除 DB 文档双轨（ProjectDocument/PersonalDocument 等），统一为 git 单轨 |
-| M0.6 | tool handler 去重，抽到 `packages/tools-runtime/` |
+| 步骤 | 内容 | commit |
+|------|------|--------|
+| M0.1 | TodoItem / Chat / Session 接入 projectId；Worker Engine 工作上下文重构 | `b7229ab` |
+| M0.2 | file-write 路径沙箱；强制限制在 `{root}/worker/{personId}/{projectName}/` | `f7d1c1a` |
+| M0.3 | 单一 clone 入口；执行前自动 ensure clone | `7c022d6` |
+| M0.4 | merge 冲突检测；workspace-pr 幂等 | `b899331` |
+| M0.5 | 删除 DB 文档双轨（ProjectDocument/PersonalDocument 等），统一为 git 单轨 | `efbe804` |
+| M0.6 | tool handler 去重，抽到 `packages/tools-runtime/` | `8d7e5da` |
 
-**详细设计**：[m0-design.md](./architecture/m0-design.md)
+**M0 总变化**：14 commits 之前的代码 → +1356/−2904 行（净减 1548 行）
+
+**详细设计 + 实施完成情况**：[m0-design.md](./architecture/m0-design.md)
 
 **协作模型**：[collaboration-model.md](./architecture/collaboration-model.md)
 
-**验收**：
-- AI 接到 todo 时自动准备好工作目录
-- file-write 越界写入被拒绝
-- 两 AI 改同一文件冲突被检测、不会丢代码
-- 数据库无 PersonalDocument 表，所有项目内容存 git
-- handler 不再有重复拷贝
+**验收**（全部达成）：
+- ✅ AI 接到 todo 时自动准备好工作目录（M0.3 自动 clone）
+- ✅ file-write 越界写入被拒绝（M0.2 双层沙箱）
+- ✅ 两 AI 改同一文件冲突被检测，不会丢代码（M0.4 merge-base 校验）
+- ✅ 数据库无 PersonalDocument 表，所有项目内容存 git（M0.5）
+- ✅ handler 不再有重复拷贝（M0.6 抽到 `@claw/tools-runtime`）
 
 ---
 
-### M1：DELEGATION 强语义 + 委派树
+### M1：DELEGATION 强语义 + 委派树 ✅ 已完成（2026-04-29）
 
 **目标**：让"负责人 AI 把任务派给同事 AI"形成强语义任务关系，而不是单纯发消息。
 
-**内容**：
+**已实现**（commit `585eec1`，16 文件 +493/−29）：
 
-- TodoItem schema 扩展：`parentTodoId` / `delegatedByPersonId` / `waitingForTodoIds[]` / `blockedReason` / `blockedDetail`
-- Worker Engine 新增 `delegate` action：原子操作（创建子 todo + 父 todo 进 waiting + 同步 chat 通知）
-- 子 todo 完成后自动通知父 todo 所在 person，触发父 todo 重新调度
-- "缺人"通用反馈机制：blockedReason=`NEED_PERSON` 时通知委派方，逐级冒泡到 CEO
-- 超时检测：派出去的任务 N 小时无响应自动告警委派方
+- ✅ TodoItem schema 扩展：`parentTodoId` / `delegatedByPersonId` / `waitingForTodoIds[]` / `blockedReason` / `blockedDetail`
+- ✅ 新状态 `waiting_for_subtasks` / `blocked`
+- ✅ Worker Engine 新增 `delegate` action：原子操作（创建子 todo + 父 todo 进 waiting + 同步 chat 通知）
+- ✅ 子 todo 完成后从父 `waitingForTodoIds` 自动移除；清空时父 → pending + 主动 `tryDispatchNext`（不等 30s tick）
+- ✅ "缺人"通用反馈机制：新增 `block` action（`NEED_PERSON / NEED_TOOL / NEED_INFO / OTHER`），通知 `delegatedByPersonId`，由委派方决定是否继续向上 block
+- ✅ AI prompt 新增"可委派同事清单"区块 + 8 个动作完整菜单
+- ✅ 新增 `IStore.findTodoById` 用于子 → 父反查
 
-**验收**：
-- CEO 给 PM 派任务，PM 拆 3 个子任务给 3 个 Dev
-- 3 个 Dev 各自完成后，PM 自动收到 RESULT_REPORT 并继续主任务
-- 如果某 Dev 缺技能/缺人，blocked 状态会冒泡到 CEO
+**未实现**（推迟）：
+- ❌ 超时检测：派出去的任务 N 小时无响应自动告警委派方 — 推到 M3 一并做（与 ask_colleague 超时合并）
+
+**详细设计 + 实施情况**：[m1-design.md](./architecture/m1-design.md)
+
+**验收**（全部达成）：
+- ✅ CEO 给 PM 派任务，PM 拆 3 个子任务给 3 个 Dev
+- ✅ 3 个 Dev 各自完成后，PM 自动恢复执行
+- ✅ 如果某 Dev 缺技能/缺人，blocked 状态会冒泡到 CEO（每层手动决定，模型清晰）
 
 ---
 

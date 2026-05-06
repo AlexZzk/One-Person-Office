@@ -279,3 +279,53 @@ M0 完成后立刻可启动 M1（DELEGATION 强语义委派）：
 - 委派 action 在 ExecutionCognition 提示词中加入
 
 后续 M2 看板、M2.5 Skill/Tool 重构、M3 AI Reviewer 都基于 M0 打下的协作底层。
+
+---
+
+## 八、实施完成情况（2026-04-29 归档）
+
+M0 全部 6 个子步骤已完成并推送到 `claude/review-codebase-planning-NhgyY` 分支。
+
+### Commit 一览
+
+| 步骤 | commit | 文件数 | 净变更 |
+|------|--------|-------|--------|
+| M0.1 — TodoItem/Chat/Session 接入 projectId | `b7229ab` | 20 | +408 / −130 |
+| M0.2 — file-write 路径沙箱 | `f7d1c1a` | 3 | +89 / −23 |
+| M0.3 — 单一 clone 入口 + 自动 ensure | `7c022d6` | 4 | +93 / −66 |
+| M0.4 — merge 冲突检测 + workspace-pr 幂等 | `b899331` | 12 | +166 / −7 |
+| M0.5 — 删除 DB 文档双轨,git 单轨制 | `efbe804` | 21 | +437 / −1586 |
+| M0.6 — tool handler 去重到 @claw/tools-runtime | `8d7e5da` | 31 | +163 / −1092 |
+| **总计** | — | — | **+1356 / −2904（净减 1548）** |
+
+### 关键交付物
+
+1. **路径沙箱**（M0.2）— `services/worker-engine/src/tool/handlers/file-write.handler.ts` 双层防御：Executor 注入 `_workspaceRoot`、Handler 用 `path.resolve` + `startsWith` 校验。LLM 即使伪造 `_workspaceRoot` 也会被覆盖。
+
+2. **单一 clone 入口**（M0.3）— 删除 `ensureLocalWorkspace`（cp -r 创建非 git 目录的旧路径）。`POST /companies/:id/workspace/clone` 是唯一 clone 入口。Executor 主循环前自动调用，幂等。
+
+3. **Merge 冲突检测**（M0.4）— `mergeWorkspacePushRequest` 在 `update-ref` 前用 `git merge-base --is-ancestor` 严格 fast-forward 校验。不是 FF → `git merge-tree` 提取冲突文件列表 → 拒绝 + 自动改回 `changes_requested` + 写 review 留痕。
+
+4. **workspace-pr 幂等**（M0.4）— push 前 `GET /companies/workspace/push-requests?personId=&projectId=&sourceBranch=&status=open` 查重，命中已有 PR 直接返回（`idempotentHit: true`）。
+
+5. **git 单轨制**（M0.5）— 删除 `ProjectDocument / PersonalProjectCopy / PersonalDocument` 三张 schema model + 14 个 IStore 方法 + 9 个 shared DTO，新增 5 个文件 API（list/read/write/delete + WorkspacePRDiffDTO 简化为单 git mode）。前端 `CompanyDetailView` 文档面板改为文件面板（owner 视角）。
+
+6. **共享 tools-runtime 包**（M0.6）— 新建 `packages/tools-runtime/`，把 7 个字节级重复的 handler（browser-automation/email/http-request/office/pdf/shell-runner/webhook）+ `IToolHandler` 接口集中到一处。person 与 worker-engine 服务通过 `@claw/tools-runtime` 引入。worker-engine 保留 `file-write` + `workspace-pr` 两个专属 handler。
+
+### 已知遗留问题（非本里程碑引入）
+
+- **rootDir 9 个 TS 错误**：services/person 的 `nest build` 因 `rootDir: ./src` 与 `@claw/shared` 的 `main: src/index.ts` 冲突报错。dev 模式（ts-node-dev）正常，typecheck 也通过。这是 commit `b623d52` 引入的 path 映射策略导致的 pre-existing 状态，不影响运行。
+- **web 3 个 TS 错误**：`CreatePersonDialog.vue` 类型转换 / `EditPersonForm.vue` 缺 `department` 字段。与 master 一致，非 M0 引入。
+- **person-service 内嵌的 `services/person/src/company/` controller**：是 gateway 不路由到的死代码副本。M0.5 内已经把 legacy 路由删除（保持编译），但整个目录的去除留给 M0.6 之后的 controller dedup（暂未做）。
+
+### 数据迁移说明（生产部署时）
+
+M0.5 删除了 `ProjectDocument` / `PersonalProjectCopy` / `PersonalDocument` 三张表。如果生产环境已经有数据：
+
+1. 部署前**备份数据库**
+2. 写一次性脚本迁移：
+   - 把每条 `ProjectDocument.content` 写到 `{root}/share/{projectName}/{sanitizeName(title)}.{ext}` + `git -C {bareRepo} commit`
+   - `PersonalProjectCopy / PersonalDocument` 历史可选择性丢弃（git 里已是最新）
+3. 跑 `pnpm db:push` 让 Prisma 移除旧列
+
+文件模式（`STORAGE_ADAPTER=file`）下，旧 JSON 文件中的 `projectDocuments / personalProjectCopies / personalDocuments` 字段会被忽略（FileStore 不再读它们）。
