@@ -136,6 +136,7 @@ export class CognitionService {
             skipSsl: cog.customSkipSsl ?? false,
             bypassProxy: cog.customBypassProxy ?? false,
             noProxy: cog.customNoProxy || undefined,
+            authToken: cog.customAuthToken || undefined,
           }
         : undefined
 
@@ -144,7 +145,7 @@ export class CognitionService {
 
     const llmProvider = createLLMProvider(cog.llmProvider, customOptions)
     this.logger.log(
-      `[LLM] calling provider=${cog.llmProvider} model=${cog.llmModel} person=${person.name} history=${history.length}(raw=${rawHistory.length})`,
+      `[LLM] calling provider=${cog.llmProvider} model=${cog.llmModel} person=${person.name} history=${history.length}(raw=${rawHistory.length}) apiKey=${cog.llmToken ? 'configured' : 'absent'} x-auth-token=${cog.customAuthToken ? 'configured' : 'absent'}`,
     )
     const startedAt = Date.now()
     const result = await llmProvider.call({
@@ -196,7 +197,7 @@ export class CognitionService {
 
     const customOptions =
       cog.llmProvider === 'custom' && cog.customBaseUrl
-        ? { baseUrl: cog.customBaseUrl, skipSsl: cog.customSkipSsl ?? false, bypassProxy: cog.customBypassProxy ?? false, noProxy: cog.customNoProxy || undefined }
+        ? { baseUrl: cog.customBaseUrl, skipSsl: cog.customSkipSsl ?? false, bypassProxy: cog.customBypassProxy ?? false, noProxy: cog.customNoProxy || undefined, authToken: cog.customAuthToken || undefined }
         : undefined
 
     const llmProvider = createLLMProvider(cog.llmProvider, customOptions)

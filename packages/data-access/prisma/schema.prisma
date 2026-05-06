@@ -215,6 +215,7 @@ model Cognition {
 
   // 自定义 OpenAI 兼容协议
   customBaseUrl     String?
+  customAuthToken   String?
   customModelAlias  String?
   customSkipSsl     Boolean  @default(false)
   customBypassProxy Boolean  @default(false)

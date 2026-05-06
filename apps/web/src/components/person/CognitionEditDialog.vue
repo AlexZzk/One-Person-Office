@@ -100,6 +100,18 @@
           </div>
         </el-form-item>
 
+        <el-form-item label="x-auth-token（可选）">
+          <el-input
+            v-model="form.customAuthToken"
+            type="password"
+            show-password
+            :placeholder="hasExistingCustomAuthToken ? '••••••••••••（已保存，修改请重新输入）' : '自部署模型若要求 Header 鉴权可填写'"
+          />
+          <div v-if="hasExistingCustomAuthToken && !form.customAuthToken" class="field-hint success">
+            <el-icon><SuccessFilled /></el-icon>已配置，留空则保持不变
+          </div>
+        </el-form-item>
+
         <div class="checkbox-row">
           <el-checkbox v-model="form.customSkipSsl">跳过 SSL 证书验证</el-checkbox>
           <span class="checkbox-hint">自签名证书 / 内网 HTTPS 时开启</span>
@@ -284,6 +296,7 @@ const embeddingExpanded = ref(false)
 
 const hasCognition            = computed(() => !!props.person.cognition)
 const hasExistingToken        = computed(() => props.person.cognition?.llm?.hasCredential === true)
+const hasExistingCustomAuthToken = computed(() => props.person.cognition?.llm?.hasCustomAuthToken === true)
 const hasExistingWatchToken   = computed(() => props.person.cognition?.watchLLM?.hasCredential === true)
 const hasExistingEmbeddingToken = computed(() => props.person.cognition?.embedding?.hasCredential === true)
 const hasWatchConfig          = computed(() => !!props.person.cognition?.watchLLM)
@@ -306,6 +319,7 @@ const form = ref({
   model: '',
   token: '',
   customBaseUrl: '',
+  customAuthToken: '',
   customModelAlias: '',
   customSkipSsl: false,
   customBypassProxy: false,
@@ -342,6 +356,7 @@ function loadCurrent() {
     form.value.token             = ''
     form.value.customModelAlias  = cog.llm.modelAlias || ''
     form.value.customBaseUrl     = cog.llm.customBaseUrl || ''
+    form.value.customAuthToken   = ''
     form.value.customSkipSsl     = cog.llm.skipSsl ?? false
     form.value.customBypassProxy = cog.llm.bypassProxy ?? false
     form.value.customNoProxy     = cog.llm.noProxy ?? ''
@@ -349,6 +364,7 @@ function loadCurrent() {
     form.value = {
       modelSource: 'personal', provider: 'anthropic', model: '', token: '',
       customBaseUrl: '', customModelAlias: '',
+      customAuthToken: '',
       customSkipSsl: false, customBypassProxy: false, customNoProxy: '',
       watchProvider: 'anthropic', watchModel: '', watchToken: '', watchBaseUrl: '',
       embeddingProvider: 'openai', embeddingModel: '', embeddingToken: '', embeddingBaseUrl: '',
@@ -389,6 +405,7 @@ async function handleSave() {
 
     if (form.value.provider === 'custom') {
       payload.customBaseUrl     = form.value.customBaseUrl
+      if (form.value.customAuthToken) payload.customAuthToken = form.value.customAuthToken
       payload.customModelAlias  = form.value.customModelAlias
       payload.customSkipSsl     = form.value.customSkipSsl
       payload.customBypassProxy = form.value.customBypassProxy

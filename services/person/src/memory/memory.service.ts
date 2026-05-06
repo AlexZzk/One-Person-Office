@@ -157,6 +157,7 @@ export class MemoryService {
               skipSsl: cognition.customSkipSsl ?? false,
               bypassProxy: cognition.customBypassProxy ?? false,
               noProxy: cognition.customNoProxy || undefined,
+              authToken: cognition.customAuthToken || undefined,
             }
           : undefined
 
