@@ -145,7 +145,7 @@ export class CognitionService {
 
     const llmProvider = createLLMProvider(cog.llmProvider, customOptions)
     this.logger.log(
-      `[LLM] calling provider=${cog.llmProvider} model=${cog.llmModel} person=${person.name} history=${history.length}(raw=${rawHistory.length})`,
+      `[LLM] calling provider=${cog.llmProvider} model=${cog.llmModel} person=${person.name} history=${history.length}(raw=${rawHistory.length}) apiKey=${cog.llmToken ? 'configured' : 'absent'} x-auth-token=${cog.customAuthToken ? 'configured' : 'absent'}`,
     )
     const startedAt = Date.now()
     const result = await llmProvider.call({
