@@ -39,6 +39,7 @@ export type DbCognition = {
   llmToken: string | null
   llmTokenOwnerId: string | null
   customBaseUrl: string | null
+  customAuthToken: string | null
   customModelAlias: string | null
   customSkipSsl: boolean
   customBypassProxy: boolean
@@ -426,6 +427,7 @@ export interface CognitionCreateInput {
   llmToken?: string
   ruleConfig?: string
   customBaseUrl?: string
+  customAuthToken?: string
   customModelAlias?: string
   customSkipSsl?: boolean
   customBypassProxy?: boolean
@@ -451,6 +453,7 @@ export interface CognitionUpdateInput {
   llmToken?: string
   ruleConfig?: string
   customBaseUrl?: string
+  customAuthToken?: string
   customModelAlias?: string
   customSkipSsl?: boolean
   customBypassProxy?: boolean

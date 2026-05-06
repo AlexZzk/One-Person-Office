@@ -630,6 +630,7 @@ export class PrismaStore extends IStore {
     return {
       ...(src.modelSource !== undefined && { modelSource: src.modelSource }),
       ...(src.customBaseUrl !== undefined && { customBaseUrl: src.customBaseUrl }),
+      ...(src.customAuthToken !== undefined && { customAuthToken: src.customAuthToken }),
       ...(src.customModelAlias !== undefined && { customModelAlias: src.customModelAlias }),
       ...(src.customSkipSsl !== undefined && { customSkipSsl: src.customSkipSsl }),
       ...(src.customBypassProxy !== undefined && { customBypassProxy: src.customBypassProxy }),

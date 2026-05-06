@@ -132,6 +132,7 @@ export interface LLMCognitionConfig {
   modelAlias?: string       // custom provider 的展示别名
   hasCredential: boolean    // 是否已配置 token（前端只知道有没有，不返回原文）
   customBaseUrl?: string    // custom provider 的 API 地址（仅 provider=custom 时返回）
+  hasCustomAuthToken?: boolean // custom provider 是否已配置 x-auth-token（不返回明文）
   hasCustomUrl?: boolean    // custom provider 是否已配置 Base URL（兼容旧字段）
   skipSsl?: boolean         // 是否跳过 SSL 证书验证
   bypassProxy?: boolean     // 是否完全绕过系统代理
@@ -221,6 +222,7 @@ export interface CognitionInput {
 
   // 自定义 OpenAI 兼容协议（provider = 'custom' 时有效）
   customBaseUrl?: string     // API 地址，如 http://localhost:11434/v1
+  customAuthToken?: string   // 可选：custom provider 的 x-auth-token（放在请求 Header）
   customModelAlias?: string  // 展示别名，如 "本地 Qwen2.5-72B"
   customSkipSsl?: boolean    // 跳过 SSL 证书验证（自签名证书场景）
   customBypassProxy?: boolean // 绕过系统代理直连（完全不走代理）

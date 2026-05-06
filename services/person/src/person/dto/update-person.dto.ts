@@ -71,6 +71,10 @@ export class UpdateCognitionDto {
   @IsOptional()
   @IsString()
   customBaseUrl?: string
+  
+  @IsOptional()
+  @IsString()
+  customAuthToken?: string
 
   @IsOptional()
   @IsString()
