@@ -136,6 +136,7 @@ export class CognitionService {
             skipSsl: cog.customSkipSsl ?? false,
             bypassProxy: cog.customBypassProxy ?? false,
             noProxy: cog.customNoProxy || undefined,
+            authToken: cog.customAuthToken || undefined,
           }
         : undefined
 
@@ -196,7 +197,7 @@ export class CognitionService {
 
     const customOptions =
       cog.llmProvider === 'custom' && cog.customBaseUrl
-        ? { baseUrl: cog.customBaseUrl, skipSsl: cog.customSkipSsl ?? false, bypassProxy: cog.customBypassProxy ?? false, noProxy: cog.customNoProxy || undefined }
+        ? { baseUrl: cog.customBaseUrl, skipSsl: cog.customSkipSsl ?? false, bypassProxy: cog.customBypassProxy ?? false, noProxy: cog.customNoProxy || undefined, authToken: cog.customAuthToken || undefined }
         : undefined
 
     const llmProvider = createLLMProvider(cog.llmProvider, customOptions)

@@ -49,6 +49,7 @@ export interface LLMCallResult {
 
 export interface CustomProviderOptions {
   baseUrl: string
+  authToken?: string
   skipSsl?: boolean
   bypassProxy?: boolean
   noProxy?: string
@@ -200,9 +201,12 @@ export class CustomProvider implements LLMProvider {
           max_tokens: params.maxTokens ?? DEFAULT_MAX_TOKENS,
           messages,
         }
+        // 仅打印“是否启用 x-auth-token”，不打印明文 token，便于排查鉴权配置
+        console.info(`[CustomProvider] request ${endpoint} | x-auth-token=${this.options.authToken ? 'configured' : 'absent'}`)
         const raw = await this.postJson(endpoint, payload, {
           'Content-Type': 'application/json',
           ...(params.apiKey ? { Authorization: `Bearer ${params.apiKey}` } : {}),
+          ...(this.options.authToken ? { 'x-auth-token': this.options.authToken } : {}),
         }, this.options.skipSsl ?? false, params.timeoutMs ?? DEFAULT_LLM_TIMEOUT_MS)
 
         if (raw.status < 200 || raw.status >= 300) {
