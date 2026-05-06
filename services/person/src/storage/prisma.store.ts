@@ -203,16 +203,26 @@ export class PrismaStore extends IStore {
     }) as unknown as DbTodo[]
   }
 
+  async findTodoById(id: string): Promise<DbTodo | null> {
+    return this.db.todoItem.findUnique({ where: { id } }) as unknown as DbTodo | null
+  }
+
   async createTodo(data: {
     personId: string; title: string; description?: string; priority: number;
     status: string; sourceType: string; sourceId?: string; sourcePersonId?: string | null;
     chatId?: string | null; sessionId?: string | null; projectId?: string | null;
+    parentTodoId?: string | null; delegatedByPersonId?: string | null;
+    waitingForTodoIds?: string; blockedReason?: string | null; blockedDetail?: string | null;
     interruptable: boolean; dueAt?: Date | null; waitingChatId?: string | null
   }): Promise<DbTodo> {
     return this.db.todoItem.create({ data: data as any }) as unknown as DbTodo
   }
 
-  async updateTodo(id: string, data: { status?: string; startedAt?: Date | null; completedAt?: Date | null; waitingChatId?: string | null }): Promise<DbTodo> {
+  async updateTodo(id: string, data: {
+    status?: string; startedAt?: Date | null; completedAt?: Date | null;
+    waitingChatId?: string | null;
+    waitingForTodoIds?: string; blockedReason?: string | null; blockedDetail?: string | null
+  }): Promise<DbTodo> {
     return this.db.todoItem.update({ where: { id }, data: data as any }) as unknown as DbTodo
   }
 

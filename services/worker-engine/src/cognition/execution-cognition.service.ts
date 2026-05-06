@@ -26,6 +26,8 @@ export interface TaskExecutionContext {
   resumedWithReply?: { fromPersonName: string; content: string }
   /** 工作空间上下文（编码类任务必须注入） */
   workspace?: WorkspaceContext
+  /** M1: 同公司可委派的同事清单(用于 delegate 决策),按 person.name 过滤掉自己 */
+  colleagues?: Array<{ name: string; role: string; cognitiveType: string }>
 }
 
 /**
@@ -208,23 +210,45 @@ export class ExecutionCognitionService {
     lines.push('4. Use a tool — use this to perform a concrete action using an external tool:')
     lines.push('   <execution>{"action":"use_tool","toolId":"tool-id","input":{}}</execution>')
     lines.push('')
-    lines.push('5. Create a sub-task — ONLY use this to break a genuinely LARGE task into smaller, immediately executable pieces.')
+    lines.push('5. Create a sub-task (for yourself) — ONLY to break a genuinely LARGE task into smaller pieces YOU will execute.')
     lines.push('   ✗ FORBIDDEN — do NOT use create_subtodo to:')
     lines.push('     • "record that you will handle it" or "note it for later"')
     lines.push('     • defer work you cannot do right now')
     lines.push('     • split off the entire task unchanged onto yourself')
-    lines.push('   If you cannot do the work now → use defer (option 6) instead.')
+    lines.push('   If you cannot do the work now → use defer (option 8) instead.')
+    lines.push('   If a piece should go to a SPECIFIC COLLEAGUE → use delegate (option 6) instead.')
     lines.push('   <execution>{"action":"create_subtodo","title":"...","description":"...","priority":50}</execution>')
     lines.push('')
-    lines.push('6. Defer — use this when you CANNOT complete the task right now, for any reason:')
-    lines.push('   • Missing required tool (e.g. no shell-runner, no http-request configured)')
+    lines.push('6. Delegate (M1) — assign part of this task to a specific COLLEAGUE in your company.')
+    lines.push('   Use this when the work clearly needs another role/skill (e.g. you are PM and need a Dev to write code).')
+    lines.push('   Effect:')
+    lines.push('     • A new sub-todo is created for that colleague')
+    lines.push('     • THIS task pauses (status=waiting_for_subtasks) until they finish')
+    lines.push('     • When they done(), this task auto-resumes; you can then aggregate results')
+    lines.push('   <execution>{"action":"delegate","title":"...","description":"...","assignToPersonName":"Bob","priority":70}</execution>')
+    lines.push('   You can delegate multiple sub-tasks to different colleagues; this task waits for ALL to finish.')
+    lines.push('   Pick "assignToPersonName" from the colleagues list given above. If no suitable colleague exists,')
+    lines.push('   use "block" with reason=NEED_PERSON instead — DO NOT delegate to yourself.')
+    lines.push('')
+    lines.push('7. Block (M1) — task cannot proceed because something is missing on the COMPANY side (not your individual capability).')
+    lines.push('   Use this when:')
+    lines.push('     • NEED_PERSON  — no colleague with the needed role exists; CEO needs to add one')
+    lines.push('     • NEED_TOOL    — no suitable tool is granted to anyone in the company')
+    lines.push('     • NEED_INFO    — a critical piece of information is unknown to everyone available')
+    lines.push('   Effect: this task → status=blocked, the person who delegated it to you is notified;')
+    lines.push('   they then decide to fix the gap (or block further upward, eventually reaching the CEO).')
+    lines.push('   <execution>{"action":"block","blockedReason":"NEED_PERSON","blockedDetail":"need a frontend engineer to build the login form"}</execution>')
+    lines.push('   Difference from defer: defer = "I personally cannot finish this right now";')
+    lines.push('                          block  = "the team is missing a resource that needs CEO-level resolution".')
+    lines.push('')
+    lines.push('8. Defer — use this when YOU PERSONALLY cannot complete the task right now (per-individual issue):')
+    lines.push('   • Missing required tool granted to YOU (e.g. no shell-runner authorized for me)')
     lines.push('   • Missing required information that no one has provided')
     lines.push('   • A tool call failed and you cannot recover')
     lines.push('   • The task is outside your capability entirely')
     lines.push('   <execution>{"action":"defer","reason":"specific explanation of what is missing or what failed"}</execution>')
     lines.push('   IMPORTANT: When you defer, the person who assigned this task will be notified with your reason.')
     lines.push('   Be honest and specific — explain exactly what capability or information is missing.')
-    lines.push('   This is the ONLY honest action when you cannot actually complete the work.')
     lines.push('')
     lines.push('--- Autonomous Decision Rules ---')
     lines.push('You are a real professional. Think independently and make smart judgment calls.')
@@ -232,8 +256,10 @@ export class ExecutionCognitionService {
     lines.push('• Notification tasks: send_message → complete.')
     lines.push('• Knowledge tasks: complete with the actual answer.')
     lines.push('• Need input before proceeding: ask_colleague → task suspends until reply.')
-    lines.push('• Multi-step projects: create_subtodo to split into concrete pieces, then complete current task.')
-    lines.push('• Cannot do the work (missing tool / missing info / tool failed): defer with honest reason.')
+    lines.push('• Multi-step projects you do alone: create_subtodo to split.')
+    lines.push('• Multi-role projects: delegate sub-tasks to specific colleagues; this task auto-resumes when subtasks done.')
+    lines.push('• Missing resource at company level (no suitable colleague / no team-wide tool): block with the right reason.')
+    lines.push('• Personally cannot finish (missing tool authorization / tool failed / outside your capability): defer.')
     lines.push('  → The assignee will be notified. Do NOT pretend to complete work you have not done.')
     lines.push('')
     lines.push('CRITICAL — When a colleague says a task is NOT their responsibility / does not exist:')
@@ -246,6 +272,21 @@ export class ExecutionCognitionService {
     lines.push('    Recommendation: verify the correct assignee with the person who requested this."')
     lines.push('')
     lines.push('IMPORTANT: Output exactly ONE <execution> block at the end of your response. No more.')
+
+    // ── M1: 同事清单(用于 delegate 决策) ────────────────────────────────────
+    if (ctx.colleagues && ctx.colleagues.length > 0) {
+      lines.push('\n--- Colleagues you can delegate to (same company) ---')
+      ctx.colleagues.forEach(c => {
+        lines.push(`  • ${c.name} — ${c.role} [${c.cognitiveType}]`)
+      })
+      lines.push('Use the exact name above for "assignToPersonName" in delegate.')
+      lines.push('If none of them fits the role you need → use block with reason=NEED_PERSON.')
+    } else {
+      lines.push('\n--- Colleagues ---')
+      lines.push('No other colleagues are available in your company yet.')
+      lines.push('If your task requires a different role, use block with reason=NEED_PERSON so')
+      lines.push('the CEO can add the right colleague before retry.')
+    }
 
     // ── Workspace 指引（编码类任务）──────────────────────────────────────────
     if (ctx.workspace) {

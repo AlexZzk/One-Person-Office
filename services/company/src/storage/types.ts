@@ -125,21 +125,25 @@ export type DbTodo = {
   title: string
   description: string | null
   priority: number
-  // "pending" | "in_progress" | "waiting_reply" | "done" | "deferred"
+  // M1: 新增 waiting_for_subtasks(等子任务完成) / blocked(NEED_PERSON 等阻塞)
+  // "pending" | "in_progress" | "waiting_reply" | "waiting_for_subtasks" | "blocked"
+  // | "done" | "cancelled" | "deferred"
   status: string
   sourceType: string
   sourceId: string | null
   sourcePersonId: string | null
   // M0.1: 协作上下文关联
-  /** 任务来自哪个 chat（决定完成时回报到哪） */
   chatId: string | null
-  /** 任务来自哪个 session（仅 Direct Chat 来源时有值） */
   sessionId: string | null
-  /** 任务关联的项目（工作类任务必有，闲聊/提醒类可空） */
   projectId: string | null
+  // M1: 委派树关联
+  parentTodoId: string | null
+  delegatedByPersonId: string | null
+  waitingForTodoIds: string
+  blockedReason: string | null
+  blockedDetail: string | null
   interruptable: boolean
   dueAt: Date | null
-  /** ask_colleague 挂起时记录等待的 chatId（status=waiting_reply 时有效） */
   waitingChatId: string | null
   createdAt: Date
   startedAt: Date | null

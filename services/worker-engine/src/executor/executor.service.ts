@@ -33,7 +33,7 @@ const EXECUTION_TIMEOUT_MS = 15 * 60 * 1000  // 15 minutes
 const ASK_SUSPENDED = '__ASK_SUSPENDED__'
 
 export interface WorkerAction {
-  action: 'complete' | 'send_message' | 'ask_colleague' | 'use_tool' | 'create_subtodo' | 'defer'
+  action: 'complete' | 'send_message' | 'ask_colleague' | 'use_tool' | 'create_subtodo' | 'delegate' | 'block' | 'defer'
   // complete
   result?: string
   // send_message / ask_colleague
@@ -42,10 +42,18 @@ export interface WorkerAction {
   // use_tool
   toolId?: string
   input?: Record<string, unknown>
-  // create_subtodo
+  // create_subtodo / delegate
   title?: string
   description?: string
   priority?: number
+  // delegate (M1)
+  /** 派给某同事(按姓名);ExecutorService 会按公司成员匹配并验证可通信 */
+  assignToPersonName?: string
+  // block (M1) — 任务因缺人/缺工具/缺信息无法继续
+  /** 阻塞原因 */
+  blockedReason?: 'NEED_PERSON' | 'NEED_TOOL' | 'NEED_INFO' | 'OTHER'
+  /** 阻塞详情(自由文本说明为什么) */
+  blockedDetail?: string
   // defer
   reason?: string
 }
@@ -98,6 +106,9 @@ export class ExecutorService {
       if (!cloneOk) return
     }
 
+    // M1: 加载同公司可委派同事清单(用于 delegate / block 决策)
+    const colleagues = await this.loadColleagues(person, workspace?.companyId)
+
     // ── 超时保障
     const timeoutHandle = setTimeout(async () => {
       if (!completed) {
@@ -116,6 +127,7 @@ export class ExecutorService {
           executionHistory,
           resumedWithReply: step === 1 ? resumedWithReply : undefined,
           workspace,
+          colleagues,  // M1: prompt 用
         }
 
         // ── LLM 思考
@@ -146,7 +158,10 @@ export class ExecutorService {
         executionHistory!.push({ step, thought: rawResponse.split('<execution>')[0].trim().slice(0, 300), action: action.action, result: stepResult })
 
         // 终止动作：退出循环
-        if (['complete', 'defer', 'create_subtodo'].includes(action.action)) {
+        // M1: delegate 和 block 也是终止动作
+        //   delegate → 父 todo 状态改为 waiting_for_subtasks,等子任务回来才被 IdleLoop 重新拾取
+        //   block    → 父 todo 状态改为 blocked,等阻塞解除才能继续
+        if (['complete', 'defer', 'create_subtodo', 'delegate', 'block'].includes(action.action)) {
           completed = true
           return
         }
@@ -203,6 +218,12 @@ export class ExecutorService {
         await this.handleCreateSubtodo(person, todo, action)
         return `Created subtodo: ${action.title}`
 
+      case 'delegate':
+        return this.handleDelegate(person, todo, action)
+
+      case 'block':
+        return this.handleBlock(person, todo, action)
+
       case 'defer':
         await this.finishTodo(todo.id, 'deferred')
         await this.notifyDeferred(person, todo, action.reason ?? 'No reason provided')
@@ -218,6 +239,48 @@ export class ExecutorService {
   private async handleComplete(person: DbPersonWithRelations, todo: DbTodo, result: string): Promise<void> {
     await this.finishTodo(todo.id, 'done')
     await this.notifyCompletion(person, todo, this.sanitizeResult(result))
+
+    // M1: 若是委派子任务,完成后从父 todo.waitingForTodoIds 中移除自己;
+    // 若清空且父仍处于 waiting_for_subtasks,则把父 todo 改回 pending,
+    // IdleLoop 在下一轮会拾起并继续主任务的下一步。
+    if (todo.parentTodoId) {
+      await this.unblockParentIfReady(todo.parentTodoId, todo.id).catch((err) => {
+        this.logger.warn(`[Executor] unblockParent failed for parent=${todo.parentTodoId}: ${err?.message}`)
+      })
+    }
+  }
+
+  /**
+   * M1: 子 todo 完成时从父 todo.waitingForTodoIds 移除自己;
+   *      若清空,父 todo 状态从 waiting_for_subtasks 回到 pending,
+   *      并 mark 委派者 idle (若委派者尚未在执行其他东西,IdleLoop 会拾起父 todo)。
+   */
+  private async unblockParentIfReady(parentTodoId: string, doneSubId: string): Promise<void> {
+    const parent = await this.store.findTodoById(parentTodoId)
+    if (!parent) return  // 父任务已被删除/取消,无需处理
+    const remaining = this.parseWaitingIds(parent.waitingForTodoIds).filter(id => id !== doneSubId)
+    if (remaining.length > 0) {
+      // 还有其他子任务在跑,只更新列表
+      await this.store.updateTodo(parent.id, { waitingForTodoIds: JSON.stringify(remaining) })
+      this.logger.log(`[Executor] subtask ${doneSubId} done; parent ${parent.id} still waiting on ${remaining.length} subtask(s)`)
+      return
+    }
+    // 全部子任务已完成 → 父 todo 解除等待
+    if (parent.status === 'waiting_for_subtasks') {
+      await this.store.updateTodo(parent.id, {
+        status: 'pending',
+        waitingForTodoIds: '[]',
+      })
+      this.logger.log(`[Executor] subtask ${doneSubId} done; parent ${parent.id} all subtasks complete → pending`)
+      // 主动 try-dispatch 父 person,不等下一轮 IdleLoop tick
+      try {
+        const parentPerson = await this.store.findPerson(parent.personId)
+        if (parentPerson) await this.tryDispatchNext(parentPerson as DbPersonWithRelations)
+      } catch { /* 静默 */ }
+    } else {
+      // 父任务可能已 done/cancelled;只清空列表
+      await this.store.updateTodo(parent.id, { waitingForTodoIds: '[]' })
+    }
   }
 
   /**
@@ -419,6 +482,205 @@ export class ExecutorService {
 
     await this.finishTodo(todo.id, 'done')
     this.logger.log(`[Executor] create_subtodo "${action.title}" for person=${person.name}`)
+  }
+
+  /**
+   * M1 delegate: 把当前 todo 的一部分派给同事 AI。
+   *
+   * 效果:
+   *   1. 验证目标 person 同公司可通信
+   *   2. 创建子 todo (parentTodoId = 当前 todo, delegatedByPersonId = 当前 person.id,
+   *      继承 chatId/sessionId/projectId,sourceType=DELEGATION)
+   *   3. 父 todo 状态改为 waiting_for_subtasks,把子 todo.id 加入 waitingForTodoIds
+   *   4. 在原 chat 内发 RESULT_REPORT 通知"我把 X 派给了 Y"(让委派树可观察)
+   *   5. 子 todo done 时,IdleLoop / Executor 会从父 todo.waitingForTodoIds 中移除该 id;
+   *      若清空则父 todo 重新 pending,IdleLoop 在下一轮拾起继续主任务
+   */
+  private async handleDelegate(
+    person: DbPersonWithRelations,
+    todo: DbTodo,
+    action: WorkerAction,
+  ): Promise<string> {
+    if (!action.title || !action.assignToPersonName) {
+      this.logger.warn(`[Executor] delegate missing title or assignToPersonName`)
+      return 'delegate skipped: missing title or assignToPersonName'
+    }
+
+    // 1. 找目标 person
+    const persons = await this.store.findPersons()
+    const target = persons.find(p => p.name === action.assignToPersonName)
+      ?? persons.find(p => p.name.includes(action.assignToPersonName!) || action.assignToPersonName!.includes(p.name))
+
+    if (!target) {
+      this.logger.warn(`[Executor] delegate: target "${action.assignToPersonName}" not found`)
+      return `Person "${action.assignToPersonName}" not found in your company; consider using block with NEED_PERSON instead.`
+    }
+    if (target.id === person.id) {
+      return `Cannot delegate to yourself; consider create_subtodo instead.`
+    }
+
+    // 2. 检查同公司可通信 (跨公司禁止)
+    const allowed = await this.canCommunicate(person.id, target.id)
+    if (!allowed) {
+      this.logger.warn(`[Executor] delegate blocked: ${person.name} → ${target.name} not in same company`)
+      return `Cannot delegate to "${target.name}": not in the same company.`
+    }
+
+    // 3. 创建子 todo,继承父 todo 的协作上下文 (chat/session/project)
+    const sub = await this.store.createTodo({
+      personId: target.id,
+      title: action.title,
+      description: action.description,
+      priority: action.priority ?? todo.priority,
+      status: 'pending',
+      sourceType: 'DELEGATION',
+      sourceId: todo.chatId ?? todo.sourceId ?? undefined,
+      sourcePersonId: person.id,
+      // 继承父 todo 的协作上下文,这样子 todo 完成时能回到原 chat 通知
+      chatId: todo.chatId,
+      sessionId: todo.sessionId,
+      projectId: todo.projectId,
+      // M1 委派树
+      parentTodoId: todo.id,
+      delegatedByPersonId: person.id,
+      interruptable: true,
+      dueAt: null,
+    })
+
+    // 4. 把子 todo.id 加入父 todo 的 waitingForTodoIds,并把父 todo 状态改为 waiting_for_subtasks
+    const currentWaiting = this.parseWaitingIds(todo.waitingForTodoIds)
+    const nextWaiting = currentWaiting.includes(sub.id) ? currentWaiting : [...currentWaiting, sub.id]
+    await this.store.updateTodo(todo.id, {
+      status: 'waiting_for_subtasks',
+      waitingForTodoIds: JSON.stringify(nextWaiting),
+    })
+
+    // 5. 在原 chat 中通报委派(让委派树对 CEO/同事可见)
+    if (todo.chatId) {
+      try {
+        await this.store.createChatMessage({
+          chatId: todo.chatId,
+          sessionId: todo.sessionId ?? null,
+          fromPersonId: person.id,
+          toPersonId: target.id,
+          content: `已把任务「${action.title}」派给 @${target.name} 处理。等他完成后我再继续主任务。`,
+          intent: 'RESULT_REPORT',  // 不触发对方 AI 自动回复(对方靠 IdleLoop 拾取新 todo)
+          mentionedIds: [target.id],
+          relayDepth: 0,
+        })
+        await this.store.touchChat(todo.chatId)
+      } catch (err: any) {
+        this.logger.warn(`[Executor] delegate notify chat failed: ${err?.message}`)
+      }
+    }
+
+    this.logger.log(`[Executor] delegate from=${person.name} to=${target.name} subTodo=${sub.id} parent=${todo.id}`)
+    return `Delegated "${action.title}" to ${target.name} (subtodo=${sub.id})`
+  }
+
+  /**
+   * M1 block: 任务因缺人/缺工具/缺信息无法继续 → 状态改为 blocked,沿委派树通知上游。
+   *
+   * 阻塞会沿 delegatedByPersonId 链路向上"冒泡":委派方看到子任务 blocked,
+   * 自己评估能否补缺;若也补不了就同样调用 block,继续向上,最终到 CEO。
+   *
+   * 这里只负责"标记+通知一层";向上冒泡由委派方 AI 在下一轮思考时自主决定。
+   */
+  private async handleBlock(
+    person: DbPersonWithRelations,
+    todo: DbTodo,
+    action: WorkerAction,
+  ): Promise<string> {
+    const reason = action.blockedReason ?? 'OTHER'
+    const detail = action.blockedDetail ?? action.reason ?? '(no detail)'
+
+    await this.store.updateTodo(todo.id, {
+      status: 'blocked',
+      blockedReason: reason,
+      blockedDetail: detail,
+    })
+    await this.personState.markIdle(person.id).catch(() => {})
+
+    // 通知委派方: 优先用 delegatedByPersonId,回退到 sourcePersonId
+    const upstream = todo.delegatedByPersonId ?? todo.sourcePersonId
+    if (upstream && todo.chatId) {
+      try {
+        const upstreamPerson = await this.store.findPersonBasic(upstream)
+        const reasonLabel: Record<string, string> = {
+          NEED_PERSON: '需要新增同事',
+          NEED_TOOL:   '需要新增工具',
+          NEED_INFO:   '缺少必要信息',
+          OTHER:       '其他阻塞',
+        }
+        const content = upstreamPerson
+          ? `@${upstreamPerson.name}，任务「${todo.title}」当前阻塞了。\n原因(${reasonLabel[reason] ?? reason}): ${detail}\n请决定:补充资源/同事后让我重试,或将此情况进一步上报。`
+          : `任务「${todo.title}」当前阻塞了。原因(${reasonLabel[reason] ?? reason}): ${detail}`
+        await this.store.createChatMessage({
+          chatId: todo.chatId,
+          sessionId: todo.sessionId ?? null,
+          fromPersonId: person.id,
+          toPersonId: upstream,
+          content,
+          intent: 'RESULT_REPORT',
+          mentionedIds: upstream ? [upstream] : [],
+          relayDepth: 0,
+        })
+        await this.store.touchChat(todo.chatId)
+      } catch (err: any) {
+        this.logger.warn(`[Executor] block notify failed: ${err?.message}`)
+      }
+    }
+
+    this.logger.log(`[Executor] block person=${person.name} todo="${todo.title}" reason=${reason} detail="${detail}"`)
+    return `Blocked: ${reason} - ${detail}`
+  }
+
+  /**
+   * M1: 加载同公司同事清单(用于 delegate / block 决策)。
+   *
+   * 实现细节:
+   *   - 优先用 workspace.companyId(任务有项目时一定一致)
+   *   - 没有 workspace 时回退到 person 的第一家公司
+   *   - 排除自己
+   *   - 排除自己未授权通信的(canCommunicate 已经按公司边界过滤)
+   *   - 仅 ACTIVE 的 person 列出
+   */
+  private async loadColleagues(
+    person: DbPersonWithRelations,
+    explicitCompanyId?: string,
+  ): Promise<Array<{ name: string; role: string; cognitiveType: string }>> {
+    try {
+      let companyId = explicitCompanyId
+      if (!companyId) {
+        const memberships = await this.store.findPersonCompanies(person.id)
+        if (memberships.length === 0) return []
+        companyId = memberships[0].companyId
+      }
+      const company = await this.store.findCompany(companyId)
+      if (!company) return []
+      const list: Array<{ name: string; role: string; cognitiveType: string }> = []
+      for (const m of (company.members ?? []) as Array<{ personId: string; person?: { name: string; role: string; cognitiveType: string; status: string } }>) {
+        if (m.personId === person.id) continue
+        const p = m.person
+        if (!p || p.status !== 'ACTIVE') continue
+        list.push({ name: p.name, role: p.role, cognitiveType: p.cognitiveType })
+      }
+      return list
+    } catch (err: any) {
+      this.logger.warn(`[Executor] loadColleagues failed: ${err?.message}`)
+      return []
+    }
+  }
+
+  /** 解析 waitingForTodoIds (JSON array string) → string[] */
+  private parseWaitingIds(raw: string | null | undefined): string[] {
+    if (!raw) return []
+    try {
+      const parsed = JSON.parse(raw)
+      return Array.isArray(parsed) ? parsed.filter(x => typeof x === 'string') : []
+    } catch {
+      return []
+    }
   }
 
   // ── 完成通知 ─────────────────────────────────────────────────────────────────

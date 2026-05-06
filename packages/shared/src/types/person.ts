@@ -69,7 +69,20 @@ export interface Skill {
 // 驱动 Worker 执行引擎的工作循环
 
 export type TodoSourceType = 'COMMAND' | 'DELEGATION' | 'REFLECTION' | 'SCHEDULE' | 'SELF'
-export type TodoStatus = 'pending' | 'in_progress' | 'done' | 'cancelled' | 'deferred' | 'waiting_reply'
+
+// M1: 新增 waiting_for_subtasks(delegate 后等子任务) / blocked(NEED_PERSON 等阻塞)
+export type TodoStatus =
+  | 'pending'
+  | 'in_progress'
+  | 'waiting_reply'
+  | 'waiting_for_subtasks'
+  | 'blocked'
+  | 'done'
+  | 'cancelled'
+  | 'deferred'
+
+/** M1: 阻塞原因枚举 */
+export type TodoBlockedReason = 'NEED_PERSON' | 'NEED_TOOL' | 'NEED_INFO' | 'OTHER'
 
 export interface TodoItem {
   id: string
@@ -90,6 +103,13 @@ export interface TodoItem {
   chatId?: string
   sessionId?: string
   projectId?: string
+
+  // M1: 委派树关联
+  parentTodoId?: string             // 父任务 ID(顶层任务无)
+  delegatedByPersonId?: string      // 派给我的人 ID(=parent.personId,便于直接通知)
+  waitingForTodoIds: string[]       // 我在等哪些子任务完成(仅 waiting_for_subtasks 有意义)
+  blockedReason?: TodoBlockedReason // 阻塞原因
+  blockedDetail?: string            // 阻塞详情(JSON 字符串,例 {roleNeeded:"frontend"})
 
   interruptable: boolean    // 执行中能否被更高优先级任务打断
   dueAt?: Date

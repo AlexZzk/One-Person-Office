@@ -282,15 +282,24 @@ export class FileStore extends IStore {
       .sort((a: any, b: any) => b.priority - a.priority || new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) as DbTodo[]
   }
 
+  async findTodoById(id: string): Promise<DbTodo | null> {
+    return (this.data.todos[id] as DbTodo | undefined) ?? null
+  }
+
   async createTodo(data: {
     personId: string; title: string; description?: string; priority: number;
     status: string; sourceType: string; sourceId?: string; sourcePersonId?: string | null;
     chatId?: string | null; sessionId?: string | null; projectId?: string | null;
+    parentTodoId?: string | null; delegatedByPersonId?: string | null;
+    waitingForTodoIds?: string; blockedReason?: string | null; blockedDetail?: string | null;
     interruptable: boolean; dueAt?: Date | null; waitingChatId?: string | null
   }): Promise<DbTodo> {
     const todo = {
       id: this.id(), description: null, sourceId: null, sourcePersonId: null, dueAt: null,
       chatId: null, sessionId: null, projectId: null,
+      // M1: 委派树字段默认值
+      parentTodoId: null, delegatedByPersonId: null, waitingForTodoIds: '[]',
+      blockedReason: null, blockedDetail: null,
       startedAt: null, completedAt: null, waitingChatId: null, ...data, createdAt: this.now(),
     }
     this.data.todos[todo.id] = todo
@@ -298,7 +307,11 @@ export class FileStore extends IStore {
     return todo
   }
 
-  async updateTodo(id: string, data: { status?: string; startedAt?: Date | null; completedAt?: Date | null; waitingChatId?: string | null }): Promise<DbTodo> {
+  async updateTodo(id: string, data: {
+    status?: string; startedAt?: Date | null; completedAt?: Date | null;
+    waitingChatId?: string | null;
+    waitingForTodoIds?: string; blockedReason?: string | null; blockedDetail?: string | null
+  }): Promise<DbTodo> {
     const todo = this.data.todos[id]
     if (!todo) throw new Error(`Todo ${id} not found`)
     Object.assign(todo, data)
