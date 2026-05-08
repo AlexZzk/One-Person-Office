@@ -77,6 +77,15 @@ export class CompanyController {
   }
 
   /**
+   * M2 看板聚合：成员活动 / 活跃项目 / open PR / 非终态 todo（含委派树字段）
+   * GET /companies/:id/dashboard
+   */
+  @Get(':id/dashboard')
+  getDashboard(@Param('id') id: string) {
+    return this.companyService.getDashboard(id)
+  }
+
+  /**
    * 更新公司信息
    * PATCH /companies/:id
    */

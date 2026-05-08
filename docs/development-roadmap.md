@@ -93,30 +93,36 @@
 
 ---
 
-### M2：委派树可视化 + 公司全局看板
+### M2：委派树可视化 + 公司全局看板 ✅ 已完成（2026-05-08）
 
 **目标**：CEO 视角能一眼看到"我的公司现在在干什么"。
 
-**内容**：
+**已实现**（详见 [m2-design.md](./architecture/m2-design.md)）：
 
-- **委派树视图**：从 CEO 最初命令长出的整棵任务树，点开任意节点能看到执行细节
-- **公司看板**：当前所有 active 项目、active 群聊、活跃 todo、阻塞点、PR 队列
-- **AI 活动流**：实时显示每个 AI 现在在做什么（基于 BehaviorLog）
-- **PR 跨公司汇总**已有，整合到看板入口
+- ✅ 后端单一聚合端点 `GET /companies/:id/dashboard`（含 `findTodosByPersonIds`）
+- ✅ 委派树（图形化，`@vue-flow/core`）：递归 BFS 布局 + 点击节点弹详情 dialog
+- ✅ 公司看板：5 个 summary card + 活跃项目 / PR 队列 / AI 活动流三栏 grid
+- ✅ AI 活动流：复用 `person.activityStatus + currentActivity`（worker-engine `PersonStateService` 维护）
+- ✅ 30s 轮询 + 手动刷新按钮 + 刷新状态指示
 
-**验收**：
-- CEO 在看板上能看到"公司 A 有 2 个项目在跑、PM 在等 Dev A 完成 3 个子任务、有 1 个 PR 待审核"
-- 点开任一 todo 能看到"我是因为 X 任务被派的"
+**未实现（推迟）**：
+- ❌ BehaviorLog 详细行为日志写入路径 — 推到 M3（与 AI Reviewer 一起做）
+- ❌ SSE 实时推送 — 30s 轮询够用，未来如需要再上
+- ❌ 委派树拖拽布局 — 自动布局够用
 
 ---
 
-### M2.5：Tool / Skill 系统重构
+### M2.5：Tool / Skill 系统重构 🔄 进行中（M2.5 子集已完成）
 
 **目标**：建立可扩展、低 token 消耗的"AI 能力配置中心"。
 
+**已完成（M2.5 子集，2026-05-08，commit `0a8cd2b`，net −1134 行）**：
+
+1. ✅ **删除旧 Capability**：旧 `Skill` 表 + 25 文件涉及代码全部清理（schema / 3 服务 store / DTO / mapper / service / controller / Web UI / API client）
+
 **内容**：
 
-1. **删除 Capability**：去掉旧 `Skill` 表（现存的"内在能力 + 熟练度"概念）。详细论证见会议记录；本质是装饰性数据，由 SOUL 和新 Skill 取代。
+1. ~~**删除 Capability**~~ ✅ 已完成
 2. **引入新 Skill（Claude Code 风格）**：
    - 每个 Skill = `<skillName>/SKILL.md` + 可选脚本/参考资料
    - 可挂载到 Person 或 Company
@@ -222,8 +228,8 @@
 | [architecture/collaboration-model.md](./architecture/collaboration-model.md) | M0 阶段定稿 |
 | [architecture/m0-design.md](./architecture/m0-design.md) | M0 阶段定稿 |
 | architecture/m1-design.md | M0 完成后写 |
-| architecture/m2-design.md | M1 完成后写 |
-| architecture/m2.5-design.md | M2 完成后写 |
+| [architecture/m2-design.md](./architecture/m2-design.md) | M2 阶段定稿 |
+| architecture/m2.5-design.md | M2 完成后写（M2.5 子集已完成） |
 | [architecture/system-design.md](./architecture/system-design.md) | Redis 章节标记搁置 |
 | [architecture/communication.md](./architecture/communication.md) | 大部分被 collaboration-model 取代，待清理 |
 | [architecture/workspace-flow.md](./architecture/workspace-flow.md) | 目录模型部分作废，PR 状态机保留 |

@@ -68,6 +68,66 @@ export class CompanyService {
     return toCompanyWithMembersDto(company)
   }
 
+  // ─── M2 Dashboard 聚合 ─────────────────────────────────────────────────────
+  // 一次返回 CEO 看板需要的全部数据,前端 30s 轮询。
+
+  async getDashboard(companyId: string) {
+    const company = await this.store.findCompany(companyId)
+    if (!company) throw new NotFoundException(`Company ${companyId} not found`)
+
+    const personIds = company.members.map((m) => m.personId)
+
+    const [projects, pushRequests, todos] = await Promise.all([
+      this.store.findProjects(companyId, 'active'),
+      this.store.listWorkspacePushRequests(companyId, 'open'),
+      this.store.findTodosByPersonIds(personIds, { excludeTerminal: true }),
+    ])
+
+    const members = company.members.map((m) => ({
+      personId: m.personId,
+      name: m.person?.name ?? m.personId,
+      role: m.role,
+      title: m.title ?? null,
+      // 活动状态(由 worker-engine PersonStateService 维护)
+      activityStatus: (m.person as any)?.activityStatus ?? 'offline',
+      currentActivity: (m.person as any)?.currentActivity ?? null,
+      isOnline: (m.person as any)?.isOnline ?? false,
+      lastSeenAt: (m.person as any)?.lastSeenAt ?? null,
+      cognitiveType: (m.person as any)?.cognitiveType ?? 'AI',
+    }))
+
+    return {
+      companyId,
+      companyName: company.name,
+      generatedAt: new Date(),
+      members,
+      projects: projects.map((p) => this.toProjectDto(p, 0)),
+      pushRequests: pushRequests.map((pr) => this.toWorkspacePushRequestDto(pr)),
+      todos: todos.map((t) => ({
+        id: t.id,
+        personId: t.personId,
+        title: t.title,
+        description: t.description,
+        priority: t.priority,
+        status: t.status,
+        sourceType: t.sourceType,
+        sourcePersonId: t.sourcePersonId,
+        chatId: t.chatId,
+        sessionId: t.sessionId,
+        projectId: t.projectId,
+        // M1 委派树字段
+        parentTodoId: t.parentTodoId,
+        delegatedByPersonId: t.delegatedByPersonId,
+        waitingForTodoIds: this.parseJsonArray(t.waitingForTodoIds),
+        blockedReason: t.blockedReason,
+        blockedDetail: t.blockedDetail,
+        createdAt: t.createdAt,
+        startedAt: t.startedAt,
+        completedAt: t.completedAt,
+      })),
+    }
+  }
+
   async update(id: string, dto: UpdateCompanyDto) {
     await this.assertExists(id)
     const company = await this.store.updateCompany(id, {

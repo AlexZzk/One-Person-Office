@@ -98,8 +98,18 @@
           >{{ t.label }}</button>
         </div>
 
+        <!-- ── 看板 tab ────────────────────────────────────────────────── -->
+        <CompanyDashboardTab
+          v-if="activeMainTab === 'dashboard'"
+          :data="dashboardData"
+          :loading="dashboardLoading"
+          :refreshing="dashboardRefreshing"
+          :last-fetched-at="dashboardLastFetchedAt"
+          @refresh="loadDashboard(true)"
+        />
+
         <!-- ── 成员 tab ────────────────────────────────────────────────── -->
-        <div v-if="activeMainTab === 'members'">
+        <div v-else-if="activeMainTab === 'members'">
           <div class="section-header">
             <h3 class="section-title">成员列表</h3>
             <div class="section-actions">
@@ -355,17 +365,19 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ArrowLeft, Delete, Edit, Plus, User, OfficeBuilding, Position, Close, ChatDotRound,
 } from '@element-plus/icons-vue'
 import { ElMessageBox, ElMessage } from 'element-plus'
 import AddMemberDialog from '@/components/company/AddMemberDialog.vue'
+import CompanyDashboardTab from '@/components/dashboard/CompanyDashboardTab.vue'
 import { useCompaniesStore } from '@/stores/companies'
 import { useIdentityStore } from '@/stores/identity'
 import {
   getOrCreateGroupChat,
+  getCompanyDashboard,
   listProjects,
   createProject,
   deleteProject,
@@ -375,6 +387,7 @@ import {
   deleteProjectFile,
   initWorkspace,
 } from '@/api/companies'
+import type { CompanyDashboardDTO } from '@/api/companies'
 import type { CompanyMemberDTO, ProjectDTO, ProjectFileEntryDTO } from '@claw/shared'
 
 const route         = useRoute()
@@ -433,8 +446,13 @@ async function handleInitWorkspace() {
 }
 
 // ── Workspace / Project state ────────────────────────────────────────────────
-const activeMainTab   = ref<'members' | 'workspace'>('members')
-const mainTabs: { key: 'members' | 'workspace'; label: string }[] = [{ key: 'members', label: '成员' }, { key: 'workspace', label: '工作空间' }]
+type MainTabKey = 'dashboard' | 'members' | 'workspace'
+const activeMainTab   = ref<MainTabKey>('dashboard')
+const mainTabs: { key: MainTabKey; label: string }[] = [
+  { key: 'dashboard', label: '看板' },
+  { key: 'members', label: '成员' },
+  { key: 'workspace', label: '工作空间' },
+]
 const projects        = ref<ProjectDTO[]>([])
 const loadingProjects = ref(false)
 const showCreateProject  = ref(false)
@@ -722,7 +740,34 @@ async function handleAddDoc() {
 
 watch(activeMainTab, (tab) => {
   if (tab === 'workspace') loadProjects()
+  if (tab === 'dashboard') loadDashboard(false)
 })
+
+// ── M2 Dashboard ────────────────────────────────────────────────────────────
+const dashboardData          = ref<CompanyDashboardDTO | null>(null)
+const dashboardLoading       = ref(false)        // true 时表示初次加载（尚无数据）
+const dashboardRefreshing    = ref(false)        // true 时表示后台正在刷新
+const dashboardLastFetchedAt = ref<number | null>(null)
+let dashboardTimer: ReturnType<typeof setInterval> | null = null
+
+async function loadDashboard(manual: boolean) {
+  const id = route.params.id as string
+  if (!id) return
+  if (dashboardData.value) {
+    dashboardRefreshing.value = true
+  } else {
+    dashboardLoading.value = true
+  }
+  try {
+    dashboardData.value = await getCompanyDashboard(id)
+    dashboardLastFetchedAt.value = Date.now()
+  } catch (err: any) {
+    if (manual) ElMessage.error(`加载看板失败：${err?.message ?? err}`)
+  } finally {
+    dashboardLoading.value = false
+    dashboardRefreshing.value = false
+  }
+}
 
 onMounted(async () => {
   loading.value = true
@@ -731,6 +776,16 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
+  // 默认 tab 是 dashboard，立即加载一次 + 启动 30s 轮询
+  loadDashboard(false)
+  dashboardTimer = setInterval(() => {
+    if (activeMainTab.value === 'dashboard') loadDashboard(false)
+  }, 30_000)
+})
+
+onUnmounted(() => {
+  if (dashboardTimer) clearInterval(dashboardTimer)
+  dashboardTimer = null
 })
 </script>
 

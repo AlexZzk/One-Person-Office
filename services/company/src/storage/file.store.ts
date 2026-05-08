@@ -242,6 +242,19 @@ export class FileStore extends IStore {
       .sort((a: any, b: any) => b.priority - a.priority || new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) as DbTodo[]
   }
 
+  async findTodosByPersonIds(
+    personIds: string[],
+    opts?: { excludeTerminal?: boolean },
+  ): Promise<DbTodo[]> {
+    if (!personIds.length) return []
+    const ids = new Set(personIds)
+    const terminal = new Set(['done', 'cancelled', 'deferred'])
+    return Object.values(this.data.todos)
+      .filter((t: any) => ids.has(t.personId))
+      .filter((t: any) => (opts?.excludeTerminal ? !terminal.has(t.status) : true))
+      .sort((a: any, b: any) => b.priority - a.priority || new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) as DbTodo[]
+  }
+
   async createTodo(data: {
     personId: string; title: string; description?: string; priority: number;
     status: string; sourceType: string; sourceId?: string; sourcePersonId?: string | null;

@@ -181,6 +181,21 @@ export class PrismaStore extends IStore {
     }) as unknown as DbTodo[]
   }
 
+  async findTodosByPersonIds(
+    personIds: string[],
+    opts?: { excludeTerminal?: boolean },
+  ): Promise<DbTodo[]> {
+    if (!personIds.length) return []
+    const terminal = ['done', 'cancelled', 'deferred']
+    return this.db.todoItem.findMany({
+      where: {
+        personId: { in: personIds },
+        ...(opts?.excludeTerminal ? { status: { notIn: terminal } } : {}),
+      },
+      orderBy: [{ priority: 'desc' }, { createdAt: 'asc' }],
+    }) as unknown as DbTodo[]
+  }
+
   async createTodo(data: {
     personId: string; title: string; description?: string; priority: number;
     status: string; sourceType: string; sourceId?: string; sourcePersonId?: string | null;

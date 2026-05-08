@@ -38,6 +38,56 @@ export function getCompany(id: string) {
   return client.get<CompanyDTO & { members: CompanyMemberDTO[] }>(`/companies/${id}`).then((r) => r.data)
 }
 
+// ─── M2 Dashboard ─────────────────────────────────────────────────────────────
+
+export interface DashboardMember {
+  personId: string
+  name: string
+  role: string
+  title: string | null
+  activityStatus: string  // 'idle' | 'busy' | 'reflecting' | 'wandering' | 'offline'
+  currentActivity: string | null
+  isOnline: boolean
+  lastSeenAt: string | null
+  cognitiveType: 'AI' | 'ROBOT' | 'HUMAN'
+}
+
+export interface DashboardTodo {
+  id: string
+  personId: string
+  title: string
+  description: string | null
+  priority: number
+  status: string
+  sourceType: string
+  sourcePersonId: string | null
+  chatId: string | null
+  sessionId: string | null
+  projectId: string | null
+  parentTodoId: string | null
+  delegatedByPersonId: string | null
+  waitingForTodoIds: string[]
+  blockedReason: string | null
+  blockedDetail: string | null
+  createdAt: string
+  startedAt: string | null
+  completedAt: string | null
+}
+
+export interface CompanyDashboardDTO {
+  companyId: string
+  companyName: string
+  generatedAt: string
+  members: DashboardMember[]
+  projects: ProjectDTO[]
+  pushRequests: WorkspacePushRequestDTO[]
+  todos: DashboardTodo[]
+}
+
+export function getCompanyDashboard(companyId: string) {
+  return client.get<CompanyDashboardDTO>(`/companies/${companyId}/dashboard`).then((r) => r.data)
+}
+
 export function createCompany(dto: CreateCompanyDTO) {
   return client.post<CompanyDTO>('/companies', dto).then((r) => r.data)
 }

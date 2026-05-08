@@ -75,6 +75,11 @@ export abstract class IStore {
   abstract findTodos(personId: string, status?: string): Promise<DbTodo[]>
   /** M1: 按 todoId 查找单条 todo (用于委派树:子 todo 完成时反查父 todo) */
   abstract findTodoById(id: string): Promise<DbTodo | null>
+  /** M2: 批量按 personIds 查 todos (用于公司看板) — 可选过滤掉终态 */
+  abstract findTodosByPersonIds(
+    personIds: string[],
+    opts?: { excludeTerminal?: boolean },
+  ): Promise<DbTodo[]>
   abstract createTodo(data: {
     personId: string
     title: string
