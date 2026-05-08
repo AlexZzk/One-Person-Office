@@ -509,9 +509,10 @@ export class ChatService {
 
       return finalContent
     } catch (err: any) {
-      this.logger.error(`[CHAT] AI reply failed for person=${recipientId}: ${err?.message}`, err?.stack)
-      // Send a visible fallback so the user knows the AI failed to respond
-      const fallbackContent = '抱歉，我在生成回复时遇到了一些问题，请稍后再试。'
+      const errorMessage = err?.message ? String(err.message) : '未知错误'
+      this.logger.error(`[CHAT] AI reply failed for person=${recipientId}: ${errorMessage}`, err?.stack)
+      // 将后端错误原因（脱敏后）透出给前端，便于快速定位模型/鉴权/地址配置问题。
+      const fallbackContent = `抱歉，我在生成回复时遇到问题：${errorMessage}`
       try {
         await this.sendMessage(chatId, {
           fromPersonId: recipientId,

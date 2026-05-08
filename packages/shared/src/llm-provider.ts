@@ -200,6 +200,8 @@ export class CustomProvider implements LLMProvider {
           model: params.model,
           max_tokens: params.maxTokens ?? DEFAULT_MAX_TOKENS,
           messages,
+          // 显式关闭流式，避免部分网关返回 SSE 导致 JSON 解析失败
+          stream: false,
         }
         // 仅打印“是否启用 x-auth-token”，不打印明文 token，便于排查鉴权配置
         console.info(`[CustomProvider] request ${endpoint} | x-auth-token=${this.options.authToken ? 'configured' : 'absent'}`)
@@ -215,7 +217,7 @@ export class CustomProvider implements LLMProvider {
           )
         }
 
-        const data = JSON.parse(raw.body) as {
+        const data = this.parseOpenAICompatibleResponse(raw.body, endpoint) as {
           choices?: Array<{ message?: { content?: string | null }; finish_reason?: string | null }>
           usage?: { prompt_tokens?: number; completion_tokens?: number }
         }
@@ -241,6 +243,52 @@ export class CustomProvider implements LLMProvider {
     throw new Error(`Custom provider request failed after ${candidateUrls.length} attempt(s): ${message}`)
   }
 
+
+  private parseOpenAICompatibleResponse(rawBody: string, endpoint: string): {
+    choices?: Array<{ message?: { content?: string | null }; finish_reason?: string | null }>
+    usage?: { prompt_tokens?: number; completion_tokens?: number }
+  } {
+    const body = rawBody.trim()
+
+    // 标准 JSON 响应
+    if (!body.startsWith('data:')) {
+      return JSON.parse(body)
+    }
+
+    // SSE 响应兼容：拼接每个 data: 行中的 JSON 片段（忽略 [DONE]）
+    let mergedContent = ''
+    let finishReason: string | null = null
+    let promptTokens: number | undefined
+    let completionTokens: number | undefined
+
+    const lines = body.split(/\r?\n/)
+    for (const line of lines) {
+      const trimmed = line.trim()
+      if (!trimmed.startsWith('data:')) continue
+      const dataPart = trimmed.slice(5).trim()
+      if (!dataPart || dataPart === '[DONE]') continue
+
+      const chunk = JSON.parse(dataPart) as any
+      const choice = chunk?.choices?.[0]
+      if (choice?.delta?.content) mergedContent += String(choice.delta.content)
+      if (choice?.message?.content && !mergedContent) mergedContent = String(choice.message.content)
+      if (choice?.finish_reason !== undefined && choice?.finish_reason !== null) finishReason = String(choice.finish_reason)
+
+      if (chunk?.usage) {
+        promptTokens = chunk.usage.prompt_tokens ?? promptTokens
+        completionTokens = chunk.usage.completion_tokens ?? completionTokens
+      }
+    }
+
+    if (!mergedContent && finishReason == null) {
+      throw new Error(`Invalid SSE response from ${endpoint}: no content chunks`)
+    }
+
+    return {
+      choices: [{ message: { content: mergedContent || null }, finish_reason: finishReason }],
+      usage: { prompt_tokens: promptTokens, completion_tokens: completionTokens },
+    }
+  }
   private async postJson(
     endpoint: string,
     payload: unknown,
