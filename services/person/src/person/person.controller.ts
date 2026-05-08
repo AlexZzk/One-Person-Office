@@ -12,10 +12,8 @@ import {
 import { PersonService } from './person.service'
 import { CreatePersonDto } from './dto/create-person.dto'
 import {
-  AddSkillDto,
   UpdateCognitionDto,
   UpdatePersonDto,
-  UpdateSkillDto,
 } from './dto/update-person.dto'
 import { ToolService } from '../tool/tool.service'
 import { CompanyService } from '../company/company.service'
@@ -162,50 +160,6 @@ export class PersonController {
   @HttpCode(204)
   removeSoulProfile(@Param('id') id: string) {
     return this.personService.removeSoulProfile(id)
-  }
-
-  // ─── Skills 管理 ──────────────────────────────────────────────────────────
-
-  /**
-   * 获取 Person 的技能列表
-   * GET /persons/:id/skills
-   */
-  @Get(':id/skills')
-  getSkills(@Param('id') id: string) {
-    return this.personService.getSkills(id)
-  }
-
-  /**
-   * 添加技能
-   * POST /persons/:id/skills
-   */
-  @Post(':id/skills')
-  @HttpCode(201)
-  addSkill(@Param('id') id: string, @Body() dto: AddSkillDto) {
-    return this.personService.addSkill(id, dto)
-  }
-
-  /**
-   * 更新技能（熟练度 / 描述）
-   * PATCH /persons/:id/skills/:skillId
-   */
-  @Patch(':id/skills/:skillId')
-  updateSkill(
-    @Param('id') id: string,
-    @Param('skillId') skillId: string,
-    @Body() dto: UpdateSkillDto,
-  ) {
-    return this.personService.updateSkill(id, skillId, dto)
-  }
-
-  /**
-   * 删除技能
-   * DELETE /persons/:id/skills/:skillId
-   */
-  @Delete(':id/skills/:skillId')
-  @HttpCode(204)
-  removeSkill(@Param('id') id: string, @Param('skillId') skillId: string) {
-    return this.personService.removeSkill(id, skillId)
   }
 
   // ─── TodoItems ────────────────────────────────────────────────────────────

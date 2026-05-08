@@ -26,7 +26,6 @@ import type {
   DbPersonToolAuth,
   DbPersonWithRelations,
   DbReflectionRecord,
-  DbSkill,
   DbTodo,
   DbTool,
   DbWorkspaceCommit,
@@ -38,7 +37,7 @@ import type {
   UpsertToolInput,
 } from './types'
 
-const PERSON_INCLUDE = { skills: true, cognition: true } as const
+const PERSON_INCLUDE = { cognition: true } as const
 
 @Injectable()
 export class PrismaStore extends IStore {
@@ -74,9 +73,6 @@ export class PrismaStore extends IStore {
         personality: input.personality,
         values: input.values,
         communicationStyle: input.communicationStyle,
-        skills: input.skills?.length
-          ? { create: input.skills.map(s => ({ name: s.name, type: s.type, proficiency: s.proficiency, description: s.description })) }
-          : undefined,
         cognition: input.cognition
           ? { create: { mode: input.cognition.mode, llmProvider: input.cognition.llmProvider, llmModel: input.cognition.llmModel, llmToken: input.cognition.llmToken, ruleConfig: input.cognition.ruleConfig } as any }
           : undefined,
@@ -168,28 +164,6 @@ export class PrismaStore extends IStore {
 
   async deleteCognition(personId: string): Promise<void> {
     await this.db.cognition.delete({ where: { personId } })
-  }
-
-  // ── Skills ─────────────────────────────────────────────────────────────────
-
-  async findSkills(personId: string): Promise<DbSkill[]> {
-    return this.db.skill.findMany({ where: { personId }, orderBy: { acquiredAt: 'asc' } }) as unknown as DbSkill[]
-  }
-
-  async createSkill(data: { personId: string; name: string; type: string; proficiency: number; description?: string }): Promise<DbSkill> {
-    return this.db.skill.create({ data }) as unknown as DbSkill
-  }
-
-  async updateSkill(id: string, data: { proficiency?: number; description?: string }): Promise<DbSkill> {
-    return this.db.skill.update({ where: { id }, data }) as unknown as DbSkill
-  }
-
-  async deleteSkill(id: string): Promise<void> {
-    await this.db.skill.delete({ where: { id } })
-  }
-
-  async findSkill(id: string, personId: string): Promise<DbSkill | null> {
-    return this.db.skill.findFirst({ where: { id, personId } }) as unknown as DbSkill | null
   }
 
   // ── Todos ──────────────────────────────────────────────────────────────────
@@ -715,7 +689,6 @@ export class PrismaStore extends IStore {
         chatId:      input.chatId ?? null,
         summary:     input.summary,
         insights:    JSON.stringify(input.insights),
-        skillDeltas: JSON.stringify(input.skillDeltas),
         rawOutput:   input.rawOutput ?? null,
       },
     })

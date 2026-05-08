@@ -389,60 +389,6 @@
           </section>
         </div>
 
-        <!-- ── 技能 tab ─────────────────────────────────────────────── -->
-        <div v-else-if="activeTab === 'skills'" class="tab-skills">
-          <div class="skills-header">
-            <span class="skills-count">{{ person.skills.length }} 项技能</span>
-            <el-button :icon="Plus" size="small" type="primary" @click="openAddSkill">添加技能</el-button>
-          </div>
-
-          <div v-if="!person.skills.length" class="skills-empty">
-            <el-empty description="还没有技能" :image-size="60" />
-          </div>
-
-          <div v-else class="skills-grid">
-            <div
-              v-for="skill in person.skills"
-              :key="skill.id"
-              class="skill-card"
-            >
-              <div class="skill-card-top">
-                <div class="skill-meta">
-                  <span class="skill-name">{{ skill.name }}</span>
-                  <el-tag size="small" :type="skillTypeTagType(skill.type)" class="skill-type-tag">
-                    {{ skillTypeLabel(skill.type) }}
-                  </el-tag>
-                </div>
-                <el-button :icon="Edit" text size="small" class="skill-edit-btn" @click="openEditSkill(skill)" />
-              </div>
-
-              <!-- Proficiency ring + bar -->
-              <div class="skill-proficiency">
-                <div class="prof-bar-wrap">
-                  <div class="prof-bar-bg">
-                    <div
-                      class="prof-bar-fill"
-                      :style="{ width: skill.proficiency + '%', background: proficiencyColor(skill.proficiency) }"
-                    />
-                  </div>
-                  <span class="prof-pct" :style="{ color: proficiencyColor(skill.proficiency) }">
-                    {{ skill.proficiency }}%
-                  </span>
-                </div>
-                <div class="prof-label" :style="{ color: proficiencyColor(skill.proficiency) }">
-                  {{ proficiencyText(skill.proficiency) }}
-                </div>
-              </div>
-
-              <p v-if="skill.description" class="skill-desc">{{ skill.description }}</p>
-
-              <div class="skill-card-footer">
-                <span class="skill-date">获得于 {{ formatDate(skill.acquiredAt) }}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
         <!-- ── 工具 tab ─────────────────────────────────────────────── -->
         <div v-else-if="activeTab === 'tools'" class="tab-tools">
           <div class="tools-tab-header">
@@ -535,13 +481,6 @@
       v-model="showCognitionEdit"
       :person="person"
       @updated="refreshPerson"
-    />
-    <SkillEditDialog
-      v-model="showSkillEdit"
-      :person-id="selectedId"
-      :skill="editingSkill"
-      @saved="refreshPerson"
-      @deleted="refreshPerson"
     />
     <CreatePersonDialog v-model="showCreate" @created="onCreated" />
 
@@ -649,20 +588,19 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Plus, Search, ArrowLeft, Delete, Edit, Setting, ChatDotRound } from '@element-plus/icons-vue'
+import { Plus, Search, ArrowLeft, Delete, Setting, ChatDotRound } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import PersonCard from '@/components/person/PersonCard.vue'
 import PersonAvatar from '@/components/person/PersonAvatar.vue'
 import CreatePersonDialog from '@/components/person/CreatePersonDialog.vue'
 import CognitionEditDialog from '@/components/person/CognitionEditDialog.vue'
-import SkillEditDialog from '@/components/person/SkillEditDialog.vue'
 import EditPersonForm from '@/components/person/EditPersonForm.vue'
 import TodoList from '@/components/person/TodoList.vue'
 import { usePersonsStore } from '@/stores/persons'
 import { cogTypeLabel } from '@/utils/misc'
 import { listPersonTools, listTools, grantToolToPerson, revokeToolFromPerson } from '@/api/tools'
 import { getSoulProfile, saveSoulProfile, generateSoulProfile, deleteSoulProfile } from '@/api/persons'
-import type { PersonDTO, Skill, ToolDTO, PersonToolDTO } from '@claw/shared'
+import type { PersonDTO, ToolDTO, PersonToolDTO } from '@claw/shared'
 
 const route  = useRoute()
 const router = useRouter()
@@ -701,8 +639,6 @@ const sidebarFilter  = ref('all')
 const detailLoading  = ref(false)
 const activeTab      = ref('info')
 const showCognitionEdit = ref(false)
-const showSkillEdit  = ref(false)
-const editingSkill   = ref<Skill | null>(null)
 
 const sidebarFilterTabs = [
   { value: 'all',   label: '全部' },
@@ -734,7 +670,6 @@ const person = computed(() =>
 const detailTabs = [
   { key: 'info',      label: '资料',    icon: '📋' },
   { key: 'soul',      label: 'SOUL',   icon: '🧠' },
-  { key: 'skills',    label: '技能',    icon: '⚡' },
   { key: 'tools',     label: '工具',    icon: '🔧' },
   { key: 'settings',  label: '配置',    icon: '⚙️' },
   { key: 'todos',     label: '待办',    icon: '✅' },
@@ -1216,37 +1151,6 @@ function onCreated(p: PersonDTO) {
   router.push(`/persons/${p.id}`)
 }
 
-// ── Skills ───────────────────────────────────────────────────────────────────
-function openAddSkill() {
-  editingSkill.value = null
-  showSkillEdit.value = true
-}
-function openEditSkill(skill: Skill) {
-  editingSkill.value = skill
-  showSkillEdit.value = true
-}
-
-function proficiencyColor(p: number) {
-  if (p >= 80) return '#22C55E'
-  if (p >= 60) return '#5E6AD2'
-  if (p >= 40) return '#F59E0B'
-  return '#EF4444'
-}
-function proficiencyText(p: number) {
-  if (p >= 80) return '专家级'
-  if (p >= 60) return '熟练'
-  if (p >= 40) return '入门'
-  return '初学'
-}
-
-const skillTypeLabel = (type: string) =>
-  ({ TECHNICAL: '技术', SOFT: '软技能', DOMAIN: '领域', TOOL: '工具',
-     technical: '技术', domain: '领域', communication: '沟通', management: '管理', creative: '创意' })[type] ?? type
-
-const skillTypeTagType = (type: string) =>
-  ({ TECHNICAL: '', SOFT: 'success', DOMAIN: 'warning', TOOL: 'info',
-     technical: '', domain: 'warning', communication: 'success', management: 'danger', creative: 'info' })[type] ?? ''
-
 function formatDate(date: Date | string) {
   return new Date(date).toLocaleDateString('zh-CN', { year: 'numeric', month: 'short', day: 'numeric' })
 }
@@ -1698,117 +1602,6 @@ onUnmounted(() => {
 
 @media (max-width: 900px) {
   .soul-visual-grid { grid-template-columns: 1fr; }
-}
-
-/* ── Tab: 技能 ───────────────────────────────────────────────────────────── */
-.tab-skills { max-width: 900px; }
-
-.skills-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--space-5);
-}
-.skills-count {
-  font-size: 13px;
-  color: var(--color-text-secondary);
-}
-
-.skills-empty {
-  text-align: center;
-  padding: var(--space-10) 0;
-}
-
-.skills-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: var(--space-4);
-}
-
-.skill-card {
-  background: var(--color-bg-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: var(--space-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  transition: box-shadow var(--transition-fast), border-color var(--transition-fast);
-}
-.skill-card:hover {
-  box-shadow: var(--shadow-sm);
-  border-color: var(--color-border-hover, #d1d5db);
-}
-
-.skill-card-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-.skill-meta {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  flex: 1;
-}
-.skill-name {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.skill-type-tag { font-size: 11px !important; flex-shrink: 0; }
-.skill-edit-btn { flex-shrink: 0; opacity: 0; transition: opacity var(--transition-fast); }
-.skill-card:hover .skill-edit-btn { opacity: 1; }
-
-.skill-proficiency { display: flex; flex-direction: column; gap: 4px; }
-.prof-bar-wrap { display: flex; align-items: center; gap: var(--space-2); }
-.prof-bar-bg {
-  flex: 1;
-  height: 6px;
-  background: var(--color-border-light);
-  border-radius: var(--radius-full);
-  overflow: hidden;
-}
-.prof-bar-fill {
-  height: 100%;
-  border-radius: var(--radius-full);
-  transition: width 0.4s ease;
-}
-.prof-pct {
-  font-size: 12px;
-  font-weight: 600;
-  width: 34px;
-  text-align: right;
-  flex-shrink: 0;
-}
-.prof-label {
-  font-size: 11px;
-  font-weight: 500;
-  text-align: right;
-}
-
-.skill-desc {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  line-height: 1.5;
-  margin: 0;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.skill-card-footer {
-  margin-top: auto;
-}
-.skill-date {
-  font-size: 11px;
-  color: var(--color-text-tertiary);
 }
 
 /* ── Tab: 配置 ───────────────────────────────────────────────────────────── */

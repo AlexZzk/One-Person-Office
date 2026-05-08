@@ -26,7 +26,6 @@ import type {
   DbPersonWithRelations,
   DbProject,
   DbReflectionRecord,
-  DbSkill,
   DbTodo,
   DbTool,
   DbWorkspaceCommit,
@@ -71,13 +70,6 @@ export abstract class IStore {
     update: CognitionUpdateInput,
   ): Promise<DbCognition>
   abstract deleteCognition(personId: string): Promise<void>
-
-  // ── Skills ─────────────────────────────────────────────────────────────────
-  abstract findSkills(personId: string): Promise<DbSkill[]>
-  abstract createSkill(data: { personId: string; name: string; type: string; proficiency: number; description?: string }): Promise<DbSkill>
-  abstract updateSkill(id: string, data: { proficiency?: number; description?: string }): Promise<DbSkill>
-  abstract deleteSkill(id: string): Promise<void>
-  abstract findSkill(id: string, personId: string): Promise<DbSkill | null>
 
   // ── Todos ──────────────────────────────────────────────────────────────────
   abstract findTodos(personId: string, status?: string): Promise<DbTodo[]>
@@ -254,7 +246,7 @@ export abstract class IStore {
 
   // ── Reflection (Phase E3) ──────────────────────────────────────────────────
 
-  /** Persist a reflection record (summary + insights + skill deltas). */
+  /** Persist a reflection record (summary + insights). */
   abstract createReflectionRecord(input: CreateReflectionRecordInput): Promise<DbReflectionRecord>
 
   /** List reflection records for a person, newest first. */

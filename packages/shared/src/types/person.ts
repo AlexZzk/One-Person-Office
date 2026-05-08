@@ -2,10 +2,9 @@
  * Person 模块共享类型
  * 前端与后端共用同一套类型定义，避免不同步
  *
- * Person 完整结构由 8 个独立系统组成：
+ * Person 完整结构由 7 个独立系统组成（M2.5: 旧 Capability 概念已废弃，未来 Skill 走 Claude-Code 风格 SKILL.md 包按需注入）：
  *   Identity    → 这个人「叫什么、是谁」（客观事实）
  *   SOUL        → 这个人「是什么样的人」（性格核心，驱动 AI Persona）
- *   Capability  → 这个人「能做什么」（技能与熟练度）
  *   Memory      → 这个人「记得什么」（对话历史、情节记忆）
  *   Reflection  → 这个人「如何成长」（反思与经验积累）
  *   Relationship→ 这个人「认识谁」（协作关系与信任度）
@@ -46,22 +45,6 @@ export interface PersonSOUL {
   personality: string[]     // 性格标签，如 ["严谨", "好奇", "直率"]
   values: string[]          // 核心价值观，如 ["效率优先", "诚实反馈"]
   communicationStyle?: string // 沟通风格，如 "简洁直接，不拐弯抹角"
-}
-
-// ─── Capability（能力）───────────────────────────────────────────────────────
-// 回答「这个人能做什么」
-// Skill（技能）≠ Tool（工具）：Skill 是内在能力，Tool 是外部独立资产
-
-export type SkillType = 'technical' | 'domain' | 'communication' | 'management' | 'creative'
-
-export interface Skill {
-  id: string
-  name: string
-  type: SkillType
-  proficiency: number       // 0-100，由 Reflection 系统动态更新
-  description?: string
-  acquiredAt: Date
-  updatedAt: Date
 }
 
 // ─── Action（行动）── TodoList ────────────────────────────────────────────────
@@ -201,7 +184,6 @@ export interface PersonDTO {
   reflectionEnabled: boolean    // Phase E3: 是否在 Session 结束后自动反思
   identity: PersonIdentity      // 身份标识
   soul: PersonSOUL              // 灵魂性格
-  skills: Skill[]               // 能力层
   cognition?: Cognition         // 认知驱动（HUMAN 类型无此字段）
   state: PersonState            // 当前状态
   // Memory / Reflection / Relationship / Action 通过各自 API 单独访问
@@ -248,14 +230,12 @@ export interface CreatePersonDTO {
   cognitiveType: CognitiveType
   identity: PersonIdentity
   soul: PersonSOUL
-  skills?: Array<Omit<Skill, 'id' | 'acquiredAt' | 'updatedAt'>>
   cognition?: CognitionInput
 }
 
 export interface UpdatePersonDTO {
   identity?: Partial<PersonIdentity>
   soul?: Partial<PersonSOUL>
-  skills?: Array<Omit<Skill, 'id' | 'acquiredAt' | 'updatedAt'>>
   cognition?: CognitionInput
   memoryEnabled?: boolean       // Phase E2: 启用/禁用情节记忆检索
   reflectionEnabled?: boolean   // Phase E3: 启用/禁用自动反思

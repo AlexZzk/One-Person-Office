@@ -3,37 +3,33 @@
  *
  * 职责：
  *   Session 关闭（或 Todo 完成）后，让 AI Person 对刚发生的事情进行反思，
- *   提炼出有价值的经验与洞察，并推动技能成长。
+ *   提炼出有价值的经验与洞察。
  *
- * 输出三样东西：
+ * 输出两样东西：
  *   1. ReflectionRecord — 反思记录（可查询、可审计）
- *   2. 技能熟练度更新   — 锻炼到的技能自然成长（慢速 EMA，符合现实）
- *   3. 情节记忆写入     — insights 以"reflection"类型存入 episodic_memories
+ *   2. 情节记忆写入     — insights 以"reflection"类型存入 episodic_memories
  *                         （仅在 memoryEnabled=true 且 pgvector 可用时）
  *
  * 设计原则：
  *   - 记忆存的是"学到了什么"，不是"发生了什么"
- *   - 技能成长慢而真实：每次锻炼只增长 10% 的熟练度差距
  *   - 所有操作异步、不阻塞主流程；任何失败仅记录日志
- *   - 与 memoryEnabled 独立：reflectionEnabled=true 触发反思+技能更新；
+ *   - 与 memoryEnabled 独立：reflectionEnabled=true 触发反思；
  *     memoryEnabled=true 决定反思产出的 insights 是否写入向量记忆
+ *
+ * M2.5: 删除了基于旧 Skill 表的技能成长机制(applySkillDeltas + skillAssessments)。
+ *       未来 Skill（Claude-Code 风格 SKILL.md 包）的"自我更新"在 M5+ 重做。
  */
 
 import { Inject, Injectable, Logger } from '@nestjs/common'
 import { IStore } from '../storage/store.interface'
 import { EmbeddingService } from '../memory/embedding.service'
 import { createLLMProvider } from '@claw/shared'
-import type { DbCognition, SkillDelta } from '../storage/types'
+import type { DbCognition } from '../storage/types'
 
 // LLM 输出的反思结构
 interface ReflectionOutput {
   summary: string
   insights: string[]
-  skillAssessments: Array<{
-    skillName: string
-    exercisedLevel: number  // 0-100，LLM 对本次发挥质量的评估
-    reason: string
-  }>
 }
 
 @Injectable()
@@ -83,9 +79,6 @@ export class ReflectionService {
       const output = await this.generateReflection(person, cognition, transcript)
       if (!output) return
 
-      // 应用技能成长
-      const skillDeltas = await this.applySkillDeltas(personId, output.skillAssessments)
-
       // 持久化反思记录
       const record = await this.store.createReflectionRecord({
         personId,
@@ -94,14 +87,12 @@ export class ReflectionService {
         chatId: chatId ?? null,
         summary:     output.summary,
         insights:    output.insights,
-        skillDeltas,
         rawOutput:   JSON.stringify(output),
       })
 
       this.logger.log(
         `[Reflection] done person=${personId} source=${sourceType}:${sourceId} ` +
-        `insights=${output.insights.length} skillDeltas=${skillDeltas.filter(d => d.delta > 0).length} ` +
-        `recordId=${record.id}`,
+        `insights=${output.insights.length} recordId=${record.id}`,
       )
 
       // 将 insights 写入情节记忆（需要 memoryEnabled + pgvector）
@@ -125,7 +116,6 @@ export class ReflectionService {
       chatId:      r.chatId,
       summary:     r.summary,
       insights:    this.parseJson<string[]>(r.insights, []),
-      skillDeltas: this.parseJson<SkillDelta[]>(r.skillDeltas, []),
       createdAt:   r.createdAt,
     }))
   }
@@ -183,14 +173,10 @@ export class ReflectionService {
       `Please reflect on this conversation and respond with a JSON object in this exact format:\n` +
       `{\n` +
       `  "summary": "1-2 sentence factual description of what happened",\n` +
-      `  "insights": ["key learning or experience worth remembering", "..."],\n` +
-      `  "skillAssessments": [\n` +
-      `    {"skillName": "exact skill name from your profile", "exercisedLevel": 0-100, "reason": "why"}\n` +
-      `  ]\n` +
+      `  "insights": ["key learning or experience worth remembering", "..."]\n` +
       `}\n\n` +
       `Guidelines:\n` +
       `- insights should be actionable lessons, not just summaries (2-4 items)\n` +
-      `- skillAssessments: only include skills you actually exercised; exercisedLevel reflects your performance quality this time\n` +
       `- Be honest and specific in your self-assessment`
 
     try {
@@ -219,65 +205,12 @@ export class ReflectionService {
       // 基础校验
       if (typeof parsed.summary !== 'string') return null
       if (!Array.isArray(parsed.insights)) parsed.insights = []
-      if (!Array.isArray(parsed.skillAssessments)) parsed.skillAssessments = []
 
       return parsed
     } catch (err: any) {
       this.logger.warn(`[Reflection] LLM call failed: ${err?.message}`)
       return null
     }
-  }
-
-  // ── 技能成长应用 ──────────────────────────────────────────────────────────
-
-  private async applySkillDeltas(
-    personId: string,
-    assessments: ReflectionOutput['skillAssessments'],
-  ): Promise<SkillDelta[]> {
-    if (!assessments.length) return []
-
-    const skills = await this.store.findSkills(personId)
-    const deltas: SkillDelta[] = []
-
-    for (const assessment of assessments) {
-      // 模糊匹配技能名称（不区分大小写，支持部分匹配）
-      const skill = skills.find(s =>
-        s.name.toLowerCase() === assessment.skillName.toLowerCase() ||
-        s.name.toLowerCase().includes(assessment.skillName.toLowerCase()) ||
-        assessment.skillName.toLowerCase().includes(s.name.toLowerCase()),
-      )
-
-      if (!skill) {
-        this.logger.debug(`[Reflection] skill not found: "${assessment.skillName}", skip`)
-        continue
-      }
-
-      const exercisedLevel = Math.max(0, Math.min(100, assessment.exercisedLevel))
-      const currentProficiency = skill.proficiency
-
-      // 慢速 EMA：只在表现高于当前水平时才成长，每次最多增长差距的 10%
-      const rawGrowth = Math.max(0, exercisedLevel - currentProficiency) * 0.1
-      const delta = Math.round(rawGrowth * 10) / 10  // 保留1位小数
-      const newProficiency = Math.min(100, Math.round((currentProficiency + delta) * 10) / 10)
-
-      if (delta > 0) {
-        await this.store.updateSkill(skill.id, { proficiency: newProficiency })
-        this.logger.log(
-          `[Reflection] skill "${skill.name}" ${currentProficiency} → ${newProficiency} (+${delta})`,
-        )
-      }
-
-      deltas.push({
-        skillId:        skill.id,
-        skillName:      skill.name,
-        oldProficiency: currentProficiency,
-        newProficiency,
-        delta,
-        reason:         assessment.reason,
-      })
-    }
-
-    return deltas
   }
 
   // ── 将 insights 写入情节记忆 ──────────────────────────────────────────────

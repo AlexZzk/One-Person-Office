@@ -59,28 +59,6 @@ export function deleteSoulProfile(personId: string) {
   return client.delete(`/persons/${personId}/soul-profile`)
 }
 
-// ─── Skills ───────────────────────────────────────────────────────────────────
-
-export function getSkills(personId: string) {
-  return client.get(`/persons/${personId}/skills`).then((r) => r.data)
-}
-
-export function addSkill(personId: string, dto: {
-  name: string; type: string; proficiency: number; description?: string
-}) {
-  return client.post(`/persons/${personId}/skills`, dto).then((r) => r.data)
-}
-
-export function updateSkill(personId: string, skillId: string, dto: {
-  proficiency?: number; description?: string
-}) {
-  return client.patch(`/persons/${personId}/skills/${skillId}`, dto).then((r) => r.data)
-}
-
-export function deleteSkill(personId: string, skillId: string) {
-  return client.delete(`/persons/${personId}/skills/${skillId}`)
-}
-
 // ─── Reflections (Phase E3) ──────────────────────────────────────────────────
 
 export function getReflections(personId: string, limit = 20) {

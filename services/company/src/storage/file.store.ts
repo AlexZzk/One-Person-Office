@@ -42,7 +42,6 @@ import type {
   DbPersonToolAuth,
   DbPersonWithRelations,
   DbReflectionRecord,
-  DbSkill,
   DbTodo,
   DbTool,
   DbWorkspaceCommit,
@@ -57,7 +56,6 @@ import type {
 interface StoreData {
   persons:           Record<string, any>
   cognitions:        Record<string, any>  // keyed by personId
-  skills:            Record<string, any>  // keyed by skill.id
   todos:             Record<string, any>  // keyed by todo.id
   companies:         Record<string, any>  // keyed by company.id
   companyMembers:    Record<string, any>  // keyed by member.id
@@ -96,7 +94,7 @@ export class FileStore extends IStore {
 
   private load(): StoreData {
     const defaults: StoreData = {
-      persons: {}, cognitions: {}, skills: {}, todos: {},
+      persons: {}, cognitions: {}, todos: {},
       companies: {}, companyMembers: {}, chats: {}, chatParticipants: {}, chatSessions: {},
       chatMessages: {}, episodicMemories: {}, reflectionRecords: {},
       workspaceSnapshots: {}, workspaceCommits: {}, workspacePushRequests: {}, workspaceReviews: {},
@@ -141,12 +139,6 @@ export class FileStore extends IStore {
     }
     this.data.persons[id] = person
 
-    const skills = (input.skills ?? []).map(s => {
-      const skill = { id: this.id(), personId: id, name: s.name, type: s.type, proficiency: s.proficiency, description: s.description ?? null, acquiredAt: now, updatedAt: now }
-      this.data.skills[skill.id] = skill
-      return skill
-    })
-
     let cognition: any = null
     if (input.cognition) {
       cognition = this.buildCognitionRow(id, input.cognition)
@@ -154,7 +146,7 @@ export class FileStore extends IStore {
     }
 
     this.save()
-    return { ...person, skills, cognition }
+    return { ...person, cognition }
   }
 
   async findPersons(filter?: { cognitiveType?: string; status?: string }): Promise<DbPersonWithRelations[]> {
@@ -205,10 +197,7 @@ export class FileStore extends IStore {
   async deletePerson(id: string): Promise<void> {
     delete this.data.persons[id]
     delete this.data.cognitions[id]
-    // cascade skills, todos
-    for (const [sid, s] of Object.entries(this.data.skills) as any[]) {
-      if (s.personId === id) delete this.data.skills[sid]
-    }
+    // cascade todos
     for (const [tid, t] of Object.entries(this.data.todos) as any[]) {
       if (t.personId === id) delete this.data.todos[tid]
     }
@@ -239,39 +228,6 @@ export class FileStore extends IStore {
   async deleteCognition(personId: string): Promise<void> {
     delete this.data.cognitions[personId]
     this.save()
-  }
-
-  // ── Skills ─────────────────────────────────────────────────────────────────
-
-  async findSkills(personId: string): Promise<DbSkill[]> {
-    return Object.values(this.data.skills)
-      .filter((s: any) => s.personId === personId)
-      .sort((a: any, b: any) => new Date(a.acquiredAt).getTime() - new Date(b.acquiredAt).getTime()) as DbSkill[]
-  }
-
-  async createSkill(data: { personId: string; name: string; type: string; proficiency: number; description?: string }): Promise<DbSkill> {
-    const now = this.now()
-    const skill = { id: this.id(), description: null, ...data, acquiredAt: now, updatedAt: now }
-    this.data.skills[skill.id] = skill
-    this.save()
-    return skill
-  }
-
-  async updateSkill(id: string, data: { proficiency?: number; description?: string }): Promise<DbSkill> {
-    const s = this.data.skills[id]
-    Object.assign(s, data, { updatedAt: this.now() })
-    this.save()
-    return s
-  }
-
-  async deleteSkill(id: string): Promise<void> {
-    delete this.data.skills[id]
-    this.save()
-  }
-
-  async findSkill(id: string, personId: string): Promise<DbSkill | null> {
-    const s = this.data.skills[id]
-    return s?.personId === personId ? s : null
   }
 
   // ── Todos ──────────────────────────────────────────────────────────────────
@@ -837,7 +793,6 @@ export class FileStore extends IStore {
   private attachRelations(p: any): DbPersonWithRelations {
     return {
       ...p,
-      skills: Object.values(this.data.skills).filter((s: any) => s.personId === p.id) as DbSkill[],
       cognition: this.data.cognitions[p.id] ?? null,
     }
   }
@@ -929,7 +884,6 @@ export class FileStore extends IStore {
       chatId:      input.chatId ?? null,
       summary:     input.summary,
       insights:    JSON.stringify(input.insights),
-      skillDeltas: JSON.stringify(input.skillDeltas),
       rawOutput:   input.rawOutput ?? null,
       createdAt:   this.now(),
     }
