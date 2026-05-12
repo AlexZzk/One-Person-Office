@@ -953,4 +953,72 @@ export class FileStore extends IStore {
   }
 
   // M0.5: ProjectDocument / PersonalProjectCopy / PersonalDocument 已删除
+
+  // ── BehaviorLog (M2.5) ───────────────────────────────────────────────────
+
+  async createBehaviorLog(input: { personId: string; behaviorType: string; triggeredBy: string; result?: string | null }): Promise<void> {
+    const slot = ((this.data as any).behaviorLogs ??= {} as Record<string, any>)
+    const log = {
+      id: this.id(),
+      personId: input.personId,
+      behaviorType: input.behaviorType,
+      triggeredBy: input.triggeredBy,
+      result: input.result ?? null,
+      executedAt: this.now(),
+    }
+    slot[log.id] = log
+    this.save()
+  }
+
+  async findBehaviorLogs(personId: string, limit = 50) {
+    const all = Object.values(((this.data as any).behaviorLogs ?? {})) as any[]
+    return all
+      .filter((l) => l.personId === personId)
+      .sort((a, b) => new Date(b.executedAt).getTime() - new Date(a.executedAt).getTime())
+      .slice(0, limit)
+  }
+
+  async findBehaviorLogsByPersonIds(personIds: string[], limit = 30) {
+    if (personIds.length === 0) return []
+    const set = new Set(personIds)
+    const all = Object.values(((this.data as any).behaviorLogs ?? {})) as any[]
+    return all
+      .filter((l) => set.has(l.personId))
+      .sort((a, b) => new Date(b.executedAt).getTime() - new Date(a.executedAt).getTime())
+      .slice(0, limit)
+  }
+
+  // ── Company-level Tool authorization (M2.5) ─────────────────────────────
+
+  async upsertCompanyToolAuth(companyId: string, toolId: string, config: Record<string, unknown>): Promise<void> {
+    const slot = ((this.data as any).companyToolAuths ??= {} as Record<string, any>)
+    const key = `${companyId}:${toolId}`
+    const now = this.now()
+    const existing = slot[key]
+    if (existing) {
+      existing.config = JSON.stringify(config)
+      existing.updatedAt = now
+    } else {
+      slot[key] = { companyId, toolId, config: JSON.stringify(config), grantedAt: now }
+    }
+    this.save()
+  }
+
+  async deleteCompanyToolAuth(companyId: string, toolId: string): Promise<void> {
+    const slot = ((this.data as any).companyToolAuths ?? {}) as Record<string, any>
+    delete slot[`${companyId}:${toolId}`]
+    this.save()
+  }
+
+  async findCompanyToolAuths(companyId: string) {
+    const all = Object.values(((this.data as any).companyToolAuths ?? {})) as any[]
+    return all
+      .filter((a) => a.companyId === companyId)
+      .map((a) => {
+        const tool = (this.data.tools as any)[a.toolId]
+        if (!tool) return null
+        return { companyId: a.companyId, toolId: a.toolId, config: a.config, grantedAt: a.grantedAt, tool }
+      })
+      .filter(Boolean) as any[]
+  }
 }

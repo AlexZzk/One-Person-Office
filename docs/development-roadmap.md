@@ -112,32 +112,33 @@
 
 ---
 
-### M2.5：Tool / Skill 系统重构 🔄 进行中（M2.5 子集已完成）
+### M2.5：Tool / Skill 系统重构 ✅ 已完成（2026-05-12）
 
 **目标**：建立可扩展、低 token 消耗的"AI 能力配置中心"。
 
-**已完成（M2.5 子集，2026-05-08，commit `0a8cd2b`，net −1134 行）**：
+**实施记录**：
 
-1. ✅ **删除旧 Capability**：旧 `Skill` 表 + 25 文件涉及代码全部清理（schema / 3 服务 store / DTO / mapper / service / controller / Web UI / API client）
+1. ✅ **删除旧 Capability**（2026-05-08，commit `0a8cd2b`，net −1134 行）：旧 `Skill` 表 + 25 文件涉及代码全部清理
+2. ✅ **引入新 Skill（Claude Code 风格）**：
+   - 每个 Skill = `<skillName>/SKILL.md` + `manifest.json`
+   - 内置在 `tools/skills/<name>/`；公司专属在 `{root}/companies/{id}/skills/<name>/`（公司同名覆盖内置）
+   - AI 主动 `load_skill` 加载（看到 Skill Index → 按需读全文，写 BehaviorLog）
+   - 支持 `git submodule` 引入社区 skill（手动添加即被发现）
+3. ✅ **Tool 公司级共享授权**：`CompanyToolAuthorization` 表；resolveAuthConfig 规则——Person 个人 config 非空时覆盖公司；公司级 grant 自动出现在所有成员的 Tool Index
+4. ✅ **Tool / Skill 按需注入**：
+   - Tool 索引常驻 prompt（name + 1-line），完整 schema 仅在 `use_tool` 加载
+   - Skill 完全按需（AI `load_skill` 才注入 SKILL.md 内容）
+   - BehaviorLog 写入路径：`skill_loaded` / `tool_invoking` / `tool_succeeded` / `tool_failed`
+   - 看板"AI 活动"侧栏显示近期事件流（最近 8 条 BehaviorLog，颜色编码）
+5. ✅ **Marketplace 雏形**：manifest 标准化 + 内置 2 个示例 Skill（code-review-checklist / git-commit-best-practices）
 
-**内容**：
+**详细设计 + 实施情况**：[m2.5-design.md](./architecture/m2.5-design.md)
 
-1. ~~**删除 Capability**~~ ✅ 已完成
-2. **引入新 Skill（Claude Code 风格）**：
-   - 每个 Skill = `<skillName>/SKILL.md` + 可选脚本/参考资料
-   - 可挂载到 Person 或 Company
-   - 按当前任务描述自动匹配加载（节省 token）
-   - 支持 `git submodule` 引入社区 skill
-3. **Tool 公司级共享授权**：CEO 在公司级配一次 SMTP，全公司 AI 默认继承；Person 级覆盖
-4. **Tool / Skill 按需注入**：不再常驻 system prompt，AI 调用前通过 BehaviorLog 显式声明，UI 同步显示在"AI 活动"侧栏
-5. **Marketplace 雏形**：Skill 包和 Tool 包的 manifest 标准化，便于社区分享
-
-**详细设计**：M2 完成后单独写 `m2.5-design.md`
-
-**验收**：
-- 删除旧 Skill 相关代码（schema/service/UI）约 600–800 行
-- AI 加载 react-best-practices skill 后能按里面的指南写代码
-- AI 调用工具时聊天界面无干扰，"AI 活动"侧栏可见
+**验收**（全部达成）：
+- ✅ 删除旧 Skill 相关代码净减 1134 行
+- ✅ AI 加载 SKILL.md 后能按里面的指南执行下一步
+- ✅ AI 调用工具时聊天无干扰，看板"AI 活动"侧栏实时可见
+- ✅ CEO 配置公司级 Tool 授权后，未单独 grant 的 Person 自动继承
 
 ---
 
@@ -229,7 +230,7 @@
 | [architecture/m0-design.md](./architecture/m0-design.md) | M0 阶段定稿 |
 | architecture/m1-design.md | M0 完成后写 |
 | [architecture/m2-design.md](./architecture/m2-design.md) | M2 阶段定稿 |
-| architecture/m2.5-design.md | M2 完成后写（M2.5 子集已完成） |
+| [architecture/m2.5-design.md](./architecture/m2.5-design.md) | M2.5 阶段定稿（2026-05-12） |
 | [architecture/system-design.md](./architecture/system-design.md) | Redis 章节标记搁置 |
 | [architecture/communication.md](./architecture/communication.md) | 大部分被 collaboration-model 取代，待清理 |
 | [architecture/workspace-flow.md](./architecture/workspace-flow.md) | 目录模型部分作废，PR 状态机保留 |

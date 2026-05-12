@@ -3,6 +3,7 @@ import { StorageModule } from '../storage/storage.module'
 import { ExecutionCognitionModule } from '../cognition/execution-cognition.module'
 import { PersonStateModule } from '../person-state/person-state.module'
 import { ToolModule } from '../tool/tool.module'
+import { SkillModule } from '../skill/skill.module'
 import { ExecutorService } from './executor.service'
 
 @Module({
@@ -11,6 +12,7 @@ import { ExecutorService } from './executor.service'
     ExecutionCognitionModule,
     PersonStateModule,
     ToolModule,
+    SkillModule,
   ],
   providers: [ExecutorService],
   exports: [ExecutorService],

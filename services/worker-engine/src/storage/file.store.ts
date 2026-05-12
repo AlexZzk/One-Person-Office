@@ -71,6 +71,9 @@ interface StoreData {
   workspaceReviews: Record<string, any>
   tools:     Record<string, any>  // keyed by handler (= id in FileStore)
   toolAuths: Record<string, any>  // keyed by `${personId}:${toolId}`
+  // M2.5
+  behaviorLogs?: Record<string, any>          // keyed by log.id
+  companyToolAuths?: Record<string, any>      // keyed by `${companyId}:${toolId}`
 }
 
 // Revive ISO date strings back to Date objects when parsing JSON
@@ -99,6 +102,7 @@ export class FileStore extends IStore {
       chatMessages: {}, episodicMemories: {}, reflectionRecords: {},
       workspaceSnapshots: {}, workspaceCommits: {}, workspacePushRequests: {}, workspaceReviews: {},
       tools: {}, toolAuths: {},
+      behaviorLogs: {}, companyToolAuths: {},
     }
     if (existsSync(this.path)) {
       try {
@@ -898,5 +902,75 @@ export class FileStore extends IStore {
       .filter((r: any) => r.personId === personId)
       .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
       .slice(0, limit) as DbReflectionRecord[]
+  }
+
+  // ── BehaviorLog (M2.5) ───────────────────────────────────────────────────
+
+  async createBehaviorLog(input: { personId: string; behaviorType: string; triggeredBy: string; result?: string | null }): Promise<void> {
+    if (!this.data.behaviorLogs) this.data.behaviorLogs = {}
+    const log = {
+      id: this.id(),
+      personId: input.personId,
+      behaviorType: input.behaviorType,
+      triggeredBy: input.triggeredBy,
+      result: input.result ?? null,
+      executedAt: this.now(),
+    }
+    this.data.behaviorLogs[log.id] = log
+    this.save()
+  }
+
+  async findBehaviorLogs(personId: string, limit = 50) {
+    const all = Object.values(this.data.behaviorLogs ?? {}) as any[]
+    return all
+      .filter((l) => l.personId === personId)
+      .sort((a, b) => new Date(b.executedAt).getTime() - new Date(a.executedAt).getTime())
+      .slice(0, limit)
+  }
+
+  async findBehaviorLogsByPersonIds(personIds: string[], limit = 30) {
+    if (personIds.length === 0) return []
+    const set = new Set(personIds)
+    const all = Object.values(this.data.behaviorLogs ?? {}) as any[]
+    return all
+      .filter((l) => set.has(l.personId))
+      .sort((a, b) => new Date(b.executedAt).getTime() - new Date(a.executedAt).getTime())
+      .slice(0, limit)
+  }
+
+  // ── Company-level Tool authorization (M2.5) ─────────────────────────────
+
+  async upsertCompanyToolAuth(companyId: string, toolId: string, config: Record<string, unknown>): Promise<void> {
+    if (!this.data.companyToolAuths) this.data.companyToolAuths = {}
+    const key = `${companyId}:${toolId}`
+    const now = this.now()
+    const existing = this.data.companyToolAuths[key]
+    if (existing) {
+      existing.config = JSON.stringify(config)
+      existing.updatedAt = now
+    } else {
+      this.data.companyToolAuths[key] = {
+        companyId, toolId, config: JSON.stringify(config), grantedAt: now,
+      }
+    }
+    this.save()
+  }
+
+  async deleteCompanyToolAuth(companyId: string, toolId: string): Promise<void> {
+    const key = `${companyId}:${toolId}`
+    delete (this.data.companyToolAuths ?? {})[key]
+    this.save()
+  }
+
+  async findCompanyToolAuths(companyId: string) {
+    const all = Object.values(this.data.companyToolAuths ?? {}) as any[]
+    const rows = all.filter((a) => a.companyId === companyId)
+    return rows
+      .map((a) => {
+        const tool = this.data.tools[a.toolId] as any | undefined
+        if (!tool) return null
+        return { companyId: a.companyId, toolId: a.toolId, config: a.config, grantedAt: a.grantedAt, tool }
+      })
+      .filter(Boolean) as any[]
   }
 }

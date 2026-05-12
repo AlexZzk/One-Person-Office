@@ -1,6 +1,6 @@
-# 会话交接文档（2026-05-08 更新 · M2 完成）
+# 会话交接文档（2026-05-12 更新 · M2.5 完成）
 
-> **给下一个会话**：本文档是 M0 + M1 + M2.5 子集 + M2 完成后的状态归档，让新会话能直接接手 M2.5 完整版及之后的工作，无需重新讨论需求。
+> **给下一个会话**：本文档是 M0 + M1 + M2 + M2.5 全部完成后的状态归档，让新会话能直接接手 M3 工作，无需重新讨论需求。
 >
 > 当前分支：`claude/review-codebase-status-bINNF`（origin 同步到 commit M2 完成的 head）
 
@@ -93,7 +93,18 @@ commit `0a8cd2b`，25 文件 net **−1134 行**
 - ReflectionService：`applySkillDeltas` + LLM `skillAssessments` 提示
 - Web UI：技能 tab（~300 行） + `SkillEditDialog.vue` / `AddSkillDialog.vue` + 4 个 API
 
-**未实现（M2.5 完整版剩余）**：引入新 Skill（Claude-Code 风格 SKILL.md 包按需注入）+ Tool 公司级共享授权 + Tool/Skill BehaviorLog 注入显示。
+### M2.5（完整版）：新 Skill 体系 + 公司级 Tool 授权 + BehaviorLog ✅
+
+**已实现**（M2.5 full）：
+- **Skill 包**：Claude-Code 风格 `<id>/SKILL.md + manifest.json`。内置在 `tools/skills/`，公司专属在 `{root}/companies/{id}/skills/`（公司同名覆盖内置）
+- **加载流程**：AI 看到 Skill Index → 输出 `load_skill {skillId}` → SKILL.md 注入下一步 prompt 末尾；单次执行上限 3 个
+- **公司级 Tool 授权**：新增 `CompanyToolAuthorization` 表 + 3 个 IStore 方法（upsert/delete/find）+ `resolveAuthConfig`（Person 个人 config 非空时覆盖，否则用 Company config）+ Tool Index 自动 union
+- **BehaviorLog**：4 个事件（`skill_loaded` / `tool_invoking` / `tool_succeeded` / `tool_failed`）+ 看板"AI 活动"侧栏"近期事件"流（颜色编码）
+- **prompt slim**：Tool 列表改为"Tool Index"（name + 1-line），完整 schema 仅在 `use_tool` 加载
+- **Web UI**：CompanyDetailView 新增 "Skill 包" tab（卡片列表 + 点击打开 SKILL.md 详情）+ dashboard 加 BehaviorLog 流
+- **内置示例**：`code-review-checklist` / `git-commit-best-practices`
+
+**未实现（推迟）**：公司级 Tool 授权的 Web UI（API 就绪，需要套用 Person Tool 授权页面）、Person 级 Skill 订阅过滤、Skill 内嵌脚本/资源解析、Marketplace 真正发布流程。详见 [`docs/architecture/m2.5-design.md`](./architecture/m2.5-design.md) §八。
 
 ### M2：委派树可视化 + 公司全局看板 ✅
 
@@ -134,20 +145,7 @@ M0.5 删除了 3 张表（`ProjectDocument / PersonalProjectCopy / PersonalDocum
 
 完整版见 [`docs/development-roadmap.md`](./development-roadmap.md)。摘要：
 
-### M2.5（剩余）：Tool / Skill 系统重构 ⏳ 下一步
-
-> M2.5 的删除部分（旧 Capability）已完成。下一步是新 Skill 体系的**引入**。
-
-**待做**：
-1. ~~**删除 Capability**~~ ✅ 已完成（commit `0a8cd2b`）
-2. **引入新 Skill（Claude Code 风格）**：`<name>/SKILL.md` + 可选脚本，按当前任务描述自动匹配加载
-3. **Tool 公司级共享授权**：CEO 在公司级配 SMTP，全公司继承；Person 级覆盖
-4. **Tool / Skill 按需注入**：不再常驻 system prompt，AI 调用时通过 `BehaviorLog` 显式声明，UI 在"AI 活动"侧栏可见
-5. **Marketplace 雏形**：Skill 包和 Tool 包的 manifest 标准化
-
-**先决条件**：M3 的 BehaviorLog 写入路径已可用（M2 阶段未启用）
-
-### M3：AI Reviewer + 反思扩展 + 缺技能反馈 + 超时
+### M3：AI Reviewer + 反思扩展 + 缺技能反馈 + 超时 ⏳ 下一步
 
 **目标**：让交付质量在没有第二真人的情况下仍可控。
 

@@ -224,8 +224,54 @@
             </div>
           </div>
         </div>
+
+        <!-- ── Skill 包 tab (M2.5) ──────────────────────────────────────── -->
+        <div v-else-if="activeMainTab === 'skills'">
+          <div class="skills-header">
+            <div>
+              <h3 class="skills-title">Skill 包</h3>
+              <p class="skills-hint">公司内 AI Person 可按需 load 的指南包。内置（仓内）+ 公司专属（{root}/companies/{id}/skills/）。</p>
+            </div>
+            <el-button size="small" :loading="loadingSkills" :icon="Refresh" @click="loadSkills">刷新</el-button>
+          </div>
+          <div v-if="loadingSkills && !skills.length" class="skills-empty">加载中…</div>
+          <div v-else-if="!skills.length" class="skills-empty">还没有任何 Skill 包。</div>
+          <div v-else class="skills-grid">
+            <div v-for="s in skills" :key="s.id" class="skill-card" @click="openSkillDetail(s)">
+              <div class="skill-card-head">
+                <span class="skill-name">{{ s.name }}</span>
+                <el-tag size="small" :type="s.source === 'company' ? 'success' : 'info'">
+                  {{ s.source === 'company' ? '公司' : '内置' }}
+                </el-tag>
+              </div>
+              <div class="skill-id">{{ s.id }} · v{{ s.version }}</div>
+              <div class="skill-desc">{{ s.description }}</div>
+              <div v-if="s.trigger" class="skill-trigger">触发：{{ s.trigger }}</div>
+              <div v-if="s.tags.length" class="skill-tags">
+                <el-tag v-for="t in s.tags" :key="t" size="small" effect="plain">{{ t }}</el-tag>
+              </div>
+            </div>
+          </div>
+        </div>
       </main>
     </div>
+
+    <!-- Skill 详情 dialog (M2.5) -->
+    <el-dialog v-model="showSkillDetail" :title="selectedSkill?.name || ''" width="720px" top="6vh">
+      <div v-if="selectedSkill" class="skill-detail">
+        <div class="skill-detail-meta">
+          <code>{{ selectedSkill.id }}</code> · v{{ selectedSkill.version }} ·
+          <el-tag size="small" :type="selectedSkill.source === 'company' ? 'success' : 'info'">
+            {{ selectedSkill.source === 'company' ? '公司' : '内置' }}
+          </el-tag>
+        </div>
+        <p class="skill-detail-desc">{{ selectedSkill.description }}</p>
+        <div v-if="selectedSkill.trigger" class="skill-detail-trigger">
+          <strong>触发：</strong>{{ selectedSkill.trigger }}
+        </div>
+        <pre class="skill-detail-content">{{ selectedSkill.content || '(SKILL.md content not loaded)' }}</pre>
+      </div>
+    </el-dialog>
 
     <!-- Edit Dialog -->
     <el-dialog v-model="showEdit" title="编辑公司信息" width="460px" :close-on-click-modal="false">
@@ -368,7 +414,7 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  ArrowLeft, Delete, Edit, Plus, User, OfficeBuilding, Position, Close, ChatDotRound,
+  ArrowLeft, Delete, Edit, Plus, User, OfficeBuilding, Position, Close, ChatDotRound, Refresh,
 } from '@element-plus/icons-vue'
 import { ElMessageBox, ElMessage } from 'element-plus'
 import AddMemberDialog from '@/components/company/AddMemberDialog.vue'
@@ -386,8 +432,10 @@ import {
   writeProjectFile,
   deleteProjectFile,
   initWorkspace,
+  listCompanySkills,
+  readCompanySkill,
 } from '@/api/companies'
-import type { CompanyDashboardDTO } from '@/api/companies'
+import type { CompanyDashboardDTO, CompanySkillSummary, CompanySkillDetail } from '@/api/companies'
 import type { CompanyMemberDTO, ProjectDTO, ProjectFileEntryDTO } from '@claw/shared'
 
 const route         = useRoute()
@@ -446,12 +494,13 @@ async function handleInitWorkspace() {
 }
 
 // ── Workspace / Project state ────────────────────────────────────────────────
-type MainTabKey = 'dashboard' | 'members' | 'workspace'
+type MainTabKey = 'dashboard' | 'members' | 'workspace' | 'skills'
 const activeMainTab   = ref<MainTabKey>('dashboard')
 const mainTabs: { key: MainTabKey; label: string }[] = [
   { key: 'dashboard', label: '看板' },
   { key: 'members', label: '成员' },
   { key: 'workspace', label: '工作空间' },
+  { key: 'skills', label: 'Skill 包' },
 ]
 const projects        = ref<ProjectDTO[]>([])
 const loadingProjects = ref(false)
@@ -741,6 +790,7 @@ async function handleAddDoc() {
 watch(activeMainTab, (tab) => {
   if (tab === 'workspace') loadProjects()
   if (tab === 'dashboard') loadDashboard(false)
+  // 'skills' handled by the M2.5 watch added at bottom
 })
 
 // ── M2 Dashboard ────────────────────────────────────────────────────────────
@@ -786,6 +836,41 @@ onMounted(async () => {
 onUnmounted(() => {
   if (dashboardTimer) clearInterval(dashboardTimer)
   dashboardTimer = null
+})
+
+// ── M2.5: Skill tab ──────────────────────────────────────────────────────
+const skills = ref<CompanySkillSummary[]>([])
+const loadingSkills = ref(false)
+const showSkillDetail = ref(false)
+const selectedSkill = ref<CompanySkillDetail | null>(null)
+
+async function loadSkills() {
+  const cid = company.value?.id
+  if (!cid) return
+  loadingSkills.value = true
+  try {
+    skills.value = await listCompanySkills(cid)
+  } catch (err: any) {
+    ElMessage.error(err?.message ?? '加载 Skill 失败')
+  } finally {
+    loadingSkills.value = false
+  }
+}
+
+async function openSkillDetail(s: CompanySkillSummary) {
+  const cid = company.value?.id
+  if (!cid) return
+  selectedSkill.value = { ...s, content: '' }
+  showSkillDetail.value = true
+  try {
+    selectedSkill.value = await readCompanySkill(cid, s.id)
+  } catch (err: any) {
+    ElMessage.error(err?.message ?? '加载 SKILL.md 失败')
+  }
+}
+
+watch(activeMainTab, (tab) => {
+  if (tab === 'skills' && !skills.value.length) void loadSkills()
 })
 </script>
 
@@ -1099,4 +1184,41 @@ onUnmounted(() => {
 .doc-row:hover { background: var(--color-border-light); }
 .doc-title { flex: 1; font-size: 14px; color: var(--color-text-primary); }
 .doc-actions { display: flex; gap: 2px; }
+
+/* ── M2.5: Skill tab ───────────────────────────────────────────────────── */
+.skills-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; }
+.skills-title { font-size: 18px; margin: 0; color: var(--color-text-primary); }
+.skills-hint { font-size: 12px; color: var(--color-text-secondary); margin: 4px 0 0; }
+.skills-empty { text-align: center; padding: 40px; color: var(--color-text-tertiary); font-size: 14px; }
+.skills-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.skill-card {
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border-light);
+  border-radius: 8px;
+  padding: 14px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.skill-card:hover { border-color: var(--el-color-primary); box-shadow: 0 2px 8px rgba(64, 158, 255, 0.1); }
+.skill-card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+.skill-name { font-weight: 600; color: var(--color-text-primary); }
+.skill-id { font-size: 11px; font-family: monospace; color: var(--color-text-tertiary); margin-bottom: 6px; }
+.skill-desc { font-size: 13px; color: var(--color-text-secondary); line-height: 1.5; margin-bottom: 6px; }
+.skill-trigger { font-size: 12px; color: var(--color-text-tertiary); margin-bottom: 6px; }
+.skill-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.skill-detail-meta { font-size: 12px; color: var(--color-text-tertiary); margin-bottom: 8px; }
+.skill-detail-desc { font-size: 14px; color: var(--color-text-primary); margin: 8px 0; }
+.skill-detail-trigger { font-size: 13px; color: var(--color-text-secondary); margin-bottom: 12px; }
+.skill-detail-content {
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border-light);
+  border-radius: 6px;
+  padding: 12px;
+  font-size: 12px;
+  font-family: monospace;
+  white-space: pre-wrap;
+  max-height: 60vh;
+  overflow: auto;
+  color: var(--color-text-primary);
+}
 </style>

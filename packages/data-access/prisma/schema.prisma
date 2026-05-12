@@ -343,6 +343,23 @@ model Tool {
   @@map("tools")
 }
 
+// M2.5: 公司级 Tool 授权 — Person 未显式覆盖时,自动继承公司授权
+//   解析规则: 取 person 所属任一公司的 grant 与 person 个人 grant 的并集;
+//   Person 个人 config 非空时优先用,否则用公司 config。
+model CompanyToolAuthorization {
+  id        String   @id @default(cuid())
+  companyId String
+  toolId    String
+  config    String   @default("{}")  // JSON: 公司级共享配置
+  grantedAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([companyId, toolId])
+  @@index([companyId])
+  @@index([toolId])
+  @@map("company_tool_authorizations")
+}
+
 model PersonToolAuthorization {
   id        String   @id @default(cuid())
   personId  String

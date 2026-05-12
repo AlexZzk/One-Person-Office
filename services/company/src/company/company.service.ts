@@ -13,6 +13,7 @@ import { resolve as pathResolve, sep, relative } from 'node:path'
 
 const execAsync = promisify(exec)
 import { IStore } from '../storage/store.interface'
+import { SkillRegistryService } from '../skill/skill-registry.service'
 import { mapChat } from './chat.mapper'
 import { toCompanyDto, toCompanyWithMembersDto, toMemberDto, deriveSharedPath, deriveMemberPath, joinPath } from './company.mapper'
 import type { CreateCompanyDto } from './dto/create-company.dto'
@@ -34,6 +35,7 @@ export class CompanyService {
   private readonly logger = new Logger(CompanyService.name)
   constructor(
     @Inject(IStore) private readonly store: IStore,
+    private readonly skillRegistry: SkillRegistryService,
   ) {}
 
   // ─── Company CRUD ──────────────────────────────────────────────────────────
@@ -77,10 +79,12 @@ export class CompanyService {
 
     const personIds = company.members.map((m) => m.personId)
 
-    const [projects, pushRequests, todos] = await Promise.all([
+    const [projects, pushRequests, todos, behaviorLogs] = await Promise.all([
       this.store.findProjects(companyId, 'active'),
       this.store.listWorkspacePushRequests(companyId, 'open'),
       this.store.findTodosByPersonIds(personIds, { excludeTerminal: true }),
+      // M2.5: AI 活动流（看板侧栏用）
+      this.store.findBehaviorLogsByPersonIds(personIds, 30).catch(() => []),
     ])
 
     const members = company.members.map((m) => ({
@@ -124,6 +128,15 @@ export class CompanyService {
         createdAt: t.createdAt,
         startedAt: t.startedAt,
         completedAt: t.completedAt,
+      })),
+      // M2.5: AI 活动流（最近 30 条 BehaviorLog）
+      behaviorLogs: behaviorLogs.map((l: any) => ({
+        id: l.id,
+        personId: l.personId,
+        behaviorType: l.behaviorType,
+        triggeredBy: l.triggeredBy,
+        result: l.result,
+        executedAt: l.executedAt instanceof Date ? l.executedAt.toISOString() : l.executedAt,
       })),
     }
   }
@@ -1001,5 +1014,89 @@ export class CompanyService {
       createdAt: project.createdAt,
       updatedAt: project.updatedAt,
     }
+  }
+
+  // ─── M2.5: 公司级 Tool 授权 ──────────────────────────────────────────────
+
+  async listCompanyToolAuths(companyId: string) {
+    const company = await this.store.findCompany(companyId)
+    if (!company) throw new NotFoundException(`Company ${companyId} not found`)
+    const auths = await this.store.findCompanyToolAuths(companyId)
+    return auths.map(a => ({
+      toolId: a.toolId,
+      tool: {
+        id: a.tool.id,
+        name: a.tool.name,
+        handler: a.tool.handler,
+        type: a.tool.type,
+        description: a.tool.description,
+        configSchema: this.parseJsonSafe(a.tool.configSchema ?? '{}'),
+      },
+      config: this.parseJsonSafe(a.config),
+      grantedAt: a.grantedAt instanceof Date ? a.grantedAt.toISOString() : a.grantedAt,
+    }))
+  }
+
+  async grantCompanyTool(companyId: string, toolId: string, config: Record<string, unknown>) {
+    const company = await this.store.findCompany(companyId)
+    if (!company) throw new NotFoundException(`Company ${companyId} not found`)
+    await this.store.upsertCompanyToolAuth(companyId, toolId, config ?? {})
+    return { ok: true }
+  }
+
+  async revokeCompanyTool(companyId: string, toolId: string) {
+    await this.store.deleteCompanyToolAuth(companyId, toolId)
+  }
+
+  // ─── M2.5: 公司可见的 Skill 索引 ─────────────────────────────────────────
+
+  listCompanySkills(companyId: string) {
+    return this.skillRegistry.listForPerson(companyId).map(m => ({
+      id: m.id,
+      name: m.name,
+      version: m.version ?? '1.0.0',
+      description: m.description,
+      trigger: m.trigger,
+      tags: m.tags ?? [],
+      source: m.source ?? 'builtin',
+    }))
+  }
+
+  readCompanySkill(companyId: string, skillId: string) {
+    const loaded = this.skillRegistry.load(skillId, companyId)
+    if (!loaded) throw new NotFoundException(`Skill ${skillId} not found`)
+    return {
+      id: loaded.manifest.id,
+      name: loaded.manifest.name,
+      version: loaded.manifest.version ?? '1.0.0',
+      description: loaded.manifest.description,
+      trigger: loaded.manifest.trigger,
+      tags: loaded.manifest.tags ?? [],
+      source: loaded.manifest.source ?? 'builtin',
+      content: loaded.content,
+    }
+  }
+
+  // ─── M2.5: BehaviorLog 公司流 ────────────────────────────────────────────
+
+  async listCompanyBehaviorLogs(companyId: string, limit = 30) {
+    const company = await this.store.findCompany(companyId)
+    if (!company) throw new NotFoundException(`Company ${companyId} not found`)
+    const memberIds = (company.members ?? []).map((m: any) => m.personId)
+    if (!memberIds.length) return []
+    const logs = await this.store.findBehaviorLogsByPersonIds(memberIds, limit)
+    return logs.map(l => ({
+      id: l.id,
+      personId: l.personId,
+      behaviorType: l.behaviorType,
+      triggeredBy: l.triggeredBy,
+      result: l.result,
+      executedAt: l.executedAt instanceof Date ? l.executedAt.toISOString() : l.executedAt,
+    }))
+  }
+
+  private parseJsonSafe(s: string | null | undefined): Record<string, unknown> {
+    if (!s) return {}
+    try { return JSON.parse(s) } catch { return {} }
   }
 }

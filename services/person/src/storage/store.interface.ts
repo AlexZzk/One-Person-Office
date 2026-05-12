@@ -251,4 +251,50 @@ export abstract class IStore {
 
   /** List reflection records for a person, newest first. */
   abstract findReflectionRecords(personId: string, limit?: number): Promise<DbReflectionRecord[]>
+
+  // ── BehaviorLog (Phase E4 / M2.5) ─────────────────────────────────────────
+
+  /** Write one BehaviorLog entry. */
+  abstract createBehaviorLog(input: {
+    personId: string
+    behaviorType: string
+    triggeredBy: string
+    result?: string | null
+  }): Promise<void>
+
+  /** Recent BehaviorLogs for one Person, newest first. */
+  abstract findBehaviorLogs(personId: string, limit?: number): Promise<Array<{
+    id: string
+    personId: string
+    behaviorType: string
+    triggeredBy: string
+    result: string | null
+    executedAt: Date
+  }>>
+
+  /** Batch read recent BehaviorLogs across many persons (dashboard activity stream). */
+  abstract findBehaviorLogsByPersonIds(personIds: string[], limit?: number): Promise<Array<{
+    id: string
+    personId: string
+    behaviorType: string
+    triggeredBy: string
+    result: string | null
+    executedAt: Date
+  }>>
+
+  // ── Company-level Tool authorization (M2.5) ─────────────────────────────
+
+  /** Grant a tool to whole company (used as Person-level default). */
+  abstract upsertCompanyToolAuth(companyId: string, toolId: string, config: Record<string, unknown>): Promise<void>
+
+  abstract deleteCompanyToolAuth(companyId: string, toolId: string): Promise<void>
+
+  /** List company-level tool authorizations (with the tool joined). */
+  abstract findCompanyToolAuths(companyId: string): Promise<Array<{
+    companyId: string
+    toolId: string
+    config: string
+    grantedAt: Date
+    tool: import('./types').DbTool
+  }>>
 }

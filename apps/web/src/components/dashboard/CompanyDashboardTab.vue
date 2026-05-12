@@ -105,6 +105,21 @@
             </div>
           </div>
         </div>
+
+        <!-- M2.5: BehaviorLog 近期事件流 -->
+        <div v-if="recentBehaviorLogs.length" class="behavior-log-list">
+          <div class="behavior-log-head">近期事件（{{ recentBehaviorLogs.length }}）</div>
+          <div
+            v-for="log in recentBehaviorLogs"
+            :key="log.id"
+            class="behavior-log-row"
+          >
+            <span class="bl-time">{{ formatTime(log.executedAt) }}</span>
+            <span class="bl-tag" :class="`bl-tag-${log.behaviorType}`">{{ behaviorLabel(log.behaviorType) }}</span>
+            <span class="bl-person">{{ memberName(log.personId) }}</span>
+            <span v-if="log.result" class="bl-result">{{ log.result }}</span>
+          </div>
+        </div>
       </section>
     </div>
 
@@ -211,6 +226,24 @@ const refreshLabel = computed(() => {
 const lastFetchedTooltip = computed(() =>
   props.lastFetchedAt ? new Date(props.lastFetchedAt).toLocaleString() : '尚未加载',
 )
+
+// M2.5: BehaviorLog 流（取前 8 条）
+const recentBehaviorLogs = computed(() => (props.data?.behaviorLogs ?? []).slice(0, 8))
+
+const BEHAVIOR_LABEL: Record<string, string> = {
+  skill_loaded: '加载 Skill',
+  tool_invoking: '调用工具',
+  tool_succeeded: '工具成功',
+  tool_failed: '工具失败',
+}
+
+const behaviorLabel = (type: string) => BEHAVIOR_LABEL[type] ?? type
+
+const formatTime = (iso: string | Date) => {
+  const d = typeof iso === 'string' ? new Date(iso) : iso
+  if (!d || isNaN(d.getTime())) return ''
+  return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+}
 
 function activityColor(status: string, isOnline: boolean) {
   if (!isOnline && status === 'offline') return '#9CA3AF'
@@ -451,5 +484,52 @@ function statusLabel(s: string) {
   font-size: 13px;
   white-space: pre-wrap;
   color: var(--color-text-primary);
+}
+
+/* M2.5: BehaviorLog 行 */
+.behavior-log-list {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--el-border-color-lighter);
+}
+.behavior-log-head {
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+  margin-bottom: 6px;
+}
+.behavior-log-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  padding: 3px 0;
+  color: var(--color-text-secondary);
+}
+.bl-time {
+  font-family: monospace;
+  color: var(--color-text-tertiary);
+  flex-shrink: 0;
+}
+.bl-tag {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--el-color-info-light-8);
+  color: var(--el-color-info-dark-2);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+.bl-tag-skill_loaded   { background: #ecf5ff; color: #409eff; }
+.bl-tag-tool_invoking  { background: #f0f9ff; color: #909399; }
+.bl-tag-tool_succeeded { background: #f0f9eb; color: #67c23a; }
+.bl-tag-tool_failed    { background: #fef0f0; color: #f56c6c; }
+.bl-person {
+  flex-shrink: 0;
+  color: var(--color-text-primary);
+}
+.bl-result {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

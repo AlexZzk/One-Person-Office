@@ -818,4 +818,77 @@ export class PrismaStore extends IStore {
     }
     await this.db.personToolAuthorization.deleteMany({ where: { personId, toolId: resolvedId } })
   }
+
+  // ── BehaviorLog (M2.5) ───────────────────────────────────────────────────
+
+  async createBehaviorLog(input: { personId: string; behaviorType: string; triggeredBy: string; result?: string | null }): Promise<void> {
+    await this.db.behaviorLog.create({
+      data: {
+        personId: input.personId,
+        behaviorType: input.behaviorType,
+        triggeredBy: input.triggeredBy,
+        result: input.result ?? null,
+      },
+    })
+  }
+
+  async findBehaviorLogs(personId: string, limit = 50) {
+    return this.db.behaviorLog.findMany({
+      where: { personId },
+      orderBy: { executedAt: 'desc' },
+      take: limit,
+    }) as unknown as Array<{
+      id: string; personId: string; behaviorType: string; triggeredBy: string; result: string | null; executedAt: Date
+    }>
+  }
+
+  async findBehaviorLogsByPersonIds(personIds: string[], limit = 30) {
+    if (personIds.length === 0) return []
+    return this.db.behaviorLog.findMany({
+      where: { personId: { in: personIds } },
+      orderBy: { executedAt: 'desc' },
+      take: limit,
+    }) as unknown as Array<{
+      id: string; personId: string; behaviorType: string; triggeredBy: string; result: string | null; executedAt: Date
+    }>
+  }
+
+  // ── Company-level Tool authorization (M2.5) ─────────────────────────────
+
+  async upsertCompanyToolAuth(companyId: string, toolId: string, config: Record<string, unknown>): Promise<void> {
+    let resolvedId = toolId
+    const byHandler = await this.db.tool.findFirst({ where: { handler: toolId } }).catch(() => null)
+    if (byHandler) resolvedId = byHandler.id
+    const configJson = JSON.stringify(config)
+    await this.db.companyToolAuthorization.upsert({
+      where: { companyId_toolId: { companyId, toolId: resolvedId } },
+      create: { companyId, toolId: resolvedId, config: configJson },
+      update: { config: configJson },
+    })
+  }
+
+  async deleteCompanyToolAuth(companyId: string, toolId: string): Promise<void> {
+    let resolvedId = toolId
+    const byHandler = await this.db.tool.findFirst({ where: { handler: toolId } }).catch(() => null)
+    if (byHandler) resolvedId = byHandler.id
+    await this.db.companyToolAuthorization.deleteMany({ where: { companyId, toolId: resolvedId } })
+  }
+
+  async findCompanyToolAuths(companyId: string) {
+    const auths = await this.db.companyToolAuthorization.findMany({
+      where: { companyId },
+      orderBy: { grantedAt: 'desc' },
+    })
+    if (!auths.length) return []
+    const toolIds = auths.map((a: any) => a.toolId)
+    const tools = await this.db.tool.findMany({ where: { id: { in: toolIds } } })
+    const byId = new Map<string, any>(tools.map((t: any) => [t.id, t]))
+    return auths
+      .map((a: any) => {
+        const tool = byId.get(a.toolId)
+        if (!tool) return null
+        return { companyId: a.companyId, toolId: a.toolId, config: a.config, grantedAt: a.grantedAt, tool }
+      })
+      .filter(Boolean) as any[]
+  }
 }
