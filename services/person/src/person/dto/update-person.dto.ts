@@ -166,34 +166,3 @@ export class UpdatePersonDto {
   @IsBoolean()
   reflectionEnabled?: boolean
 }
-
-// ─── Skill 管理 DTO ───────────────────────────────────────────────────────────
-
-export class AddSkillDto {
-  @IsString()
-  name!: string
-
-  @IsEnum(['technical', 'domain', 'communication', 'management', 'creative'])
-  type!: string
-
-  @IsNumber()
-  @Min(0)
-  @Max(100)
-  proficiency!: number
-
-  @IsOptional()
-  @IsString()
-  description?: string
-}
-
-export class UpdateSkillDto {
-  @IsOptional()
-  @IsNumber()
-  @Min(0)
-  @Max(100)
-  proficiency?: number
-
-  @IsOptional()
-  @IsString()
-  description?: string
-}

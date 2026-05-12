@@ -22,7 +22,6 @@
 // 表结构设计(关注点分离):
 //   persons           - 人员身份,灵魂性格,在线状态
 //   cognitions        - AI 模型配置(LLM/Embedding 参数,独立于身份)
-//   skills            - 技能列表(独立表,支持多技能管理)
 //   chats             - 聊天会话(独立聊天系统)
 //   chat_messages     - 聊天消息记录
 //   chat_sessions     - 会话主题管理
@@ -102,7 +101,6 @@ model Person {
   reflectionEnabled Boolean @default(false)  // 是否启用 Session 结束后的自动反思(默认关闭)
 
   // 关联
-  skills             Skill[]
   cognition          Cognition?
   todoItems          TodoItem[]
   reflections        ReflectionRecord[]
@@ -245,21 +243,6 @@ model Cognition {
   @@map("cognitions")
 }
 
-model Skill {
-  id          String   @id @default(cuid())
-  name        String
-  type        String   @default("technical")
-  proficiency Int      @default(50)
-  description String?
-  acquiredAt  DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-
-  person   Person @relation(fields: [personId], references: [id], onDelete: Cascade)
-  personId String
-
-  @@map("skills")
-}
-
 // =============================================================================
 // 注:旧版 Conversation / Message 表已移除.
 // 聊天数据统一使用 Chat / ChatSession / ChatMessage 体系(见上方 Chat 模块).
@@ -314,7 +297,6 @@ model ReflectionRecord {
   // 反思内容(由 LLM 生成,JSON 解析后存储)
   summary     String   // 发生了什么(1-2句事实描述)
   insights    String   @default("[]") // JSON: string[] - 提炼的经验与洞察(写入情节记忆)
-  skillDeltas String   @default("[]") // JSON: SkillDelta[] - 技能变化记录
 
   rawOutput  String?  // LLM 原始 JSON 输出(调试用)
   createdAt  DateTime @default(now())
@@ -359,6 +341,23 @@ model Tool {
   executions     ToolExecution[]
 
   @@map("tools")
+}
+
+// M2.5: 公司级 Tool 授权 — Person 未显式覆盖时,自动继承公司授权
+//   解析规则: 取 person 所属任一公司的 grant 与 person 个人 grant 的并集;
+//   Person 个人 config 非空时优先用,否则用公司 config。
+model CompanyToolAuthorization {
+  id        String   @id @default(cuid())
+  companyId String
+  toolId    String
+  config    String   @default("{}")  // JSON: 公司级共享配置
+  grantedAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([companyId, toolId])
+  @@index([companyId])
+  @@index([toolId])
+  @@map("company_tool_authorizations")
 }
 
 model PersonToolAuthorization {

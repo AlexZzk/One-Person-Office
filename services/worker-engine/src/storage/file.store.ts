@@ -42,7 +42,6 @@ import type {
   DbPersonToolAuth,
   DbPersonWithRelations,
   DbReflectionRecord,
-  DbSkill,
   DbTodo,
   DbTool,
   DbWorkspaceCommit,
@@ -57,7 +56,6 @@ import type {
 interface StoreData {
   persons:           Record<string, any>
   cognitions:        Record<string, any>  // keyed by personId
-  skills:            Record<string, any>  // keyed by skill.id
   todos:             Record<string, any>  // keyed by todo.id
   companies:         Record<string, any>  // keyed by company.id
   companyMembers:    Record<string, any>  // keyed by member.id
@@ -73,6 +71,9 @@ interface StoreData {
   workspaceReviews: Record<string, any>
   tools:     Record<string, any>  // keyed by handler (= id in FileStore)
   toolAuths: Record<string, any>  // keyed by `${personId}:${toolId}`
+  // M2.5
+  behaviorLogs?: Record<string, any>          // keyed by log.id
+  companyToolAuths?: Record<string, any>      // keyed by `${companyId}:${toolId}`
 }
 
 // Revive ISO date strings back to Date objects when parsing JSON
@@ -96,11 +97,12 @@ export class FileStore extends IStore {
 
   private load(): StoreData {
     const defaults: StoreData = {
-      persons: {}, cognitions: {}, skills: {}, todos: {},
+      persons: {}, cognitions: {}, todos: {},
       companies: {}, companyMembers: {}, chats: {}, chatParticipants: {}, chatSessions: {},
       chatMessages: {}, episodicMemories: {}, reflectionRecords: {},
       workspaceSnapshots: {}, workspaceCommits: {}, workspacePushRequests: {}, workspaceReviews: {},
       tools: {}, toolAuths: {},
+      behaviorLogs: {}, companyToolAuths: {},
     }
     if (existsSync(this.path)) {
       try {
@@ -141,12 +143,6 @@ export class FileStore extends IStore {
     }
     this.data.persons[id] = person
 
-    const skills = (input.skills ?? []).map(s => {
-      const skill = { id: this.id(), personId: id, name: s.name, type: s.type, proficiency: s.proficiency, description: s.description ?? null, acquiredAt: now, updatedAt: now }
-      this.data.skills[skill.id] = skill
-      return skill
-    })
-
     let cognition: any = null
     if (input.cognition) {
       cognition = this.buildCognitionRow(id, input.cognition)
@@ -154,7 +150,7 @@ export class FileStore extends IStore {
     }
 
     this.save()
-    return { ...person, skills, cognition }
+    return { ...person, cognition }
   }
 
   async findPersons(filter?: { cognitiveType?: string; status?: string }): Promise<DbPersonWithRelations[]> {
@@ -205,10 +201,7 @@ export class FileStore extends IStore {
   async deletePerson(id: string): Promise<void> {
     delete this.data.persons[id]
     delete this.data.cognitions[id]
-    // cascade skills, todos
-    for (const [sid, s] of Object.entries(this.data.skills) as any[]) {
-      if (s.personId === id) delete this.data.skills[sid]
-    }
+    // cascade todos
     for (const [tid, t] of Object.entries(this.data.todos) as any[]) {
       if (t.personId === id) delete this.data.todos[tid]
     }
@@ -239,39 +232,6 @@ export class FileStore extends IStore {
   async deleteCognition(personId: string): Promise<void> {
     delete this.data.cognitions[personId]
     this.save()
-  }
-
-  // ── Skills ─────────────────────────────────────────────────────────────────
-
-  async findSkills(personId: string): Promise<DbSkill[]> {
-    return Object.values(this.data.skills)
-      .filter((s: any) => s.personId === personId)
-      .sort((a: any, b: any) => new Date(a.acquiredAt).getTime() - new Date(b.acquiredAt).getTime()) as DbSkill[]
-  }
-
-  async createSkill(data: { personId: string; name: string; type: string; proficiency: number; description?: string }): Promise<DbSkill> {
-    const now = this.now()
-    const skill = { id: this.id(), description: null, ...data, acquiredAt: now, updatedAt: now }
-    this.data.skills[skill.id] = skill
-    this.save()
-    return skill
-  }
-
-  async updateSkill(id: string, data: { proficiency?: number; description?: string }): Promise<DbSkill> {
-    const s = this.data.skills[id]
-    Object.assign(s, data, { updatedAt: this.now() })
-    this.save()
-    return s
-  }
-
-  async deleteSkill(id: string): Promise<void> {
-    delete this.data.skills[id]
-    this.save()
-  }
-
-  async findSkill(id: string, personId: string): Promise<DbSkill | null> {
-    const s = this.data.skills[id]
-    return s?.personId === personId ? s : null
   }
 
   // ── Todos ──────────────────────────────────────────────────────────────────
@@ -838,7 +798,6 @@ export class FileStore extends IStore {
   private attachRelations(p: any): DbPersonWithRelations {
     return {
       ...p,
-      skills: Object.values(this.data.skills).filter((s: any) => s.personId === p.id) as DbSkill[],
       cognition: this.data.cognitions[p.id] ?? null,
     }
   }
@@ -930,7 +889,6 @@ export class FileStore extends IStore {
       chatId:      input.chatId ?? null,
       summary:     input.summary,
       insights:    JSON.stringify(input.insights),
-      skillDeltas: JSON.stringify(input.skillDeltas),
       rawOutput:   input.rawOutput ?? null,
       createdAt:   this.now(),
     }
@@ -944,5 +902,75 @@ export class FileStore extends IStore {
       .filter((r: any) => r.personId === personId)
       .sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
       .slice(0, limit) as DbReflectionRecord[]
+  }
+
+  // ── BehaviorLog (M2.5) ───────────────────────────────────────────────────
+
+  async createBehaviorLog(input: { personId: string; behaviorType: string; triggeredBy: string; result?: string | null }): Promise<void> {
+    if (!this.data.behaviorLogs) this.data.behaviorLogs = {}
+    const log = {
+      id: this.id(),
+      personId: input.personId,
+      behaviorType: input.behaviorType,
+      triggeredBy: input.triggeredBy,
+      result: input.result ?? null,
+      executedAt: this.now(),
+    }
+    this.data.behaviorLogs[log.id] = log
+    this.save()
+  }
+
+  async findBehaviorLogs(personId: string, limit = 50) {
+    const all = Object.values(this.data.behaviorLogs ?? {}) as any[]
+    return all
+      .filter((l) => l.personId === personId)
+      .sort((a, b) => new Date(b.executedAt).getTime() - new Date(a.executedAt).getTime())
+      .slice(0, limit)
+  }
+
+  async findBehaviorLogsByPersonIds(personIds: string[], limit = 30) {
+    if (personIds.length === 0) return []
+    const set = new Set(personIds)
+    const all = Object.values(this.data.behaviorLogs ?? {}) as any[]
+    return all
+      .filter((l) => set.has(l.personId))
+      .sort((a, b) => new Date(b.executedAt).getTime() - new Date(a.executedAt).getTime())
+      .slice(0, limit)
+  }
+
+  // ── Company-level Tool authorization (M2.5) ─────────────────────────────
+
+  async upsertCompanyToolAuth(companyId: string, toolId: string, config: Record<string, unknown>): Promise<void> {
+    if (!this.data.companyToolAuths) this.data.companyToolAuths = {}
+    const key = `${companyId}:${toolId}`
+    const now = this.now()
+    const existing = this.data.companyToolAuths[key]
+    if (existing) {
+      existing.config = JSON.stringify(config)
+      existing.updatedAt = now
+    } else {
+      this.data.companyToolAuths[key] = {
+        companyId, toolId, config: JSON.stringify(config), grantedAt: now,
+      }
+    }
+    this.save()
+  }
+
+  async deleteCompanyToolAuth(companyId: string, toolId: string): Promise<void> {
+    const key = `${companyId}:${toolId}`
+    delete (this.data.companyToolAuths ?? {})[key]
+    this.save()
+  }
+
+  async findCompanyToolAuths(companyId: string) {
+    const all = Object.values(this.data.companyToolAuths ?? {}) as any[]
+    const rows = all.filter((a) => a.companyId === companyId)
+    return rows
+      .map((a) => {
+        const tool = this.data.tools[a.toolId] as any | undefined
+        if (!tool) return null
+        return { companyId: a.companyId, toolId: a.toolId, config: a.config, grantedAt: a.grantedAt, tool }
+      })
+      .filter(Boolean) as any[]
   }
 }

@@ -2,11 +2,8 @@ import { Type } from 'class-transformer'
 import {
   IsArray,
   IsEnum,
-  IsNumber,
   IsOptional,
   IsString,
-  Max,
-  Min,
   ValidateNested,
 } from 'class-validator'
 
@@ -38,23 +35,6 @@ export class SoulDto {
   @IsOptional()
   @IsString()
   communicationStyle?: string
-}
-
-export class SkillInputDto {
-  @IsString()
-  name!: string
-
-  @IsEnum(['technical', 'domain', 'communication', 'management', 'creative'])
-  type!: string
-
-  @IsNumber()
-  @Min(0)
-  @Max(100)
-  proficiency!: number
-
-  @IsOptional()
-  @IsString()
-  description?: string
 }
 
 export class CognitionInputDto {
@@ -97,12 +77,6 @@ export class CreatePersonDto {
   @ValidateNested()
   @Type(() => SoulDto)
   soul!: SoulDto
-
-  @IsOptional()
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => SkillInputDto)
-  skills?: SkillInputDto[]
 
   /**
    * 认知驱动配置（可选）

@@ -26,7 +26,6 @@ import type {
   DbPersonToolAuth,
   DbPersonWithRelations,
   DbReflectionRecord,
-  DbSkill,
   DbTodo,
   DbTool,
   DbWorkspaceCommit,
@@ -38,7 +37,7 @@ import type {
   UpsertToolInput,
 } from './types'
 
-const PERSON_INCLUDE = { skills: true, cognition: true } as const
+const PERSON_INCLUDE = { cognition: true } as const
 
 @Injectable()
 export class PrismaStore extends IStore {
@@ -76,9 +75,6 @@ export class PrismaStore extends IStore {
         communicationStyle: input.communicationStyle,
         // AI/ROBOT persons start in 'idle' so the worker-engine can immediately schedule their todos
         activityStatus: input.cognitiveType !== 'HUMAN' ? 'idle' : 'offline',
-        skills: input.skills?.length
-          ? { create: input.skills.map(s => ({ name: s.name, type: s.type, proficiency: s.proficiency, description: s.description })) }
-          : undefined,
         cognition: input.cognition
           ? { create: { mode: input.cognition.mode, llmProvider: input.cognition.llmProvider, llmModel: input.cognition.llmModel, llmToken: input.cognition.llmToken, ruleConfig: input.cognition.ruleConfig } as any }
           : undefined,
@@ -170,28 +166,6 @@ export class PrismaStore extends IStore {
 
   async deleteCognition(personId: string): Promise<void> {
     await this.db.cognition.delete({ where: { personId } })
-  }
-
-  // ── Skills ─────────────────────────────────────────────────────────────────
-
-  async findSkills(personId: string): Promise<DbSkill[]> {
-    return this.db.skill.findMany({ where: { personId }, orderBy: { acquiredAt: 'asc' } }) as unknown as DbSkill[]
-  }
-
-  async createSkill(data: { personId: string; name: string; type: string; proficiency: number; description?: string }): Promise<DbSkill> {
-    return this.db.skill.create({ data }) as unknown as DbSkill
-  }
-
-  async updateSkill(id: string, data: { proficiency?: number; description?: string }): Promise<DbSkill> {
-    return this.db.skill.update({ where: { id }, data }) as unknown as DbSkill
-  }
-
-  async deleteSkill(id: string): Promise<void> {
-    await this.db.skill.delete({ where: { id } })
-  }
-
-  async findSkill(id: string, personId: string): Promise<DbSkill | null> {
-    return this.db.skill.findFirst({ where: { id, personId } }) as unknown as DbSkill | null
   }
 
   // ── Todos ──────────────────────────────────────────────────────────────────
@@ -738,7 +712,6 @@ export class PrismaStore extends IStore {
         chatId:      input.chatId ?? null,
         summary:     input.summary,
         insights:    JSON.stringify(input.insights),
-        skillDeltas: JSON.stringify(input.skillDeltas),
         rawOutput:   input.rawOutput ?? null,
       },
     })
@@ -892,4 +865,73 @@ export class PrismaStore extends IStore {
   }
 
   // M0.5: ProjectDocument / PersonalProjectCopy / PersonalDocument 已删除
+
+  // ── BehaviorLog (M2.5) ───────────────────────────────────────────────────
+
+  async createBehaviorLog(input: { personId: string; behaviorType: string; triggeredBy: string; result?: string | null }): Promise<void> {
+    await this.db.behaviorLog.create({
+      data: {
+        personId: input.personId,
+        behaviorType: input.behaviorType,
+        triggeredBy: input.triggeredBy,
+        result: input.result ?? null,
+      },
+    })
+  }
+
+  async findBehaviorLogs(personId: string, limit = 50) {
+    return this.db.behaviorLog.findMany({
+      where: { personId },
+      orderBy: { executedAt: 'desc' },
+      take: limit,
+    })
+  }
+
+  async findBehaviorLogsByPersonIds(personIds: string[], limit = 30) {
+    if (personIds.length === 0) return []
+    return this.db.behaviorLog.findMany({
+      where: { personId: { in: personIds } },
+      orderBy: { executedAt: 'desc' },
+      take: limit,
+    })
+  }
+
+  // ── Company-level Tool authorization (M2.5) ─────────────────────────────
+
+  async upsertCompanyToolAuth(companyId: string, toolId: string, config: Record<string, unknown>): Promise<void> {
+    let resolvedId = toolId
+    const byHandler = await this.db.tool.findFirst({ where: { handler: toolId } }).catch(() => null)
+    if (byHandler) resolvedId = byHandler.id
+    const configJson = JSON.stringify(config)
+    await this.db.companyToolAuthorization.upsert({
+      where: { companyId_toolId: { companyId, toolId: resolvedId } },
+      create: { companyId, toolId: resolvedId, config: configJson },
+      update: { config: configJson },
+    })
+  }
+
+  async deleteCompanyToolAuth(companyId: string, toolId: string): Promise<void> {
+    let resolvedId = toolId
+    const byHandler = await this.db.tool.findFirst({ where: { handler: toolId } }).catch(() => null)
+    if (byHandler) resolvedId = byHandler.id
+    await this.db.companyToolAuthorization.deleteMany({ where: { companyId, toolId: resolvedId } })
+  }
+
+  async findCompanyToolAuths(companyId: string) {
+    const auths = await this.db.companyToolAuthorization.findMany({
+      where: { companyId },
+      orderBy: { grantedAt: 'desc' },
+    })
+    if (!auths.length) return []
+    const toolIds = auths.map((a: any) => a.toolId)
+    const tools = await this.db.tool.findMany({ where: { id: { in: toolIds } } })
+    const byId = new Map<string, any>(tools.map((t: any) => [t.id, t]))
+    return auths
+      .map((a: any) => {
+        const tool = byId.get(a.toolId)
+        if (!tool) return null
+        return { companyId: a.companyId, toolId: a.toolId, config: a.config, grantedAt: a.grantedAt, tool }
+      })
+      .filter(Boolean) as any[]
+  }
 }

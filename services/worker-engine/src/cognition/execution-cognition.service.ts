@@ -28,6 +28,10 @@ export interface TaskExecutionContext {
   workspace?: WorkspaceContext
   /** M1: 同公司可委派的同事清单(用于 delegate 决策),按 person.name 过滤掉自己 */
   colleagues?: Array<{ name: string; role: string; cognitiveType: string }>
+  /** M2.5: 可加载的 Skill 索引（名字+一句话），AI 用 load_skill 按需取全文。 */
+  skillIndex?: Array<{ id: string; name: string; description: string; trigger?: string; tags?: string[] }>
+  /** M2.5: 已经在本次执行中 load 进来的 skill 全文（注入 prompt 末尾，供 AI 参考）。 */
+  loadedSkills?: Array<{ id: string; name: string; content: string }>
 }
 
 /**
@@ -170,11 +174,11 @@ export class ExecutionCognitionService {
     lines.push(`Priority: ${todo.priority}/100`)
 
     if (toolDescriptions && toolDescriptions.length > 0) {
-      lines.push('\n--- Available Tools ---')
-      lines.push('You have access to these tools. Use the exact toolId shown in parentheses:')
+      lines.push('\n--- Tool Index (use_tool to invoke) ---')
+      lines.push('Tools available to you. Each line is a short index; full input/config schema is loaded when you actually invoke it.')
       toolDescriptions.forEach(d => lines.push(`• ${d}`))
       lines.push('')
-      lines.push('IMPORTANT: If your task requires a specific tool NOT listed above, you cannot proceed.')
+      lines.push('IMPORTANT: If your task requires a tool NOT listed above, you cannot proceed.')
       lines.push('Use defer and explain which tool is missing:')
       lines.push('  <execution>{"action":"defer","reason":"Task requires [tool name] which is not configured for me. Please grant this tool via Tools settings."}</execution>')
     } else {
@@ -189,6 +193,20 @@ export class ExecutionCognitionService {
       lines.push('  <execution>{"action":"defer","reason":"This task requires [specific tool], but no tools are configured for me. Please grant the required tool via Tools settings, then reassign this task."}</execution>')
       lines.push('Do NOT attempt to describe or simulate tool execution as if it were real.')
       lines.push('Do NOT mark the task as complete without actually performing the required actions.')
+    }
+
+    // ── M2.5: Skill Index — AI 按需 load_skill 加载具体内容 ────────────────────
+    if (ctx.skillIndex && ctx.skillIndex.length > 0) {
+      lines.push('\n--- Skill Index (load_skill to read full content) ---')
+      lines.push('These are short references to operational guides. Load one only when the current task matches its trigger.')
+      ctx.skillIndex.forEach(s => {
+        const triggerHint = s.trigger ? `  trigger: ${s.trigger}` : ''
+        const tagHint = s.tags && s.tags.length ? `  [${s.tags.join(', ')}]` : ''
+        lines.push(`• ${s.id} — ${s.name}: ${s.description}${tagHint}`)
+        if (triggerHint) lines.push(triggerHint)
+      })
+      lines.push('To load a skill: <execution>{"action":"load_skill","skillId":"<id>"}</execution>')
+      lines.push('Loaded skill content will appear in your next step. Do NOT load skills unrelated to the current task — that wastes context.')
     }
 
     lines.push('\n--- Your Action Options ---')
@@ -255,6 +273,11 @@ export class ExecutionCognitionService {
     lines.push('   <execution>{"action":"defer","reason":"specific explanation of what is missing or what failed"}</execution>')
     lines.push('   IMPORTANT: When you defer, the person who assigned this task will be notified with your reason.')
     lines.push('   Be honest and specific — explain exactly what capability or information is missing.')
+    lines.push('')
+    lines.push('9. Load a skill (M2.5) — pull the full content of one Skill from the Skill Index above:')
+    lines.push('   <execution>{"action":"load_skill","skillId":"<id from Skill Index>"}</execution>')
+    lines.push('   Effect: the SKILL.md content appears in your next step as a "Loaded Skill" block; you then proceed with another action.')
+    lines.push('   Load only skills whose trigger matches the CURRENT task. Loading is NOT a terminal action — you must still finish the task afterward.')
     lines.push('')
     lines.push('--- Autonomous Decision Rules ---')
     lines.push('You are a real professional. Think independently and make smart judgment calls.')
@@ -357,6 +380,16 @@ export class ExecutionCognitionService {
         lines.push('use ask_colleague to confirm which project this should belong to, instead of')
         lines.push('guessing — DO NOT call file-write without a bound project (it will be rejected).')
       }
+    }
+
+    // ── M2.5: Loaded Skill content — 当前已加载的 Skill 原文 ─────────────────
+    if (ctx.loadedSkills && ctx.loadedSkills.length > 0) {
+      lines.push('\n\n--- Loaded Skills ---')
+      lines.push('You previously called load_skill. The full content is below. Follow these guides for the current task.')
+      ctx.loadedSkills.forEach(s => {
+        lines.push(`\n━━━ Skill: ${s.name} (${s.id}) ━━━`)
+        lines.push(s.content)
+      })
     }
 
     return lines.join('\n')

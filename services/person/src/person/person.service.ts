@@ -1,14 +1,12 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common'
 import { IStore } from '../storage/store.interface'
-import { toCognitionDto, toPersonDto, toSkillDto } from './person.mapper'
+import { toCognitionDto, toPersonDto } from './person.mapper'
 import { ReflectionService } from '../reflection/reflection.service'
 import { SoulProfileService, type SoulProfilePayload } from './soul-profile.service'
 import type { CreatePersonDto } from './dto/create-person.dto'
 import type {
-  AddSkillDto,
   UpdateCognitionDto,
   UpdatePersonDto,
-  UpdateSkillDto,
 } from './dto/update-person.dto'
 
 @Injectable()
@@ -31,7 +29,6 @@ export class PersonService {
       personality: JSON.stringify(dto.soul.personality),
       values: JSON.stringify(dto.soul.values),
       communicationStyle: dto.soul.communicationStyle,
-      skills: dto.skills?.map(s => ({ name: s.name, type: s.type, proficiency: s.proficiency, description: s.description })),
       cognition: dto.cognition
         ? { personId: '', mode: dto.cognition.mode ?? 'LLM', llmProvider: dto.cognition.provider, llmModel: dto.cognition.model, llmToken: dto.cognition.token, ruleConfig: dto.cognition.ruleEngine }
         : undefined,
@@ -169,34 +166,6 @@ export class PersonService {
     await this.store.deleteCognition(personId)
   }
 
-  // ─── Skills ───────────────────────────────────────────────────────────────
-
-  async getSkills(personId: string) {
-    await this.assertExists(personId)
-    const skills = await this.store.findSkills(personId)
-    return skills.map(toSkillDto)
-  }
-
-  async addSkill(personId: string, dto: AddSkillDto) {
-    await this.assertExists(personId)
-    const skill = await this.store.createSkill({ personId, name: dto.name, type: dto.type, proficiency: dto.proficiency, description: dto.description })
-    return toSkillDto(skill)
-  }
-
-  async updateSkill(personId: string, skillId: string, dto: UpdateSkillDto) {
-    await this.assertSkillBelongsToPerson(personId, skillId)
-    const skill = await this.store.updateSkill(skillId, {
-      ...(dto.proficiency !== undefined && { proficiency: dto.proficiency }),
-      ...(dto.description !== undefined && { description: dto.description }),
-    })
-    return toSkillDto(skill)
-  }
-
-  async removeSkill(personId: string, skillId: string) {
-    await this.assertSkillBelongsToPerson(personId, skillId)
-    await this.store.deleteSkill(skillId)
-  }
-
   // ─── TodoItems ────────────────────────────────────────────────────────────
 
   async getTodos(personId: string, status?: string) {
@@ -246,11 +215,5 @@ export class PersonService {
   private async assertExists(id: string) {
     const p = await this.store.findPersonBasic(id)
     if (!p) throw new NotFoundException(`Person ${id} not found`)
-  }
-
-  private async assertSkillBelongsToPerson(personId: string, skillId: string) {
-    const skill = await this.store.findSkill(skillId, personId)
-    if (!skill) throw new NotFoundException(`Skill ${skillId} not found for Person ${personId}`)
-    return skill
   }
 }

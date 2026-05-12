@@ -4,23 +4,10 @@ import type {
   CognitiveType,
   PersonDTO,
   PersonStatus,
-  SkillType,
 } from '@claw/shared'
-import type { DbCognition, DbPersonWithRelations, DbSkill } from '../storage/types'
+import type { DbCognition, DbPersonWithRelations } from '../storage/types'
 
 // ─── Mappers ──────────────────────────────────────────────────────────────────
-
-export function toSkillDto(s: DbSkill) {
-  return {
-    id: s.id,
-    name: s.name,
-    type: s.type as SkillType,
-    proficiency: s.proficiency,
-    ...(s.description && { description: s.description }),
-    acquiredAt: s.acquiredAt,
-    updatedAt: s.updatedAt,
-  }
-}
 
 export function toCognitionDto(c: DbCognition): CognitionDto {
   const modelSource = (c.modelSource ?? 'personal') as 'company' | 'personal'
@@ -94,8 +81,6 @@ export function toPersonDto(person: DbPersonWithRelations): PersonDTO {
       values: JSON.parse(person.values) as string[],
       ...(person.communicationStyle && { communicationStyle: person.communicationStyle }),
     },
-
-    skills: person.skills.map(toSkillDto),
 
     ...(person.cognition && { cognition: toCognitionDto(person.cognition) }),
 

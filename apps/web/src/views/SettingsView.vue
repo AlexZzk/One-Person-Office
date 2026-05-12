@@ -389,8 +389,8 @@ const roadmap = [
   {
     id: 'e1', status: 'done', statusLabel: '已完成',
     name: 'E1 · Person 模块',
-    desc: 'Person 基础类、8 系统组合模型（Identity / SOUL / Capability 等）、消息系统（intent 路由）',
-    features: ['CRUD', 'SOUL', 'Cognition', 'Skills', 'TodoItem', 'Chat', 'LLM 抽象层'],
+    desc: 'Person 基础类、7 系统组合模型（Identity / SOUL / Cognition / Memory / Reflection / Relationship / Action）、消息系统（intent 路由）',
+    features: ['CRUD', 'SOUL', 'Cognition', 'TodoItem', 'Chat', 'LLM 抽象层'],
   },
   {
     id: 'ui', status: 'done', statusLabel: '已完成',

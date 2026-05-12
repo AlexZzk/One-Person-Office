@@ -26,7 +26,6 @@ import type {
   DbPersonWithRelations,
   DbProject,
   DbReflectionRecord,
-  DbSkill,
   DbTodo,
   DbTool,
   DbWorkspaceCommit,
@@ -71,13 +70,6 @@ export abstract class IStore {
     update: CognitionUpdateInput,
   ): Promise<DbCognition>
   abstract deleteCognition(personId: string): Promise<void>
-
-  // ── Skills ─────────────────────────────────────────────────────────────────
-  abstract findSkills(personId: string): Promise<DbSkill[]>
-  abstract createSkill(data: { personId: string; name: string; type: string; proficiency: number; description?: string }): Promise<DbSkill>
-  abstract updateSkill(id: string, data: { proficiency?: number; description?: string }): Promise<DbSkill>
-  abstract deleteSkill(id: string): Promise<void>
-  abstract findSkill(id: string, personId: string): Promise<DbSkill | null>
 
   // ── Todos ──────────────────────────────────────────────────────────────────
   abstract findTodos(personId: string, status?: string): Promise<DbTodo[]>
@@ -254,9 +246,55 @@ export abstract class IStore {
 
   // ── Reflection (Phase E3) ──────────────────────────────────────────────────
 
-  /** Persist a reflection record (summary + insights + skill deltas). */
+  /** Persist a reflection record (summary + insights). */
   abstract createReflectionRecord(input: CreateReflectionRecordInput): Promise<DbReflectionRecord>
 
   /** List reflection records for a person, newest first. */
   abstract findReflectionRecords(personId: string, limit?: number): Promise<DbReflectionRecord[]>
+
+  // ── BehaviorLog (Phase E4 / M2.5) ─────────────────────────────────────────
+
+  /** Write one BehaviorLog entry. */
+  abstract createBehaviorLog(input: {
+    personId: string
+    behaviorType: string
+    triggeredBy: string
+    result?: string | null
+  }): Promise<void>
+
+  /** Recent BehaviorLogs for one Person, newest first. */
+  abstract findBehaviorLogs(personId: string, limit?: number): Promise<Array<{
+    id: string
+    personId: string
+    behaviorType: string
+    triggeredBy: string
+    result: string | null
+    executedAt: Date
+  }>>
+
+  /** Batch read recent BehaviorLogs across many persons (dashboard activity stream). */
+  abstract findBehaviorLogsByPersonIds(personIds: string[], limit?: number): Promise<Array<{
+    id: string
+    personId: string
+    behaviorType: string
+    triggeredBy: string
+    result: string | null
+    executedAt: Date
+  }>>
+
+  // ── Company-level Tool authorization (M2.5) ─────────────────────────────
+
+  /** Grant a tool to whole company (used as Person-level default). */
+  abstract upsertCompanyToolAuth(companyId: string, toolId: string, config: Record<string, unknown>): Promise<void>
+
+  abstract deleteCompanyToolAuth(companyId: string, toolId: string): Promise<void>
+
+  /** List company-level tool authorizations (with the tool joined). */
+  abstract findCompanyToolAuths(companyId: string): Promise<Array<{
+    companyId: string
+    toolId: string
+    config: string
+    grantedAt: Date
+    tool: import('./types').DbTool
+  }>>
 }

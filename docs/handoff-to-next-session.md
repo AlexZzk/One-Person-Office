@@ -1,8 +1,8 @@
-# 会话交接文档（2026-04-29 归档）
+# 会话交接文档（2026-05-12 更新 · M2.5 完成）
 
-> **给下一个会话**：本文档是 M0 + M1 完成后的状态归档，让新会话能直接接手 M2 及之后的工作，无需重新讨论需求。
-> 
-> 当前分支：`claude/review-codebase-planning-NhgyY`
+> **给下一个会话**：本文档是 M0 + M1 + M2 + M2.5 全部完成后的状态归档，让新会话能直接接手 M3 工作，无需重新讨论需求。
+>
+> 当前分支：`claude/review-codebase-status-bINNF`（origin 同步到 commit M2 完成的 head）
 
 ---
 
@@ -83,12 +83,48 @@ commit `585eec1`，16 文件 +493/−29
 
 详见 [`docs/architecture/m1-design.md`](./architecture/m1-design.md)。
 
+### M2.5（子集）：删除旧 Capability ✅
+
+commit `0a8cd2b`，25 文件 net **−1134 行**
+
+**净删除**（无新功能）：
+- 旧 Skill 表 + 关联（schema / 3 服务 store / types）
+- Person 服务：4 个 `/persons/:id/skills` 路由 + 5 个 service 方法 + DTO
+- ReflectionService：`applySkillDeltas` + LLM `skillAssessments` 提示
+- Web UI：技能 tab（~300 行） + `SkillEditDialog.vue` / `AddSkillDialog.vue` + 4 个 API
+
+### M2.5（完整版）：新 Skill 体系 + 公司级 Tool 授权 + BehaviorLog ✅
+
+**已实现**（M2.5 full）：
+- **Skill 包**：Claude-Code 风格 `<id>/SKILL.md + manifest.json`。内置在 `tools/skills/`，公司专属在 `{root}/companies/{id}/skills/`（公司同名覆盖内置）
+- **加载流程**：AI 看到 Skill Index → 输出 `load_skill {skillId}` → SKILL.md 注入下一步 prompt 末尾；单次执行上限 3 个
+- **公司级 Tool 授权**：新增 `CompanyToolAuthorization` 表 + 3 个 IStore 方法（upsert/delete/find）+ `resolveAuthConfig`（Person 个人 config 非空时覆盖，否则用 Company config）+ Tool Index 自动 union
+- **BehaviorLog**：4 个事件（`skill_loaded` / `tool_invoking` / `tool_succeeded` / `tool_failed`）+ 看板"AI 活动"侧栏"近期事件"流（颜色编码）
+- **prompt slim**：Tool 列表改为"Tool Index"（name + 1-line），完整 schema 仅在 `use_tool` 加载
+- **Web UI**：CompanyDetailView 新增 "Skill 包" tab（卡片列表 + 点击打开 SKILL.md 详情）+ dashboard 加 BehaviorLog 流
+- **内置示例**：`code-review-checklist` / `git-commit-best-practices`
+
+**未实现（推迟）**：公司级 Tool 授权的 Web UI（API 就绪，需要套用 Person Tool 授权页面）、Person 级 Skill 订阅过滤、Skill 内嵌脚本/资源解析、Marketplace 真正发布流程。详见 [`docs/architecture/m2.5-design.md`](./architecture/m2.5-design.md) §八。
+
+### M2：委派树可视化 + 公司全局看板 ✅
+
+详见 [`docs/architecture/m2-design.md`](./architecture/m2-design.md)。
+
+**新增能力**：
+- 后端单一聚合端点 `GET /companies/:id/dashboard`（`findTodosByPersonIds` + projects + PR queue + 成员活动 一次返回）
+- `CompanyDetailView` 新增"看板"tab（默认 tab）
+- `DelegationTree.vue` Vue Flow 图形化委派树（递归 BFS 布局）
+- 5 张 summary 卡 + 活跃项目 / PR 队列 / AI 活动流三栏
+- 30s 轮询 + 手动刷新按钮
+
+**未实现（推迟）**：BehaviorLog 写入（M3）、SSE（按需）、拖拽布局（长期）
+
 ---
 
 ## 四、当前代码状态
 
 ### 分支
-- `claude/review-codebase-planning-NhgyY`（origin 已同步到 commit `585eec1`）
+- `claude/review-codebase-status-bINNF`
 
 ### 编译状态
 - 4 服务（person / worker-engine / company / gateway）的 `tsc --noEmit` 全部干净（除 9 个 pre-existing rootDir 问题）
@@ -109,36 +145,7 @@ M0.5 删除了 3 张表（`ProjectDocument / PersonalProjectCopy / PersonalDocum
 
 完整版见 [`docs/development-roadmap.md`](./development-roadmap.md)。摘要：
 
-### M2：委派树可视化 + 公司全局看板 ⏳ 下一步
-
-**目标**：CEO 视角实时看到"我的公司现在在干什么"。
-
-**待做**：
-- 委派树视图：从 CEO 最初命令长出的整棵任务树，点开任意节点能看到执行细节
-  - 数据已就绪：`TodoItem.parentTodoId / waitingForTodoIds`（M1 提供）
-  - 前端需新增 `/dashboard/delegation-tree` 视图 + 后端聚合接口（递归查 todo 子树）
-- 公司看板：所有 active 项目 / active 群聊 / 活跃 todo / 阻塞点 / PR 队列
-- AI 活动流（实时显示每个 AI 在做什么）：基于 `BehaviorLog`（schema 已有 E4 预留表）
-- PR 跨公司汇总（已有，整合到看板入口）
-
-**技术注意**：
-- 委派树查询有性能风险，建议加 `IStore.findTodosByParentId(parentId)` + 限制递归深度
-- 实时刷新可考虑 SSE 或前端轮询（30s）— 不引入 Redis/WebSocket
-
-### M2.5：Tool / Skill 系统重构
-
-**目标**：建立可扩展、低 token 消耗的"AI 能力配置中心"。
-
-**待做**：
-1. **删除 Capability**：去掉 `Skill` 表（旧"内在能力 + 熟练度"概念，装饰性数据）。约 600-800 行净删除
-2. **引入新 Skill（Claude Code 风格）**：`<name>/SKILL.md` + 可选脚本，按当前任务描述自动匹配加载
-3. **Tool 公司级共享授权**：CEO 在公司级配 SMTP，全公司继承；Person 级覆盖
-4. **Tool / Skill 按需注入**：不再常驻 system prompt，AI 调用时通过 `BehaviorLog` 显式声明，UI 在"AI 活动"侧栏可见
-5. **Marketplace 雏形**：Skill 包和 Tool 包的 manifest 标准化
-
-**先决条件**：M2 的 BehaviorLog 写入路径已可用
-
-### M3：AI Reviewer + 反思扩展 + 缺技能反馈 + 超时
+### M3：AI Reviewer + 反思扩展 + 缺技能反馈 + 超时 ⏳ 下一步
 
 **目标**：让交付质量在没有第二真人的情况下仍可控。
 
@@ -170,23 +177,20 @@ M0.5 删除了 3 张表（`ProjectDocument / PersonalProjectCopy / PersonalDocum
 
 ## 六、新会话开工建议
 
-### 第一件事：读这 4 份核心文档
+### 第一件事：读这 5 份核心文档
 1. [`docs/handoff-to-next-session.md`](./handoff-to-next-session.md) — 本文档（你现在在读）
 2. [`docs/development-roadmap.md`](./development-roadmap.md) — 路线图全貌
 3. [`docs/architecture/collaboration-model.md`](./architecture/collaboration-model.md) — 协作模型规则
-4. [`docs/architecture/m1-design.md`](./architecture/m1-design.md) — M1 实施细节（理解 delegate / block 怎么实现的）
+4. [`docs/architecture/m1-design.md`](./architecture/m1-design.md) — M1 委派树实施细节
+5. [`docs/architecture/m2-design.md`](./architecture/m2-design.md) — M2 看板实施细节
 
-读完上面 4 份就能直接动 M2 代码，不需要再讨论需求。
+读完上面 5 份就能直接动 M2.5 完整版（新 Skill 体系）或 M3 代码。
 
-### 第二件事：开 M2 之前先问 CEO 确认
-- M2 视图的视觉风格（继续 Element Plus / 是否新 design system）
-- 委派树用图形化（树状图）还是列表 + 折叠（更朴素更快）
-- 实时刷新机制（SSE / 30s 轮询）
-
-### 第三件事：基础设施 vs 功能交付的优先级
-- M2 是"功能交付"（CEO 看得见的可视化）
-- M2.5 是"基础设施"（删除 Capability、抽 Skill 系统）
-- 也可以先做 M2.5 的 1-2 项（特别是删除 Capability，约 600-800 行净删除，纯收益）再做 M2
+### 第二件事：M2.5 完整版的设计点
+- Skill 包 manifest 格式（参考 Claude Code 的 `<name>/SKILL.md`）
+- Skill 按需注入策略（按任务描述匹配 vs 关键词匹配 vs 显式装备）
+- Tool 公司级 vs Person 级授权的覆盖语义
+- Skill 包来源：本地 / git submodule / 未来 marketplace
 
 ### 不要做的事
 - ❌ **不要重新讨论是否需要 Capability**——已确认删除
@@ -240,8 +244,8 @@ pnpm dev:web                           # 终端 5 — 前端 UI
 | `docs/architecture/collaboration-model.md` | 协作模型规则 | 协作语义变化时 |
 | `docs/architecture/m0-design.md` | M0 设计 + 实施情况 | 已定稿 |
 | `docs/architecture/m1-design.md` | M1 设计 + 实施情况 | 已定稿 |
-| `docs/architecture/m2-design.md` | （待写） | 开 M2 前 |
-| `docs/architecture/m2.5-design.md` | （待写） | 开 M2.5 前 |
+| `docs/architecture/m2-design.md` | M2 设计 + 实施情况 | 已定稿 |
+| `docs/architecture/m2.5-design.md` | （待写） | 开 M2.5 完整版前 |
 | `docs/getting-started.md` | 启动指南 | 服务/端口变化时 |
 | `docs/project-overview.md` | 产品愿景 | 大方向变化时（建议 M2.5 后整体重写一次） |
 
@@ -249,12 +253,13 @@ pnpm dev:web                           # 终端 5 — 前端 UI
 
 ## 九、不确定事项 / 待 CEO 拍板
 
-下次会话开工前 CEO 可能需要决定：
+M2 阶段已确认的选择（图形化树 + 30s 轮询 + Element Plus + 先 M2.5 子集后 M2）已落地。
 
-1. **M2 视图技术栈**：继续 Element Plus，还是借此机会重做？
-2. **委派树展示形态**：树状图（更直观但开发量大）vs 缩进列表（朴素够用）？
-3. **实时刷新**：30s 轮询（简单）vs SSE（增量更新但要改架构）？
-4. **M2.5 vs M2 顺序**：先做 CEO 看得见的看板（M2），还是先做基础设施清理（M2.5）？
-5. **session 关闭与 group chat 归档的反思整合**：M3 实施时是否合并到一套机制？
+下一阶段（M2.5 完整版 → M3）开工前可能需要决定：
 
-无 CEO 输入时，按推荐路径走：M2 → M2.5 → M3（推荐 30s 轮询 + 缩进列表 + 继续 Element Plus）。
+1. **新 Skill 包格式**：完全照抄 Claude Code 的 `<name>/SKILL.md` 还是定制？
+2. **Skill 来源**：本地内置 / git submodule / 未来 marketplace —— 哪个先做？
+3. **Tool 公司级授权**：CEO 一次配置全公司继承时，Person 级覆盖的 UI 入口在哪里？
+4. **BehaviorLog 写入路径**：M3 时统一在 worker-engine 的 ToolRunner / ExecutionCognition 出入口拦截写入？
+5. **AI Reviewer 角色**：是 Person 上的标记还是公司配置？哪些 PR 自动派给 AI Reviewer？
+6. **session 关闭与 group chat 归档的反思整合**：M3 实施时是否合并到一套机制？

@@ -23,6 +23,7 @@ import { IStore } from '../storage/store.interface'
 import { ExecutionCognitionService, TaskExecutionContext, WorkspaceContext } from '../cognition/execution-cognition.service'
 import { ToolService } from '../tool/tool.service'
 import { PersonStateService } from '../person-state/person-state.service'
+import { SkillRegistryService, SkillManifest } from '../skill/skill-registry.service'
 import type { DbPersonWithRelations, DbTodo } from '../storage/types'
 
 const MAX_STEPS = 5
@@ -33,7 +34,7 @@ const EXECUTION_TIMEOUT_MS = 15 * 60 * 1000  // 15 minutes
 const ASK_SUSPENDED = '__ASK_SUSPENDED__'
 
 export interface WorkerAction {
-  action: 'complete' | 'send_message' | 'ask_colleague' | 'use_tool' | 'create_subtodo' | 'delegate' | 'block' | 'defer'
+  action: 'complete' | 'send_message' | 'ask_colleague' | 'use_tool' | 'create_subtodo' | 'delegate' | 'block' | 'defer' | 'load_skill'
   // complete
   result?: string
   // send_message / ask_colleague
@@ -56,6 +57,9 @@ export interface WorkerAction {
   blockedDetail?: string
   // defer
   reason?: string
+  // load_skill (M2.5)
+  /** Skill id from prompt's Skill Index */
+  skillId?: string
 }
 
 @Injectable()
@@ -67,6 +71,7 @@ export class ExecutorService {
     private readonly cognition: ExecutionCognitionService,
     private readonly toolService: ToolService,
     private readonly personState: PersonStateService,
+    private readonly skillRegistry: SkillRegistryService,
   ) {}
 
   /**
@@ -109,6 +114,10 @@ export class ExecutorService {
     // M1: 加载同公司可委派同事清单(用于 delegate / block 决策)
     const colleagues = await this.loadColleagues(person, workspace?.companyId)
 
+    // M2.5: Skill 索引（按公司可见性过滤）+ 本次执行已加载的 SKILL.md 内容（load_skill 后累积）
+    const skillIndex = this.buildSkillIndex(workspace?.companyId)
+    const loadedSkills: Array<{ id: string; name: string; content: string }> = []
+
     // ── 超时保障
     const timeoutHandle = setTimeout(async () => {
       if (!completed) {
@@ -128,6 +137,8 @@ export class ExecutorService {
           resumedWithReply: step === 1 ? resumedWithReply : undefined,
           workspace,
           colleagues,  // M1: prompt 用
+          skillIndex,  // M2.5
+          loadedSkills,  // M2.5
         }
 
         // ── LLM 思考
@@ -154,7 +165,8 @@ export class ExecutorService {
         this.logger.log(`[Executor] step=${step} action=${action.action} person=${person.name}`)
 
         // ── 派发动作（M0.2: 把 workspace 传下去,file-write 工具需要它做沙箱）
-        const stepResult = await this.dispatch(person, todo, action, step, workspace)
+        // M2.5: 把 loadedSkills 也传下去,load_skill 动作会向数组追加内容
+        const stepResult = await this.dispatch(person, todo, action, step, workspace, loadedSkills)
         executionHistory!.push({ step, thought: rawResponse.split('<execution>')[0].trim().slice(0, 300), action: action.action, result: stepResult })
 
         // 终止动作：退出循环
@@ -171,7 +183,7 @@ export class ExecutorService {
           return
         }
 
-        // send_message / use_tool / ask_colleague(blocked)：继续下一步
+        // send_message / use_tool / ask_colleague(blocked) / load_skill：继续下一步
       }
 
       // 超出步数 → defer
@@ -199,6 +211,7 @@ export class ExecutorService {
     action: WorkerAction,
     step: number,
     workspace?: WorkspaceContext,
+    loadedSkills?: Array<{ id: string; name: string; content: string }>,
   ): Promise<string | undefined> {
     switch (action.action) {
       case 'complete':
@@ -230,8 +243,75 @@ export class ExecutorService {
         this.logger.log(`[Executor] deferred person=${person.name} reason="${action.reason}"`)
         return action.reason
 
+      case 'load_skill':
+        return this.handleLoadSkill(person, action, workspace?.companyId, loadedSkills ?? [])
+
       default:
         return undefined
+    }
+  }
+
+  /**
+   * M2.5 load_skill: 把 AI 选中的 SKILL.md 内容追加到 loadedSkills 数组，
+   *   下一步 LLM 调用时会注入 system prompt 末尾。同时写 BehaviorLog（便于看板观察）。
+   *
+   * 防重复：同一 skill 已加载就不再追加（避免 token 浪费）。
+   * 安全上限：单次执行最多加载 3 个 skill。
+   */
+  private async handleLoadSkill(
+    person: DbPersonWithRelations,
+    action: WorkerAction,
+    companyId: string | undefined,
+    loadedSkills: Array<{ id: string; name: string; content: string }>,
+  ): Promise<string> {
+    const skillId = (action.skillId ?? '').trim()
+    if (!skillId) return 'load_skill skipped: missing skillId'
+    if (loadedSkills.some(s => s.id === skillId)) return `Skill ${skillId} already loaded.`
+    if (loadedSkills.length >= 3) return 'load_skill skipped: already loaded 3 skills (max).'
+
+    const result = this.skillRegistry.load(skillId, companyId)
+    if (!result) return `Skill "${skillId}" not found.`
+
+    loadedSkills.push({ id: result.manifest.id, name: result.manifest.name, content: result.content })
+    this.logger.log(`[Executor] load_skill person=${person.name} skill=${result.manifest.id}`)
+    await this.writeBehaviorLog(person.id, 'skill_loaded', `executor:${person.id}`, result.manifest.id).catch(() => {})
+    return `Loaded skill "${result.manifest.name}" (${result.manifest.id}). Its full content is now in your system prompt for the next step.`
+  }
+
+  /**
+   * M2.5: 构建当前执行可见的 Skill Index（manifest 摘要数组）。
+   *   合并 builtin + 公司专属，按 id 去重（company 同名覆盖 builtin）。
+   *   失败时静默返回空（不影响主任务流程）。
+   */
+  private buildSkillIndex(
+    companyId?: string,
+  ): Array<{ id: string; name: string; description: string; trigger?: string; tags?: string[] }> {
+    try {
+      const skills: SkillManifest[] = this.skillRegistry.listForPerson(companyId)
+      return skills.map(s => ({
+        id: s.id,
+        name: s.name,
+        description: s.description,
+        trigger: s.trigger,
+        tags: s.tags,
+      }))
+    } catch (err: any) {
+      this.logger.warn(`[Executor] buildSkillIndex failed: ${err?.message}`)
+      return []
+    }
+  }
+
+  /**
+   * M2.5: 写一条 BehaviorLog（按需注入观察点）。IStore.createBehaviorLog 是 M2.5 新增接口；
+   *   未实现时静默忽略（保持 worker-engine 主流程稳定）。
+   */
+  private async writeBehaviorLog(personId: string, behaviorType: string, triggeredBy: string, result?: string): Promise<void> {
+    const fn = (this.store as any).createBehaviorLog
+    if (typeof fn !== 'function') return
+    try {
+      await fn.call(this.store, { personId, behaviorType, triggeredBy, result })
+    } catch (err: any) {
+      this.logger.debug(`[Executor] writeBehaviorLog ignored: ${err?.message}`)
     }
   }
 
@@ -432,6 +512,9 @@ export class ExecutorService {
       input._workspaceRoot = workspace.projectWorkspacePath
     }
 
+    // M2.5: 写 BehaviorLog（调用前）— 让看板能看到 AI 正在调用哪个工具
+    await this.writeBehaviorLog(person.id, 'tool_invoking', `executor:${person.id}`, action.toolId).catch(() => {})
+
     try {
       const result = await this.toolService.executeTool(action.toolId, {
         personId: person.id,
@@ -445,6 +528,7 @@ export class ExecutorService {
 
       if (failed) {
         this.logger.warn(`[Executor] use_tool FAILED toolId=${action.toolId} person=${person.name}: ${summary}`)
+        await this.writeBehaviorLog(person.id, 'tool_failed', `executor:${person.id}`, action.toolId).catch(() => {})
         return `TOOL_FAILED: ${summary}`
       }
 
@@ -452,13 +536,16 @@ export class ExecutorService {
       const httpStatus = output?.['status'] as number | undefined
       if (httpStatus && httpStatus >= 400) {
         this.logger.warn(`[Executor] use_tool HTTP ${httpStatus} toolId=${action.toolId} person=${person.name}`)
+        await this.writeBehaviorLog(person.id, 'tool_failed', `executor:${person.id}`, `${action.toolId} (HTTP ${httpStatus})`).catch(() => {})
         return `TOOL_FAILED (HTTP ${httpStatus}): ${summary}`
       }
 
       this.logger.log(`[Executor] use_tool OK toolId=${action.toolId} person=${person.name}`)
+      await this.writeBehaviorLog(person.id, 'tool_succeeded', `executor:${person.id}`, action.toolId).catch(() => {})
       return summary
     } catch (err: any) {
       this.logger.warn(`[Executor] use_tool exception toolId=${action.toolId}: ${err?.message}`)
+      await this.writeBehaviorLog(person.id, 'tool_failed', `executor:${person.id}`, `${action.toolId} (${err?.message})`).catch(() => {})
       return `TOOL_FAILED: ${err?.message}`
     }
   }

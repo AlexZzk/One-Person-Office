@@ -90,20 +90,45 @@ export class ToolService implements OnModuleInit {
     const tool = await this.findOrFail(id)
     if (!tool.enabled) throw new Error(`Tool "${tool.name}" is disabled`)
 
+    // M2.5: auth resolution = company-level grant ∪ person-level grant
+    //   person 个人 config 非空时优先(更具体); 否则用公司 config
     let authConfig: Record<string, unknown> = {}
     if (dto.personId) {
-      try {
-        const auth = await this.store.getPersonToolAuth(dto.personId, tool.id)
-        if (auth?.config) {
-          try { authConfig = JSON.parse(auth.config) } catch { /* ignore */ }
-        }
-      } catch {
-        // ignore — proceed without auth config
-      }
+      authConfig = await this.resolveAuthConfig(dto.personId, tool.id)
     }
 
     const { output, executionId, duration } = await this.runner.run(tool as any, dto.input, dto.personId, authConfig)
     return { output, executionId, duration }
+  }
+
+  /**
+   * M2.5: 解析授权配置 — 公司级 ⊕ Person 级
+   *   1. Person 个人 grant 非空 → 用 person config（更具体的覆盖）
+   *   2. 否则查 Person 所属公司是否有 grant → 用 company config
+   *   3. 都没有 → {}（runner 会按工具默认行为或报错）
+   */
+  private async resolveAuthConfig(personId: string, toolId: string): Promise<Record<string, unknown>> {
+    try {
+      const personAuth = await this.store.getPersonToolAuth(personId, toolId)
+      if (personAuth?.config) {
+        try {
+          const cfg = JSON.parse(personAuth.config)
+          if (cfg && Object.keys(cfg).length > 0) return cfg
+        } catch { /* ignore */ }
+      }
+      // fallback: 公司级 grant
+      const memberships = await this.store.findPersonCompanies(personId).catch(() => [] as Array<{ companyId: string }>)
+      for (const m of memberships) {
+        const grants = await this.store.findCompanyToolAuths(m.companyId).catch(() => [] as any[])
+        const hit = grants.find((g: any) => g.toolId === toolId || g.tool?.handler === toolId)
+        if (hit?.config) {
+          try { return JSON.parse(hit.config) } catch { /* ignore */ }
+        }
+      }
+      return {}
+    } catch {
+      return {}
+    }
   }
 
   async getExecutions(_toolId: string, _limit = 20): Promise<ToolExecutionDTO[]> {
@@ -133,13 +158,32 @@ export class ToolService implements OnModuleInit {
     await this.store.deletePersonToolAuth(personId, toolId)
   }
 
-  /** 获取 Person 授权工具的描述列表，供 Prompt 注入 */
+  /**
+   * 获取 Person 授权工具的描述列表，供 Prompt 注入
+   *
+   * M2.5: 在 Person 个人授权之外,合并 Person 所属公司的公司级授权(去重)。
+   *   tool index 只展示 "name [handler]: description" 一行,无 schema。
+   */
   async getToolDescriptionsForPerson(personId: string): Promise<string[]> {
     try {
-      const auths = await this.store.findPersonToolAuths(personId)
-      return auths
-        .filter(a => a.tool.enabled)
-        .map(a => `${a.tool.name} [${a.tool.handler}]: ${a.tool.description}`)
+      const personAuths = await this.store.findPersonToolAuths(personId)
+      const tools = new Map<string, { name: string; handler: string; description: string; enabled: boolean }>()
+      for (const a of personAuths) {
+        tools.set(a.tool.handler, { name: a.tool.name, handler: a.tool.handler, description: a.tool.description, enabled: a.tool.enabled })
+      }
+      // 合并公司级
+      const memberships = await this.store.findPersonCompanies(personId).catch(() => [] as Array<{ companyId: string }>)
+      for (const m of memberships) {
+        const grants = await this.store.findCompanyToolAuths(m.companyId).catch(() => [] as any[])
+        for (const g of grants) {
+          const t = g.tool
+          if (!t || tools.has(t.handler)) continue
+          tools.set(t.handler, { name: t.name, handler: t.handler, description: t.description, enabled: t.enabled })
+        }
+      }
+      return Array.from(tools.values())
+        .filter(t => t.enabled)
+        .map(t => `${t.name} [${t.handler}]: ${t.description}`)
     } catch {
       return []
     }

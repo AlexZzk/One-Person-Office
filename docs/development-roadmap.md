@@ -93,45 +93,52 @@
 
 ---
 
-### M2：委派树可视化 + 公司全局看板
+### M2：委派树可视化 + 公司全局看板 ✅ 已完成（2026-05-08）
 
 **目标**：CEO 视角能一眼看到"我的公司现在在干什么"。
 
-**内容**：
+**已实现**（详见 [m2-design.md](./architecture/m2-design.md)）：
 
-- **委派树视图**：从 CEO 最初命令长出的整棵任务树，点开任意节点能看到执行细节
-- **公司看板**：当前所有 active 项目、active 群聊、活跃 todo、阻塞点、PR 队列
-- **AI 活动流**：实时显示每个 AI 现在在做什么（基于 BehaviorLog）
-- **PR 跨公司汇总**已有，整合到看板入口
+- ✅ 后端单一聚合端点 `GET /companies/:id/dashboard`（含 `findTodosByPersonIds`）
+- ✅ 委派树（图形化，`@vue-flow/core`）：递归 BFS 布局 + 点击节点弹详情 dialog
+- ✅ 公司看板：5 个 summary card + 活跃项目 / PR 队列 / AI 活动流三栏 grid
+- ✅ AI 活动流：复用 `person.activityStatus + currentActivity`（worker-engine `PersonStateService` 维护）
+- ✅ 30s 轮询 + 手动刷新按钮 + 刷新状态指示
 
-**验收**：
-- CEO 在看板上能看到"公司 A 有 2 个项目在跑、PM 在等 Dev A 完成 3 个子任务、有 1 个 PR 待审核"
-- 点开任一 todo 能看到"我是因为 X 任务被派的"
+**未实现（推迟）**：
+- ❌ BehaviorLog 详细行为日志写入路径 — 推到 M3（与 AI Reviewer 一起做）
+- ❌ SSE 实时推送 — 30s 轮询够用，未来如需要再上
+- ❌ 委派树拖拽布局 — 自动布局够用
 
 ---
 
-### M2.5：Tool / Skill 系统重构
+### M2.5：Tool / Skill 系统重构 ✅ 已完成（2026-05-12）
 
 **目标**：建立可扩展、低 token 消耗的"AI 能力配置中心"。
 
-**内容**：
+**实施记录**：
 
-1. **删除 Capability**：去掉旧 `Skill` 表（现存的"内在能力 + 熟练度"概念）。详细论证见会议记录；本质是装饰性数据，由 SOUL 和新 Skill 取代。
-2. **引入新 Skill（Claude Code 风格）**：
-   - 每个 Skill = `<skillName>/SKILL.md` + 可选脚本/参考资料
-   - 可挂载到 Person 或 Company
-   - 按当前任务描述自动匹配加载（节省 token）
-   - 支持 `git submodule` 引入社区 skill
-3. **Tool 公司级共享授权**：CEO 在公司级配一次 SMTP，全公司 AI 默认继承；Person 级覆盖
-4. **Tool / Skill 按需注入**：不再常驻 system prompt，AI 调用前通过 BehaviorLog 显式声明，UI 同步显示在"AI 活动"侧栏
-5. **Marketplace 雏形**：Skill 包和 Tool 包的 manifest 标准化，便于社区分享
+1. ✅ **删除旧 Capability**（2026-05-08，commit `0a8cd2b`，net −1134 行）：旧 `Skill` 表 + 25 文件涉及代码全部清理
+2. ✅ **引入新 Skill（Claude Code 风格）**：
+   - 每个 Skill = `<skillName>/SKILL.md` + `manifest.json`
+   - 内置在 `tools/skills/<name>/`；公司专属在 `{root}/companies/{id}/skills/<name>/`（公司同名覆盖内置）
+   - AI 主动 `load_skill` 加载（看到 Skill Index → 按需读全文，写 BehaviorLog）
+   - 支持 `git submodule` 引入社区 skill（手动添加即被发现）
+3. ✅ **Tool 公司级共享授权**：`CompanyToolAuthorization` 表；resolveAuthConfig 规则——Person 个人 config 非空时覆盖公司；公司级 grant 自动出现在所有成员的 Tool Index
+4. ✅ **Tool / Skill 按需注入**：
+   - Tool 索引常驻 prompt（name + 1-line），完整 schema 仅在 `use_tool` 加载
+   - Skill 完全按需（AI `load_skill` 才注入 SKILL.md 内容）
+   - BehaviorLog 写入路径：`skill_loaded` / `tool_invoking` / `tool_succeeded` / `tool_failed`
+   - 看板"AI 活动"侧栏显示近期事件流（最近 8 条 BehaviorLog，颜色编码）
+5. ✅ **Marketplace 雏形**：manifest 标准化 + 内置 2 个示例 Skill（code-review-checklist / git-commit-best-practices）
 
-**详细设计**：M2 完成后单独写 `m2.5-design.md`
+**详细设计 + 实施情况**：[m2.5-design.md](./architecture/m2.5-design.md)
 
-**验收**：
-- 删除旧 Skill 相关代码（schema/service/UI）约 600–800 行
-- AI 加载 react-best-practices skill 后能按里面的指南写代码
-- AI 调用工具时聊天界面无干扰，"AI 活动"侧栏可见
+**验收**（全部达成）：
+- ✅ 删除旧 Skill 相关代码净减 1134 行
+- ✅ AI 加载 SKILL.md 后能按里面的指南执行下一步
+- ✅ AI 调用工具时聊天无干扰，看板"AI 活动"侧栏实时可见
+- ✅ CEO 配置公司级 Tool 授权后，未单独 grant 的 Person 自动继承
 
 ---
 
@@ -222,8 +229,8 @@
 | [architecture/collaboration-model.md](./architecture/collaboration-model.md) | M0 阶段定稿 |
 | [architecture/m0-design.md](./architecture/m0-design.md) | M0 阶段定稿 |
 | architecture/m1-design.md | M0 完成后写 |
-| architecture/m2-design.md | M1 完成后写 |
-| architecture/m2.5-design.md | M2 完成后写 |
+| [architecture/m2-design.md](./architecture/m2-design.md) | M2 阶段定稿 |
+| [architecture/m2.5-design.md](./architecture/m2.5-design.md) | M2.5 阶段定稿（2026-05-12） |
 | [architecture/system-design.md](./architecture/system-design.md) | Redis 章节标记搁置 |
 | [architecture/communication.md](./architecture/communication.md) | 大部分被 collaboration-model 取代，待清理 |
 | [architecture/workspace-flow.md](./architecture/workspace-flow.md) | 目录模型部分作废，PR 状态机保留 |

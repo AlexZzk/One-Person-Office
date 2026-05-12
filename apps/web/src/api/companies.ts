@@ -38,6 +38,119 @@ export function getCompany(id: string) {
   return client.get<CompanyDTO & { members: CompanyMemberDTO[] }>(`/companies/${id}`).then((r) => r.data)
 }
 
+// ─── M2 Dashboard ─────────────────────────────────────────────────────────────
+
+export interface DashboardMember {
+  personId: string
+  name: string
+  role: string
+  title: string | null
+  activityStatus: string  // 'idle' | 'busy' | 'reflecting' | 'wandering' | 'offline'
+  currentActivity: string | null
+  isOnline: boolean
+  lastSeenAt: string | null
+  cognitiveType: 'AI' | 'ROBOT' | 'HUMAN'
+}
+
+export interface DashboardTodo {
+  id: string
+  personId: string
+  title: string
+  description: string | null
+  priority: number
+  status: string
+  sourceType: string
+  sourcePersonId: string | null
+  chatId: string | null
+  sessionId: string | null
+  projectId: string | null
+  parentTodoId: string | null
+  delegatedByPersonId: string | null
+  waitingForTodoIds: string[]
+  blockedReason: string | null
+  blockedDetail: string | null
+  createdAt: string
+  startedAt: string | null
+  completedAt: string | null
+}
+
+export interface DashboardBehaviorLog {
+  id: string
+  personId: string
+  behaviorType: string
+  triggeredBy: string
+  result: string | null
+  executedAt: string
+}
+
+export interface CompanyDashboardDTO {
+  companyId: string
+  companyName: string
+  generatedAt: string
+  members: DashboardMember[]
+  projects: ProjectDTO[]
+  pushRequests: WorkspacePushRequestDTO[]
+  todos: DashboardTodo[]
+  // M2.5: AI 活动流（最近 30 条 BehaviorLog）
+  behaviorLogs?: DashboardBehaviorLog[]
+}
+
+export function getCompanyDashboard(companyId: string) {
+  return client.get<CompanyDashboardDTO>(`/companies/${companyId}/dashboard`).then((r) => r.data)
+}
+
+// ─── M2.5: 公司 Skill 列表 + 详情 ────────────────────────────────────────
+
+export interface CompanySkillSummary {
+  id: string
+  name: string
+  version: string
+  description: string
+  trigger?: string
+  tags: string[]
+  source: 'builtin' | 'company'
+}
+
+export interface CompanySkillDetail extends CompanySkillSummary {
+  content: string
+}
+
+export function listCompanySkills(companyId: string) {
+  return client.get<CompanySkillSummary[]>(`/companies/${companyId}/skills`).then((r) => r.data)
+}
+
+export function readCompanySkill(companyId: string, skillId: string) {
+  return client.get<CompanySkillDetail>(`/companies/${companyId}/skills/${skillId}`).then((r) => r.data)
+}
+
+// ─── M2.5: 公司级 Tool 授权 ──────────────────────────────────────────────
+
+export interface CompanyToolAuthDTO {
+  toolId: string
+  tool: {
+    id: string
+    name: string
+    handler: string
+    type: string
+    description: string
+    configSchema: Record<string, unknown>
+  }
+  config: Record<string, unknown>
+  grantedAt: string
+}
+
+export function listCompanyToolAuths(companyId: string) {
+  return client.get<CompanyToolAuthDTO[]>(`/companies/${companyId}/tool-authorizations`).then((r) => r.data)
+}
+
+export function grantCompanyTool(companyId: string, toolId: string, config: Record<string, unknown> = {}) {
+  return client.put<{ ok: boolean }>(`/companies/${companyId}/tool-authorizations/${toolId}`, { config }).then((r) => r.data)
+}
+
+export function revokeCompanyTool(companyId: string, toolId: string) {
+  return client.delete(`/companies/${companyId}/tool-authorizations/${toolId}`).then((r) => r.data)
+}
+
 export function createCompany(dto: CreateCompanyDTO) {
   return client.post<CompanyDTO>('/companies', dto).then((r) => r.data)
 }

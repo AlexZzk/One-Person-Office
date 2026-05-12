@@ -13,6 +13,7 @@
   "dependencies": {
     "@claw/shared": "workspace:*",
     "@element-plus/icons-vue": "^2.3.2",
+    "@vue-flow/core": "^1.48.2",
     "axios": "^1.6.7",
     "element-plus": "^2.5.6",
     "marked": "^18.0.0",

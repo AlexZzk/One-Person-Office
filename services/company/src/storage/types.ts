@@ -59,16 +59,6 @@ export type DbCognition = {
 }
 
 // Phase E3: Reflection
-// SkillDelta: 一次反思对某个技能的影响
-export type SkillDelta = {
-  skillId: string
-  skillName: string
-  oldProficiency: number
-  newProficiency: number
-  delta: number        // newProficiency - oldProficiency (可为 0)
-  reason: string       // LLM 给出的理由
-}
-
 export type DbReflectionRecord = {
   id: string
   personId: string
@@ -77,7 +67,6 @@ export type DbReflectionRecord = {
   chatId: string | null
   summary: string       // 发生了什么
   insights: string      // JSON: string[]
-  skillDeltas: string   // JSON: SkillDelta[]
   rawOutput: string | null
   createdAt: Date
 }
@@ -89,7 +78,6 @@ export interface CreateReflectionRecordInput {
   chatId?: string | null
   summary: string
   insights: string[]
-  skillDeltas: SkillDelta[]
   rawOutput?: string
 }
 
@@ -106,17 +94,6 @@ export type DbEpisodicMemory = {
   accessCount: number
   accessedAt: Date | null
   createdAt: Date
-}
-
-export type DbSkill = {
-  id: string
-  name: string
-  type: string
-  proficiency: number
-  description: string | null
-  acquiredAt: Date
-  updatedAt: Date
-  personId: string
 }
 
 export type DbTodo = {
@@ -376,7 +353,6 @@ export interface CreateChatMessageInput {
 // ─── Composite types ──────────────────────────────────────────────────────────
 
 export type DbPersonWithRelations = DbPerson & {
-  skills: DbSkill[]
   cognition: DbCognition | null
 }
 
@@ -391,7 +367,6 @@ export interface CreatePersonInput {
   personality: string
   values: string
   communicationStyle?: string
-  skills?: Array<{ name: string; type: string; proficiency: number; description?: string }>
   cognition?: CognitionCreateInput
 }
 

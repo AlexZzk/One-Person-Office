@@ -77,6 +77,15 @@ export class CompanyController {
   }
 
   /**
+   * M2 看板聚合：成员活动 / 活跃项目 / open PR / 非终态 todo（含委派树字段）
+   * GET /companies/:id/dashboard
+   */
+  @Get(':id/dashboard')
+  getDashboard(@Param('id') id: string) {
+    return this.companyService.getDashboard(id)
+  }
+
+  /**
    * 更新公司信息
    * PATCH /companies/:id
    */
@@ -375,5 +384,53 @@ export class CompanyController {
   @Get(':id/workspace/push-requests/:pushRequestId/diff')
   getWorkspacePRDiff(@Param('id') id: string, @Param('pushRequestId') pushRequestId: string) {
     return this.companyService.getWorkspacePRDiff(id, pushRequestId)
+  }
+
+  // ─── M2.5: 公司级 Tool 授权 ────────────────────────────────────────────────
+
+  /** GET /companies/:id/tool-authorizations — 列出公司级工具授权 */
+  @Get(':id/tool-authorizations')
+  listCompanyToolAuths(@Param('id') id: string) {
+    return this.companyService.listCompanyToolAuths(id)
+  }
+
+  /** PUT /companies/:id/tool-authorizations/:toolId — 授予/更新公司级工具 */
+  @Put(':id/tool-authorizations/:toolId')
+  grantCompanyTool(
+    @Param('id') id: string,
+    @Param('toolId') toolId: string,
+    @Body() body: { config?: Record<string, unknown> },
+  ) {
+    return this.companyService.grantCompanyTool(id, toolId, body?.config ?? {})
+  }
+
+  /** DELETE /companies/:id/tool-authorizations/:toolId — 撤销 */
+  @Delete(':id/tool-authorizations/:toolId')
+  @HttpCode(204)
+  revokeCompanyTool(@Param('id') id: string, @Param('toolId') toolId: string) {
+    return this.companyService.revokeCompanyTool(id, toolId)
+  }
+
+  // ─── M2.5: 公司可见的 Skill 索引（read-only） ──────────────────────────────
+
+  /** GET /companies/:id/skills — 当前公司可见的 SKILL 索引（builtin + company） */
+  @Get(':id/skills')
+  listCompanySkills(@Param('id') id: string) {
+    return this.companyService.listCompanySkills(id)
+  }
+
+  /** GET /companies/:id/skills/:skillId — 读取 SKILL.md 全文 */
+  @Get(':id/skills/:skillId')
+  readCompanySkill(@Param('id') id: string, @Param('skillId') skillId: string) {
+    return this.companyService.readCompanySkill(id, skillId)
+  }
+
+  // ─── M2.5: BehaviorLog 流（看板侧栏用） ───────────────────────────────────
+
+  /** GET /companies/:id/behavior-logs?limit=30 — 公司全员近 N 条行为 */
+  @Get(':id/behavior-logs')
+  listCompanyBehaviorLogs(@Param('id') id: string, @Query('limit') limit?: string) {
+    const n = limit ? parseInt(limit, 10) : 30
+    return this.companyService.listCompanyBehaviorLogs(id, isNaN(n) ? 30 : n)
   }
 }
