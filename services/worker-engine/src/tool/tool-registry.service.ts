@@ -2,13 +2,12 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common'
 import { join } from 'path'
 import { existsSync, readdirSync, readFileSync } from 'fs'
 // M0.6: 共享 handlers 与 IToolHandler 接口都来自 @claw/tools-runtime
+// M2.5+: 精简到测试流必需的基础集合(shell / http / browser / screen-capture)
 import {
   ShellRunnerHandler,
   HttpRequestHandler,
-  EmailHandler,
   BrowserAutomationHandler,
-  PdfHandler,
-  OfficeHandler,
+  ScreenCaptureHandler,
   WebhookHandler,
   type IToolHandler,
 } from '@claw/tools-runtime'
@@ -56,25 +55,21 @@ export class ToolRegistryService implements OnModuleInit {
   constructor(
     private readonly shellHandler: ShellRunnerHandler,
     private readonly httpHandler: HttpRequestHandler,
-    private readonly emailHandler: EmailHandler,
     private readonly browserHandler: BrowserAutomationHandler,
-    private readonly pdfHandler: PdfHandler,
-    private readonly officeHandler: OfficeHandler,
+    private readonly screenCaptureHandler: ScreenCaptureHandler,
     private readonly fileWriteHandler: FileWriteHandler,
     private readonly workspacePrHandler: WorkspacePrHandler,
   ) {}
 
   onModuleInit() {
-    // 注册内置 handler
+    // 注册内置 handler (M2.5+ 精简集合)
     this.register('shell-runner', this.shellHandler)
     this.register('http-request', this.httpHandler)
-    this.register('email', this.emailHandler)
     this.register('browser-automation', this.browserHandler)
-    this.register('pdf', this.pdfHandler)
-    this.register('office', this.officeHandler)
+    this.register('screen-capture', this.screenCaptureHandler)
     this.register('file-write', this.fileWriteHandler)
     this.register('workspace-pr', this.workspacePrHandler)
-    this.logger.log('[ToolRegistry] registered built-in handlers: shell-runner, http-request, email, browser-automation, pdf, office, file-write, workspace-pr')
+    this.logger.log('[ToolRegistry] registered built-in handlers: shell-runner, http-request, browser-automation, screen-capture, file-write, workspace-pr')
 
     // 扫描 tools/ 目录
     this.discoverManifests()

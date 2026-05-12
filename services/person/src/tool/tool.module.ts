@@ -1,13 +1,12 @@
 import { Logger, Module } from '@nestjs/common'
 import { StorageModule } from '../storage/storage.module'
 // M0.6: 共享 handlers 来自 @claw/tools-runtime
+// M2.5+: 精简到 shell / http / browser / screen-capture 4 个基础集合
 import {
   ShellRunnerHandler,
   HttpRequestHandler,
-  EmailHandler,
   BrowserAutomationHandler,
-  PdfHandler,
-  OfficeHandler,
+  ScreenCaptureHandler,
 } from '@claw/tools-runtime'
 import { ToolRegistryService } from './tool-registry.service'
 import { ToolRunnerService } from './tool-runner.service'
@@ -29,10 +28,8 @@ import { ToolController } from './tool.controller'
   providers: [
     ShellRunnerHandler,
     HttpRequestHandler,
-    EmailHandler,
     BrowserAutomationHandler,
-    PdfHandler,
-    OfficeHandler,
+    ScreenCaptureHandler,
     ToolRegistryService,
     ToolRunnerService,
     ToolService,

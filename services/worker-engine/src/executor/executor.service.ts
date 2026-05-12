@@ -527,8 +527,12 @@ export class ExecutorService {
       const summary = JSON.stringify(output ?? result).slice(0, 600)
 
       if (failed) {
-        this.logger.warn(`[Executor] use_tool FAILED toolId=${action.toolId} person=${person.name}: ${summary}`)
-        await this.writeBehaviorLog(person.id, 'tool_failed', `executor:${person.id}`, action.toolId).catch(() => {})
+        // M2.5+: shell-runner 危险命令拦截 → 单独标记为 dangerous_blocked
+        const code = output?.['code']
+        const isDanger = code === 'DANGEROUS_COMMAND' || output?.['needsApproval'] === true
+        const behaviorType = isDanger ? 'dangerous_blocked' : 'tool_failed'
+        this.logger.warn(`[Executor] use_tool ${isDanger ? 'BLOCKED(danger)' : 'FAILED'} toolId=${action.toolId} person=${person.name}: ${summary}`)
+        await this.writeBehaviorLog(person.id, behaviorType, `executor:${person.id}`, action.toolId).catch(() => {})
         return `TOOL_FAILED: ${summary}`
       }
 

@@ -106,6 +106,26 @@ commit `0a8cd2b`，25 文件 net **−1134 行**
 
 **未实现（推迟）**：公司级 Tool 授权的 Web UI（API 就绪，需要套用 Person Tool 授权页面）、Person 级 Skill 订阅过滤、Skill 内嵌脚本/资源解析、Marketplace 真正发布流程。详见 [`docs/architecture/m2.5-design.md`](./architecture/m2.5-design.md) §八。
 
+### M2.5+ 收尾（M3 前清理，2026-05-12）
+
+进入 M3 之前对内置 Tool / Skill 集合做了一次清空 + 重建，让测试流可控。
+
+**内置 Tool 精简到 6 个**：
+- `shell-runner` — 执行 shell；**含危险命令黑名单**（rm -rf /、dd of=/dev、mkfs、curl|sh、sudo、shutdown 等命中后 `success=false code='DANGEROUS_COMMAND'`，写 `dangerous_blocked` BehaviorLog）
+- `file-write` — 写文件（保留 _workspaceRoot 沙箱）
+- `browser-automation` — Playwright 控制浏览器（已有，依赖 playwright npm 包）
+- `screen-capture` ← **新增** — 跨平台截屏/录屏（OS 原生工具优先，ffmpeg 录屏选装；检测不到二进制返回 NOT_AVAILABLE，不假装成功）
+- `http-request` — 通用 HTTP 客户端（基础设施保留）
+- `workspace-pr` — PR 流（基础设施保留）
+
+**删除**：`email` / `office` / `pdf`（manifest + handler + tools-runtime 导出 + 两服务 tool.module / tool-registry 引用）
+
+**Skill 包清空**：删除 M2.5 阶段加的 2 个示例（code-review-checklist / git-commit-best-practices）—— 架构改了重新写。
+
+**TodoList 明确为 Person 固有能力**：通过 `create_subtodo` / `delegate` Action 在执行循环内使用，**不**作为 Skill 或 Tool。
+
+详见 [`docs/architecture/tools-and-skills.md`](./architecture/tools-and-skills.md) 重写版。
+
 ### M2：委派树可视化 + 公司全局看板 ✅
 
 详见 [`docs/architecture/m2-design.md`](./architecture/m2-design.md)。
