@@ -176,6 +176,7 @@
               <code class="ws-path">{{ company.sharedWorkspacePath || '（未配置）' }}</code>
               <div class="ws-actions">
                 <el-button size="small" text type="primary" @click="openWorkspaceConfig">配置</el-button>
+                <el-button size="small" text type="warning" @click="openReviewPolicyConfig">审核规则</el-button>
                 <el-button size="small" text type="success" :loading="initingWorkspace" @click="handleInitWorkspace">初始化目录</el-button>
               </div>
             </div>
@@ -271,6 +272,28 @@
         </div>
         <pre class="skill-detail-content">{{ selectedSkill.content || '(SKILL.md content not loaded)' }}</pre>
       </div>
+    </el-dialog>
+
+    <el-dialog v-model="showReviewPolicyConfig" title="配置 PR 审核规则" width="560px" :close-on-click-modal="false">
+      <el-form label-position="top">
+        <el-form-item label="最少审核人数">
+          <el-input-number v-model="reviewPolicyForm.minReviewers" :min="1" :max="20" />
+        </el-form-item>
+        <el-form-item label="可执行审核人员">
+          <el-select v-model="reviewPolicyForm.reviewerPersonIds" multiple filterable style="width:100%">
+            <el-option v-for="m in company?.members ?? []" :key="m.personId" :label="m.person.name" :value="m.personId" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="可执行合并人员">
+          <el-select v-model="reviewPolicyForm.mergerPersonIds" multiple filterable style="width:100%">
+            <el-option v-for="m in company?.members ?? []" :key="m.personId" :label="m.person.name" :value="m.personId" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="showReviewPolicyConfig = false">取消</el-button>
+        <el-button type="primary" :loading="savingReviewPolicy" @click="handleSaveReviewPolicy">保存</el-button>
+      </template>
     </el-dialog>
 
     <!-- Edit Dialog -->
@@ -432,8 +455,10 @@ import {
   writeProjectFile,
   deleteProjectFile,
   initWorkspace,
+  getWorkspaceReviewPolicy,
   listCompanySkills,
   readCompanySkill,
+  updateWorkspaceReviewPolicy,
 } from '@/api/companies'
 import type { CompanyDashboardDTO, CompanySkillSummary, CompanySkillDetail } from '@/api/companies'
 import type { CompanyMemberDTO, ProjectDTO, ProjectFileEntryDTO } from '@claw/shared'
@@ -455,6 +480,9 @@ const showWorkspaceConfig = ref(false)
 const savingWsPath        = ref(false)
 const initingWorkspace    = ref(false)
 const wsPathForm          = ref({ sharedWorkspacePath: '' })
+const showReviewPolicyConfig = ref(false)
+const savingReviewPolicy = ref(false)
+const reviewPolicyForm = ref({ minReviewers: 1, reviewerPersonIds: [] as string[], mergerPersonIds: [] as string[] })
 
 function openWorkspaceConfig() {
   wsPathForm.value.sharedWorkspacePath = company.value?.sharedWorkspacePath ?? ''
@@ -490,6 +518,31 @@ async function handleInitWorkspace() {
     ElMessage.error(err?.response?.data?.message ?? '初始化失败')
   } finally {
     initingWorkspace.value = false
+  }
+}
+
+async function openReviewPolicyConfig() {
+  if (!company.value) return
+  const data = await getWorkspaceReviewPolicy(company.value.id)
+  reviewPolicyForm.value = {
+    minReviewers: data.minReviewers ?? 1,
+    reviewerPersonIds: data.reviewerPersonIds ?? [],
+    mergerPersonIds: data.mergerPersonIds ?? [],
+  }
+  showReviewPolicyConfig.value = true
+}
+
+async function handleSaveReviewPolicy() {
+  if (!company.value) return
+  savingReviewPolicy.value = true
+  try {
+    await updateWorkspaceReviewPolicy(company.value.id, reviewPolicyForm.value)
+    ElMessage.success('PR 审核规则已保存')
+    showReviewPolicyConfig.value = false
+  } catch (err: any) {
+    ElMessage.error(err?.response?.data?.message ?? '保存失败')
+  } finally {
+    savingReviewPolicy.value = false
   }
 }
 

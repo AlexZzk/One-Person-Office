@@ -33,6 +33,7 @@ import type {
 @Injectable()
 export class CompanyService {
   private readonly logger = new Logger(CompanyService.name)
+  private static readonly WORKSPACE_REVIEW_POLICY_KEY = '__workspace_review_policy__'
   constructor(
     @Inject(IStore) private readonly store: IStore,
     private readonly skillRegistry: SkillRegistryService,
@@ -936,18 +937,10 @@ export class CompanyService {
       personName: person?.name ?? undefined,
       reviewedByPersonName: reviewer?.name ?? undefined,
       mergedByPersonName: merger?.name ?? undefined,
-      reviewPolicy: this.getWorkspaceReviewPolicy(),
+      reviewPolicy: await this.getWorkspaceReviewPolicyConfig(pr.companyId),
       createdAt: pr.createdAt,
       reviewedAt: pr.reviewedAt ?? undefined,
       mergedAt: pr.mergedAt ?? undefined,
-    }
-  }
-
-  private getWorkspaceReviewPolicy() {
-    return {
-      minReviewers: 1,
-      reviewerPersonIds: [],
-      mergerPersonIds: [],
     }
   }
 
@@ -1084,6 +1077,29 @@ export class CompanyService {
 
   async revokeCompanyTool(companyId: string, toolId: string) {
     await this.store.deleteCompanyToolAuth(companyId, toolId)
+  }
+
+  async getWorkspaceReviewPolicyConfig(companyId: string) {
+    await this.assertExists(companyId)
+    const auths = await this.store.findCompanyToolAuths(companyId)
+    const policyAuth = auths.find((a: any) => a.toolId === CompanyService.WORKSPACE_REVIEW_POLICY_KEY)
+    const cfg = this.parseJsonSafe((policyAuth as any)?.config ?? '{}')
+    return {
+      minReviewers: Math.max(1, Number(cfg.minReviewers ?? 1)),
+      reviewerPersonIds: Array.isArray(cfg.reviewerPersonIds) ? cfg.reviewerPersonIds.map((x: any) => String(x)) : [],
+      mergerPersonIds: Array.isArray(cfg.mergerPersonIds) ? cfg.mergerPersonIds.map((x: any) => String(x)) : [],
+    }
+  }
+
+  async updateWorkspaceReviewPolicyConfig(companyId: string, config: { minReviewers?: number; reviewerPersonIds?: string[]; mergerPersonIds?: string[] }) {
+    await this.assertExists(companyId)
+    const normalized = {
+      minReviewers: Math.max(1, Number(config.minReviewers ?? 1)),
+      reviewerPersonIds: (config.reviewerPersonIds ?? []).map(String),
+      mergerPersonIds: (config.mergerPersonIds ?? []).map(String),
+    }
+    await this.store.upsertCompanyToolAuth(companyId, CompanyService.WORKSPACE_REVIEW_POLICY_KEY, normalized)
+    return normalized
   }
 
   // ─── M2.5: 公司可见的 Skill 索引 ─────────────────────────────────────────

@@ -1007,8 +1007,7 @@ export class FileStore extends IStore {
     return all
       .filter((a) => a.companyId === companyId)
       .map((a) => {
-        const tool = (this.data as any).tools?.[a.toolId]
-        if (!tool) return null
+        const tool = (this.data as any).tools?.[a.toolId] ?? { id: a.toolId, name: a.toolId, handler: a.toolId, type: 'config', description: 'system config', configSchema: '{}' }
         return { companyId: a.companyId, toolId: a.toolId, config: a.config, grantedAt: a.grantedAt, tool }
       })
       .filter(Boolean) as any[]

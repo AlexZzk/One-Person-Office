@@ -139,6 +139,19 @@ export class CompanyController {
     return this.companyService.getWorkspace(id)
   }
 
+  @Get(':id/workspace/review-policy')
+  getWorkspaceReviewPolicy(@Param('id') id: string) {
+    return this.companyService.getWorkspaceReviewPolicyConfig(id)
+  }
+
+  @Put(':id/workspace/review-policy')
+  updateWorkspaceReviewPolicy(
+    @Param('id') id: string,
+    @Body() body: { minReviewers?: number; reviewerPersonIds?: string[]; mergerPersonIds?: string[] },
+  ) {
+    return this.companyService.updateWorkspaceReviewPolicyConfig(id, body ?? {})
+  }
+
   /**
    * 初始化工作空间目录结构（在服务器磁盘上创建 share/ 和 workers/ 目录）
    * POST /companies/:id/workspace/init
