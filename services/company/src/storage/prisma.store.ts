@@ -921,8 +921,7 @@ export class PrismaStore extends IStore {
     const byId = new Map<string, any>(tools.map((t: any) => [t.id, t]))
     return auths
       .map((a: any) => {
-        const tool = byId.get(a.toolId)
-        if (!tool) return null
+        const tool = byId.get(a.toolId) ?? { id: a.toolId, name: a.toolId, handler: a.toolId, type: 'config', description: 'system config', configSchema: '{}' }
         return { companyId: a.companyId, toolId: a.toolId, config: a.config, grantedAt: a.grantedAt, tool }
       })
       .filter(Boolean) as any[]

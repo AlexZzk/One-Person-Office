@@ -195,6 +195,20 @@ export function initWorkspace(companyId: string) {
   return client.post<{ created: string[] }>(`/companies/${companyId}/workspace/init`).then((r) => r.data)
 }
 
+export interface WorkspaceReviewPolicyConfigDTO {
+  minReviewers: number
+  reviewerPersonIds: string[]
+  mergerPersonIds: string[]
+}
+
+export function getWorkspaceReviewPolicy(companyId: string) {
+  return client.get<WorkspaceReviewPolicyConfigDTO>(`/companies/${companyId}/workspace/review-policy`).then((r) => r.data)
+}
+
+export function updateWorkspaceReviewPolicy(companyId: string, dto: WorkspaceReviewPolicyConfigDTO) {
+  return client.put<WorkspaceReviewPolicyConfigDTO>(`/companies/${companyId}/workspace/review-policy`, dto).then((r) => r.data)
+}
+
 // ─── Workspace Collaboration (Skeleton) ──────────────────────────────────────
 
 export function syncWorkspace(companyId: string, dto: WorkspaceSyncDTO) {

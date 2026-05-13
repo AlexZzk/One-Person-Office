@@ -52,7 +52,7 @@
         </el-table-column>
         <el-table-column label="操作" width="120" fixed="right">
           <template #default="{ row }">
-            <el-button text size="small" type="primary" @click.stop="openDetail(row)">审核</el-button>
+            <el-button text size="small" type="primary" @click.stop="openDetail(row)">{{ row.status === 'merged' ? '查看' : '审核' }}</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -105,12 +105,18 @@
               <div class="diff-panel-label">提交记录</div>
               <pre class="git-log">{{ diff.commitLog }}</pre>
             </div>
+            <div v-if="parsedFiles.length" class="file-list">
+              <div class="diff-panel-label">涉及文件（{{ parsedFiles.length }}）</div>
+              <el-tag v-for="f in parsedFiles" :key="f.path" size="small" style="margin-right:8px;margin-bottom:8px">{{ f.path }}</el-tag>
+            </div>
             <div v-if="diff.error" class="diff-empty">{{ diff.error }}</div>
             <div v-else-if="!diff.gitDiff" class="diff-empty">暂无 git diff（分支可能尚未推送）</div>
-            <details v-else class="diff-details" open>
-              <summary>展开 / 折叠 Diff</summary>
-              <pre class="git-diff-unified">{{ diff.gitDiff }}</pre>
-            </details>
+            <div v-else class="file-diff-list">
+              <details v-for="f in parsedFiles" :key="f.path" class="diff-details" open>
+                <summary>{{ f.path }}</summary>
+                <pre class="git-diff-unified">{{ f.patch }}</pre>
+              </details>
+            </div>
           </template>
         </div>
 
@@ -189,7 +195,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { Refresh, Search } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -228,6 +234,24 @@ const loadingDiff   = ref(false)
 const reviewComment = ref('')
 const reviewing     = ref(false)
 const merging       = ref(false)
+const parsedFiles = computed(() => {
+  const raw = diff.value?.gitDiff
+  if (!raw) return [] as Array<{ path: string; patch: string }>
+  const lines = raw.split('\n')
+  const files: Array<{ path: string; patch: string[] }> = []
+  let current: { path: string; patch: string[] } | null = null
+  for (const line of lines) {
+    if (line.startsWith('diff --git ')) {
+      if (current) files.push(current)
+      const m = line.match(/^diff --git a\/(.+?) b\/(.+)$/)
+      current = { path: m?.[2] || m?.[1] || 'unknown', patch: [line] }
+      continue
+    }
+    if (current) current.patch.push(line)
+  }
+  if (current) files.push(current)
+  return files.map((f) => ({ path: f.path, patch: f.patch.join('\n') }))
+})
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
