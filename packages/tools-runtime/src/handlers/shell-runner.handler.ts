@@ -12,6 +12,37 @@ export interface ShellInput {
   env?: Record<string, string>
 }
 
+function buildShellErrorMessage(err: any, command: string): string {
+  const parts: string[] = []
+  if (typeof err?.message === 'string' && err.message.trim()) {
+    parts.push(err.message.trim())
+  } else {
+    parts.push('Command execution failed')
+  }
+
+  if (typeof err?.code !== 'undefined') {
+    parts.push(`exitCode=${String(err.code)}`)
+  }
+  if (typeof err?.signal !== 'undefined' && err.signal) {
+    parts.push(`signal=${String(err.signal)}`)
+  }
+
+  const stderr = String(err?.stderr ?? '').trim()
+  const stdout = String(err?.stdout ?? '').trim()
+  if (stderr) parts.push(`stderr=${stderr}`)
+  if (stdout) parts.push(`stdout=${stdout}`)
+
+  // 常见场景：在 bash 环境里误用 Windows 路径，导致命令解析失败
+  if (/[A-Za-z]:\\/.test(command) && process.platform !== 'win32') {
+    parts.push(
+      'hint=Detected Windows-style path (e.g. D:\\...) in a non-Windows shell. ' +
+      'Use POSIX path (/workspace/...) or switch to a Windows shell runtime.',
+    )
+  }
+
+  return parts.join(' | ')
+}
+
 /**
  * 危险命令黑名单（正则）。
  *
@@ -124,11 +155,12 @@ export class ShellRunnerHandler implements IToolHandler {
       }
     } catch (err: any) {
       const duration = Date.now() - startedAt
-      this.logger.warn(`[shell] failed in ${duration}ms: ${err.message}`)
+      const enrichedError = buildShellErrorMessage(err, command)
+      this.logger.warn(`[shell] failed in ${duration}ms: ${enrichedError}`)
       return {
         data: {
           success: false,
-          error: err.message,
+          error: enrichedError,
           stdout: err.stdout?.trim() ?? '',
           stderr: err.stderr?.trim() ?? '',
           exitCode: err.code,

@@ -555,19 +555,23 @@ export class PrismaStore extends IStore {
   }
 
   async findChatMessages(chatId: string, opts?: { sessionId?: string; limit?: number; offset?: number }): Promise<DbChatMessage[]> {
-    let skip: number | undefined
-    if (opts?.offset) {
-      const total = await this.countChatMessages(chatId, opts.sessionId)
-      const end = total - opts.offset
-      skip = opts.limit ? Math.max(0, end - opts.limit) : 0
-    }
-    const msgs = await this.db.chatMessage.findMany({
-      where: { chatId, ...(opts?.sessionId !== undefined && { sessionId: opts.sessionId }) },
-      orderBy: { createdAt: 'asc' },
-      ...(opts?.limit && { take: opts.limit }),
-      ...(skip !== undefined && { skip }),
+    const where = { chatId, ...(opts?.sessionId !== undefined && { sessionId: opts.sessionId }) }
+
+    // 与 FileStore 语义对齐：
+    // - 默认返回按 createdAt 升序的「最近消息」
+    // - 支持 offset（从尾部向前偏移）
+    // Prisma 无法直接“从尾部按升序取 N 条”，因此先按 desc 取窗口再反转。
+    const take = opts?.limit
+    const skipFromTail = opts?.offset ?? 0
+
+    const desc = await this.db.chatMessage.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      ...(take !== undefined && { take }),
+      ...(skipFromTail > 0 && { skip: skipFromTail }),
     })
-    return msgs as unknown as DbChatMessage[]
+
+    return desc.reverse() as unknown as DbChatMessage[]
   }
 
   async countChatMessages(chatId: string, sessionId?: string): Promise<number> {

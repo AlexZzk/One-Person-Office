@@ -19,6 +19,8 @@
  */
 
 import { Inject, Injectable, Logger } from '@nestjs/common'
+import { exec } from 'node:child_process'
+import { promisify } from 'node:util'
 import { IStore } from '../storage/store.interface'
 import { ExecutionCognitionService, TaskExecutionContext, WorkspaceContext } from '../cognition/execution-cognition.service'
 import { ToolService } from '../tool/tool.service'
@@ -27,6 +29,7 @@ import { SkillRegistryService, SkillManifest } from '../skill/skill-registry.ser
 import type { DbPersonWithRelations, DbTodo } from '../storage/types'
 
 const MAX_STEPS = 5
+const execAsync = promisify(exec)
 /** 单次 Todo 执行的整体超时。需≥ LLM 默认超时（10 min），以避免 LLM 还在等待时就被中断。 */
 const EXECUTION_TIMEOUT_MS = 15 * 60 * 1000  // 15 minutes
 
@@ -189,6 +192,12 @@ export class ExecutorService {
       // 超出步数 → defer
       this.logger.warn(`[Executor] MAX_STEPS reached for todo="${todo.title}"`)
       await this.finishTodo(todo.id, 'deferred')
+      await this.notifyDeferred(
+        person,
+        todo,
+        'Execution reached MAX_STEPS without task completion. Repeated actions made no progress (for example repeated read/list calls). ' +
+        'Please confirm expected deliverable (e.g. write files / create PR) and retry.',
+      ).catch(() => {})
       completed = true
 
     } finally {
@@ -215,7 +224,7 @@ export class ExecutorService {
   ): Promise<string | undefined> {
     switch (action.action) {
       case 'complete':
-        await this.handleComplete(person, todo, action.result ?? '(no result provided)')
+        await this.handleComplete(person, todo, action.result ?? '(no result provided)', workspace)
         return action.result
 
       case 'send_message':
@@ -316,7 +325,40 @@ export class ExecutorService {
   }
 
   /** complete: Todo → done，通知委派者 */
-  private async handleComplete(person: DbPersonWithRelations, todo: DbTodo, result: string): Promise<void> {
+  private async handleComplete(
+    person: DbPersonWithRelations,
+    todo: DbTodo,
+    result: string,
+    workspace?: WorkspaceContext,
+  ): Promise<void> {
+    // M0.8: 项目任务完成前若检测到 git 工作区有变更，自动补一次 workspace-pr 提交，避免“写了文件但没 commit/PR”
+    if (workspace?.projectWorkspacePath && workspace.projectId) {
+      try {
+        const { stdout } = await execAsync(`git -C "${workspace.projectWorkspacePath}" status --porcelain`)
+        if (stdout.trim()) {
+          const autoSummary = this.sanitizeResult(result)
+          const autoCommitMsg = `Auto submit: ${todo.title}`.slice(0, 180)
+          const prOutput = await this.toolService.executeTool('workspace-pr', {
+            personId: person.id,
+            input: {
+              workspacePath: workspace.projectWorkspacePath,
+              branch: workspace.branch,
+              commitMessage: autoCommitMsg,
+              summary: autoSummary,
+              companyId: workspace.companyId,
+              projectId: workspace.projectId,
+              personId: person.id,
+              taskId: todo.id,
+              targetBranch: 'main',
+            },
+          })
+          this.logger.log(`[Executor] auto workspace-pr before complete todo=${todo.id}: ${JSON.stringify(prOutput.output).slice(0, 300)}`)
+        }
+      } catch (err: any) {
+        this.logger.warn(`[Executor] auto workspace-pr skipped/failed todo=${todo.id}: ${err?.message}`)
+      }
+    }
+
     await this.finishTodo(todo.id, 'done')
     await this.notifyCompletion(person, todo, this.sanitizeResult(result))
 
@@ -490,7 +532,7 @@ export class ExecutorService {
    */
   private async handleUseTool(
     person: DbPersonWithRelations,
-    _todo: DbTodo,
+    todo: DbTodo,
     action: WorkerAction,
     workspace?: WorkspaceContext,
   ): Promise<string | undefined> {
@@ -504,12 +546,28 @@ export class ExecutorService {
     if (action.toolId === 'file-write') {
       // 不允许 LLM 自己设置 _workspaceRoot;一律由执行器覆盖
       delete (input as any)._workspaceRoot
-      if (!workspace?.projectWorkspacePath) {
-        this.logger.warn(`[Executor] use_tool BLOCKED file-write without project workspace person=${person.name}`)
-        return 'TOOL_FAILED: file-write requires a project-bound task. The current task has no project workspace; cannot write files. ' +
-          'Use ask_colleague to confirm which project this task belongs to.'
+      const fallbackLocalRoot = workspace?.workersBasePath
+        ? `${workspace.workersBasePath}/_local/${this.toSlug(todo.title || 'task')}`
+        : null
+      const writeRoot = workspace?.projectWorkspacePath ?? fallbackLocalRoot
+      if (!writeRoot) {
+        this.logger.warn(`[Executor] use_tool BLOCKED file-write without workspace root person=${person.name}`)
+        return 'TOOL_FAILED: file-write requires a workspace root, but no company workspace is available for this person.'
       }
-      input._workspaceRoot = workspace.projectWorkspacePath
+      input._workspaceRoot = writeRoot
+    }
+
+    // M0.7: workspace-pr 关键参数由执行器注入，避免 LLM 漏填导致 PR 在页面不可检索
+    if (action.toolId === 'workspace-pr' && workspace) {
+      input.workspacePath = workspace.projectWorkspacePath ?? input.workspacePath
+      input.companyId = workspace.companyId
+      if (workspace.projectId) input.projectId = workspace.projectId
+      input.personId = person.id
+      if (!input.targetBranch) input.targetBranch = 'main'
+      // 若模型未显式给 branch，默认使用当前 person 分支（与 clone 工作流一致）
+      if (!input.branch && workspace.branch) input.branch = workspace.branch
+      // 让 company 侧 PR 记录可追踪到 todo（便于页面按任务过滤）
+      if (!input.taskId && todo.id) input.taskId = todo.id
     }
 
     // M2.5: 写 BehaviorLog（调用前）— 让看板能看到 AI 正在调用哪个工具
@@ -839,13 +897,16 @@ export class ExecutorService {
 
   /**
    * Todo 被 defer 后通知委派者，说明任务未能完成及原因。
-   * 路由策略与 notifyCompletion 相同（优先原始 Chat，回退 Direct Chat）。
+   * 路由策略：
+   *   1) 优先在当前任务 chat(todo.chatId) 直接回帖，保证业务用户在会话里可见
+   *   2) 若无 task chat，再尝试 sourceId 对应的原始 chat
+   *   3) 仍无法路由且存在 sourcePersonId 时，回退到 direct chat
    */
   private async notifyDeferred(person: DbPersonWithRelations, todo: DbTodo, reason: string): Promise<void> {
-    if (!todo.sourcePersonId) return  // 无委派者，无需通知
-
     try {
-      const sourcePerson = await this.store.findPersonBasic(todo.sourcePersonId)
+      const sourcePerson = todo.sourcePersonId
+        ? await this.store.findPersonBasic(todo.sourcePersonId).catch(() => null)
+        : null
       const notifyContent = sourcePerson
         ? `@${sourcePerson.name}，任务「${todo.title}」未能完成，已暂缓处理。\n原因：${reason}`
         : `任务「${todo.title}」未能完成，已暂缓处理。\n原因：${reason}`
@@ -853,7 +914,17 @@ export class ExecutorService {
       let targetChatId: string | null = null
       let sessionId: string | null = null
 
-      if (todo.sourceId) {
+      // 1) 优先发到当前任务 chat，确保用户可见（尤其 sourcePersonId 为空的用户直派任务）
+      if (todo.chatId) {
+        const taskChat = await this.store.findChat(todo.chatId).catch(() => null)
+        if (taskChat) {
+          targetChatId = taskChat.id
+          sessionId = todo.sessionId ?? await this.ensureSession(taskChat.id, person.id)
+        }
+      }
+
+      // 2) 回退：sourceId 对应的原始 chat
+      if (!targetChatId && todo.sourceId) {
         const sourceChat = await this.store.findChat(todo.sourceId).catch(() => null)
         if (sourceChat) {
           const isParticipant = sourceChat.participants.some(p => p.personId === person.id)
@@ -864,7 +935,8 @@ export class ExecutorService {
         }
       }
 
-      if (!targetChatId) {
+      // 3) 最终回退：通知 sourcePerson 的 direct chat
+      if (!targetChatId && todo.sourcePersonId) {
         const chat = await this.findOrCreateDirectChat(person.id, todo.sourcePersonId)
         targetChatId = chat.id
         sessionId = await this.ensureSession(chat.id, person.id)
@@ -876,10 +948,10 @@ export class ExecutorService {
         chatId: targetChatId,
         sessionId,
         fromPersonId: person.id,
-        toPersonId: todo.sourcePersonId,
+        toPersonId: todo.sourcePersonId ?? null,
         content: notifyContent,
         intent: 'RESULT_REPORT',
-        mentionedIds: [],
+        mentionedIds: sourcePerson ? [sourcePerson.id] : [],
         relayDepth: 0,
       })
       await this.store.touchChat(targetChatId)
@@ -1083,6 +1155,12 @@ export class ExecutorService {
         const memberships = await this.store.findPersonCompanies(person.id)
         if (memberships.length === 0) return undefined
         companyId = memberships[0].companyId
+
+        // M0.6: 若任务未绑定 projectId,尝试从标题/描述里按项目名自动匹配（同公司内）
+        project = await this.tryAutoBindProjectByTaskText(companyId, todo.title, todo.description ?? null)
+        if (project) {
+          this.logger.log(`[Executor] auto-bound project by task text: ${project.name} (${project.id})`)
+        }
       }
 
       const company = await this.store.findCompany(companyId)
@@ -1125,6 +1203,29 @@ export class ExecutorService {
    */
   private sanitizeProjectName(name: string): string {
     return name.replace(/[<>:"/\\|?*\x00-\x1F]/g, '').replace(/\s+/g, '_').replace(/\.+$/, '') || 'unnamed'
+  }
+
+  /** M0.6: 从任务标题/描述中自动匹配项目名（优先最长名称，避免“计算器”/“高级计算器”歧义）。 */
+  private async tryAutoBindProjectByTaskText(
+    companyId: string,
+    title: string,
+    description: string | null,
+  ): Promise<{ id: string; name: string; description?: string | null } | null> {
+    try {
+      const base = (process.env.COMPANY_SERVICE_URL ?? 'http://localhost:8083').replace(/\/+$/, '')
+      const resp = await fetch(`${base}/companies/${companyId}/projects`)
+      if (!resp.ok) return null
+      const projects = await resp.json() as Array<{ id: string; name: string; description?: string | null }>
+      if (!Array.isArray(projects) || projects.length === 0) return null
+
+      const haystack = `${title}\n${description ?? ''}`.toLowerCase()
+      const matched = projects
+        .filter(p => !!p?.name && haystack.includes(String(p.name).toLowerCase()))
+        .sort((a, b) => (b.name?.length ?? 0) - (a.name?.length ?? 0))
+      return matched[0] ?? null
+    } catch {
+      return null
+    }
   }
 
   /**

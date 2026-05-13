@@ -22,6 +22,8 @@ export interface WorkspacePrInput {
   projectId: string
   /** Person ID */
   personId: string
+  /** Todo ID（可选，用于页面追踪） */
+  taskId?: string
   /** 目标分支，默认 main */
   targetBranch?: string
 }
@@ -51,6 +53,7 @@ export class WorkspacePrHandler implements IToolHandler {
       companyId,
       projectId,
       personId,
+      taskId,
       targetBranch = 'main',
     } = input as unknown as WorkspacePrInput
 
@@ -142,6 +145,7 @@ export class WorkspacePrHandler implements IToolHandler {
             projectPath: workspacePath,
             sourceBranch: branch,
             targetRef: targetBranch,
+            taskId: taskId ?? null,
             summary,
           }),
         },

@@ -359,8 +359,10 @@ export class ExecutionCognitionService {
         lines.push(`    <execution>{"action":"use_tool","toolId":"file-write","input":{"filePath":"${ws.projectWorkspacePath}/<filename>","content":"<full file content>"}}</execution>`)
         lines.push('    • One file-write call per file. Include the COMPLETE file content.')
         lines.push('    • file-write rejects any path outside your project workspace path (M0.2 sandbox).')
-        lines.push('  STEP 2 — Complete with 1-3 sentence natural-language summary:')
-        lines.push('    <execution>{"action":"complete","result":"<short summary of what you wrote>"}</execution>')
+        lines.push('  STEP 2 — Submit changes via workspace-pr (this performs git add/commit/push and creates PR record):')
+        lines.push('    <execution>{"action":"use_tool","toolId":"workspace-pr","input":{"commitMessage":"<short commit msg>","summary":"<what changed and why>"}}</execution>')
+        lines.push('  STEP 3 — Complete with 1-3 sentence natural-language summary:')
+        lines.push('    <execution>{"action":"complete","result":"<short summary of what you wrote and submitted>"}</execution>')
         lines.push('')
         lines.push('CRITICAL RULES:')
         lines.push(`  ✗ NEVER write files outside ${ws.projectWorkspacePath}/`)
@@ -375,12 +377,16 @@ export class ExecutionCognitionService {
         lines.push('  • Informal Q&A or consulting')
         lines.push('  • General assistant tasks that do not produce code or documents')
         lines.push('')
-        lines.push('Do NOT write project files for this task. Use complete to deliver your answer:')
+        lines.push('If this task is purely conversational, use complete:')
         lines.push('  <execution>{"action":"complete","result":"<your answer or confirmation>"}</execution>')
         lines.push('')
-        lines.push('If the task clearly requires writing project files but no projectId is set,')
-        lines.push('use ask_colleague to confirm which project this should belong to, instead of')
-        lines.push('guessing — DO NOT call file-write without a bound project (it will be rejected).')
+        lines.push('If the task clearly requires writing files:')
+        lines.push('  • First, check whether task title/description already names an existing company project.')
+        lines.push('    The system may auto-bind it for you.')
+        lines.push('  • If no existing project is identified, you MAY write to your local temp workspace:')
+        lines.push('      <workersBasePath>/_local/<task-slug>/')
+        lines.push('    using file-write tool. This is for temporary/local development output.')
+        lines.push('  • If the requester expects company-project collaboration/review, ask for project confirmation.')
       }
     }
 
@@ -427,6 +433,21 @@ export class ExecutionCognitionService {
         parts.push('  • Retry with corrected input (if you can fix the problem)')
         parts.push('  • ask_colleague to get the missing information (project name, path, etc.)')
         parts.push('  • defer and explain the exact error so the assignee can resolve it')
+        parts.push('')
+      }
+
+      const recent = ctx.executionHistory.slice(-4)
+      const repeatedNoProgress = recent.length >= 3
+        && recent.every(h => h.action === recent[0].action)
+        && recent.every(h => (h.result ?? '') === (recent[0].result ?? ''))
+      if (repeatedNoProgress) {
+        parts.push('⚠️  LOOP WARNING: You repeated the SAME action with the SAME result multiple times.')
+        parts.push('Do NOT repeat that action again.')
+        parts.push('Choose a different next action now:')
+        parts.push('  • If you already gathered enough info → complete with concrete result')
+        parts.push('  • If files need changes → use file-write (or workspace-pr after actual changes)')
+        parts.push('  • If requirement is unclear → ask_colleague once with a precise question')
+        parts.push('  • If blocked/no progress possible → defer with exact reason')
         parts.push('')
       }
     }
