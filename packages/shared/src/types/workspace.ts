@@ -1,5 +1,10 @@
 export type WorkspaceReviewDecision = 'approved' | 'changes_requested' | 'rejected'
 export type WorkspacePushRequestStatus = 'open' | 'approved' | 'merged' | 'rejected'
+export interface WorkspaceReviewPolicyDTO {
+  minReviewers: number
+  reviewerPersonIds: string[]
+  mergerPersonIds: string[]
+}
 
 export interface WorkspaceSyncDTO {
   personId: string
@@ -58,6 +63,11 @@ export interface WorkspacePushRequestDTO {
   reviewComment?: string
   reviewedByPersonId?: string
   mergedByPersonId?: string
+  taskName?: string
+  personName?: string
+  reviewedByPersonName?: string
+  mergedByPersonName?: string
+  reviewPolicy?: WorkspaceReviewPolicyDTO
   createdAt: Date
   reviewedAt?: Date
   mergedAt?: Date
@@ -71,6 +81,7 @@ export interface WorkspaceReviewDTO {
   decision: WorkspaceReviewDecision
   comment?: string
   createdAt: Date
+  reviewerPersonName?: string
 }
 
 export interface ReviewWorkspacePushRequestDTO {

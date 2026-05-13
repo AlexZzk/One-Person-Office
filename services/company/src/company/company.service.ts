@@ -106,7 +106,7 @@ export class CompanyService {
       generatedAt: new Date(),
       members,
       projects: projects.map((p) => this.toProjectDto(p, 0)),
-      pushRequests: pushRequests.map((pr) => this.toWorkspacePushRequestDto(pr)),
+      pushRequests: await Promise.all(pushRequests.map((pr) => this.toWorkspacePushRequestDto(pr))),
       todos: todos.map((t) => ({
         id: t.id,
         personId: t.personId,
@@ -347,7 +347,7 @@ export class CompanyService {
   async listWorkspacePushRequests(companyId: string, status?: 'open' | 'approved' | 'merged' | 'rejected') {
     await this.assertExists(companyId)
     const prs = await this.store.listWorkspacePushRequests(companyId, status)
-    return prs.map(pr => this.toWorkspacePushRequestDto(pr))
+    return Promise.all(prs.map(pr => this.toWorkspacePushRequestDto(pr)))
   }
 
   async listGlobalWorkspacePushRequests(filter?: {
@@ -362,10 +362,19 @@ export class CompanyService {
     const prs = await this.store.listAllWorkspacePushRequests(filter)
     const companies = await this.store.findCompanies()
     const companyNameMap = new Map(companies.map(c => [c.id, c.name]))
-    return prs.map(pr => ({
-      ...this.toWorkspacePushRequestDto(pr),
-      companyName: companyNameMap.get(pr.companyId) ?? pr.companyId,
+    const personIds = [...new Set(prs.flatMap(pr => [pr.personId, pr.reviewedByPersonId, pr.mergedByPersonId].filter(Boolean) as string[]))]
+    const personNameMap = new Map<string, string>()
+    await Promise.all(personIds.map(async (id) => {
+      const person = await this.store.findPersonBasic(id)
+      if (person?.name) personNameMap.set(id, person.name)
     }))
+    return await Promise.all(prs.map(async (pr) => ({
+      ...(await this.toWorkspacePushRequestDto(pr)),
+      companyName: companyNameMap.get(pr.companyId) ?? pr.companyId,
+      personName: personNameMap.get(pr.personId),
+      reviewedByPersonName: pr.reviewedByPersonId ? personNameMap.get(pr.reviewedByPersonId) : undefined,
+      mergedByPersonName: pr.mergedByPersonId ? personNameMap.get(pr.mergedByPersonId) : undefined,
+    })))
   }
 
   async reviewWorkspacePushRequest(companyId: string, pushRequestId: string, dto: ReviewWorkspacePushRequestDto) {
@@ -395,9 +404,9 @@ export class CompanyService {
       reviewedByPersonId: dto.reviewerPersonId,
       reviewedAt: new Date(),
     })
-    const reviews = await this.store.listWorkspaceReviews(pushRequestId)
+    const reviews = await this.enrichReviews(await this.store.listWorkspaceReviews(pushRequestId))
     return {
-      ...this.toWorkspacePushRequestDto(updated),
+      ...(await this.toWorkspacePushRequestDto(updated)),
       reviews,
     }
   }
@@ -405,7 +414,7 @@ export class CompanyService {
   async listWorkspacePushRequestReviews(companyId: string, pushRequestId: string) {
     await this.assertExists(companyId)
     await this.assertPushRequestBelongsToCompany(companyId, pushRequestId)
-    return this.store.listWorkspaceReviews(pushRequestId)
+    return this.enrichReviews(await this.store.listWorkspaceReviews(pushRequestId))
   }
 
   // ─── Project (Phase P1) ────────────────────────────────────────────────────
@@ -606,7 +615,7 @@ export class CompanyService {
         mergedAt: new Date(),
       })
       return {
-        ...this.toWorkspacePushRequestDto(merged),
+        ...(await this.toWorkspacePushRequestDto(merged)),
         mergedRef: merged.targetRef,
       }
     }
@@ -885,7 +894,7 @@ export class CompanyService {
     }
   }
 
-  private toWorkspacePushRequestDto(pr: {
+  private async toWorkspacePushRequestDto(pr: {
     id: string
     companyId: string
     personId: string
@@ -903,6 +912,12 @@ export class CompanyService {
     reviewedAt: Date | null
     mergedAt: Date | null
   }) {
+    const [person, reviewer, merger, task] = await Promise.all([
+      this.store.findPersonBasic(pr.personId),
+      pr.reviewedByPersonId ? this.store.findPersonBasic(pr.reviewedByPersonId) : Promise.resolve(null),
+      pr.mergedByPersonId ? this.store.findPersonBasic(pr.mergedByPersonId) : Promise.resolve(null),
+      pr.taskId ? this.store.findTodoById(pr.taskId) : Promise.resolve(null),
+    ])
     return {
       id: pr.id,
       companyId: pr.companyId,
@@ -917,10 +932,33 @@ export class CompanyService {
       reviewComment: pr.reviewComment ?? undefined,
       reviewedByPersonId: pr.reviewedByPersonId ?? undefined,
       mergedByPersonId: pr.mergedByPersonId ?? undefined,
+      taskName: task?.title ?? undefined,
+      personName: person?.name ?? undefined,
+      reviewedByPersonName: reviewer?.name ?? undefined,
+      mergedByPersonName: merger?.name ?? undefined,
+      reviewPolicy: this.getWorkspaceReviewPolicy(),
       createdAt: pr.createdAt,
       reviewedAt: pr.reviewedAt ?? undefined,
       mergedAt: pr.mergedAt ?? undefined,
     }
+  }
+
+  private getWorkspaceReviewPolicy() {
+    return {
+      minReviewers: 1,
+      reviewerPersonIds: [],
+      mergerPersonIds: [],
+    }
+  }
+
+  private async enrichReviews(reviews: Array<{ reviewerPersonId: string } & Record<string, any>>) {
+    const nameMap = new Map<string, string>()
+    const ids = [...new Set(reviews.map(r => r.reviewerPersonId))]
+    await Promise.all(ids.map(async (id) => {
+      const person = await this.store.findPersonBasic(id)
+      if (person?.name) nameMap.set(id, person.name)
+    }))
+    return reviews.map(r => ({ ...r, reviewerPersonName: nameMap.get(r.reviewerPersonId) }))
   }
 
   private async assertMemberBelongsToCompany(companyId: string, memberId: string) {

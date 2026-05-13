@@ -39,7 +39,9 @@
             <div class="cell-branch">{{ row.sourceBranch }} → {{ row.targetRef }}</div>
           </template>
         </el-table-column>
-        <el-table-column prop="taskId" label="任务" width="120" />
+        <el-table-column label="任务" min-width="180">
+          <template #default="{ row }">{{ row.taskName || row.taskId || '—' }}</template>
+        </el-table-column>
         <el-table-column label="状态" width="120">
           <template #default="{ row }">
             <el-tag size="small" :type="statusTagType(row.status)">{{ statusLabel(row.status) }}</el-tag>
@@ -60,7 +62,7 @@
     <el-drawer
       v-model="drawerVisible"
       :title="activePR ? `PR #${activePR.id.slice(-8)} · ${activePR.companyName}` : 'PR 详情'"
-      size="680px"
+      size="90%"
       direction="rtl"
       destroy-on-close
     >
@@ -70,11 +72,11 @@
           <el-descriptions-item label="状态">
             <el-tag size="small" :type="statusTagType(activePR.status)">{{ statusLabel(activePR.status) }}</el-tag>
           </el-descriptions-item>
-          <el-descriptions-item label="任务">{{ activePR.taskId }}</el-descriptions-item>
+          <el-descriptions-item label="任务">{{ activePR.taskName || activePR.taskId || '—' }}</el-descriptions-item>
           <el-descriptions-item label="源分支" :span="2">
             <code>{{ activePR.sourceBranch }}</code> → <code>{{ activePR.targetRef }}</code>
           </el-descriptions-item>
-          <el-descriptions-item label="提交人">{{ activePR.personId }}</el-descriptions-item>
+          <el-descriptions-item label="提交人">{{ activePR.personName || activePR.personId }}</el-descriptions-item>
           <el-descriptions-item label="创建时间">{{ formatDateTime(activePR.createdAt) }}</el-descriptions-item>
           <el-descriptions-item v-if="activePR.summary" label="摘要" :span="2">
             {{ activePR.summary }}
@@ -105,7 +107,10 @@
             </div>
             <div v-if="diff.error" class="diff-empty">{{ diff.error }}</div>
             <div v-else-if="!diff.gitDiff" class="diff-empty">暂无 git diff（分支可能尚未推送）</div>
-            <pre v-else class="git-diff-unified">{{ diff.gitDiff }}</pre>
+            <details v-else class="diff-details" open>
+              <summary>展开 / 折叠 Diff</summary>
+              <pre class="git-diff-unified">{{ diff.gitDiff }}</pre>
+            </details>
           </template>
         </div>
 
@@ -172,7 +177,7 @@
             >
               <div class="review-record">
                 <el-tag size="small" :type="reviewTagType(r.decision)">{{ reviewDecisionLabel(r.decision) }}</el-tag>
-                <span class="review-reviewer">by {{ r.reviewerPersonId }}</span>
+                <span class="review-reviewer">by {{ r.reviewerPersonName || r.reviewerPersonId }}</span>
                 <div v-if="r.comment" class="review-comment">{{ r.comment }}</div>
               </div>
             </el-timeline-item>
@@ -353,7 +358,7 @@ onMounted(async () => {
 <style scoped>
 .pull-requests-view {
   padding: var(--space-8);
-  max-width: 1320px;
+  max-width: 1600px;
   margin: 0 auto;
 }
 
@@ -421,11 +426,12 @@ onMounted(async () => {
   border-radius: var(--radius-sm);
   overflow-x: auto;
   overflow-y: auto;
-  max-height: 500px;
+  max-height: calc(100vh - 320px);
   white-space: pre;
   margin: 0;
   color: var(--color-text-secondary);
 }
+.diff-details > summary { cursor: pointer; margin-bottom: var(--space-2); color: var(--color-text-secondary); font-size: 12px; }
 
 /* ── Review section ─────────────────────────────────────────────────────── */
 .review-section { border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: var(--space-4); }
