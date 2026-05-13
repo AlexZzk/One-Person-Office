@@ -1,8 +1,0 @@
-{
-  "id": "git-commit-best-practices",
-  "name": "Git Commit Best Practices",
-  "version": "1.0.0",
-  "description": "写出清晰、可追溯、可 review 的 commit message 与 PR 描述：单一职责、why over what。",
-  "trigger": "准备 commit、写 PR 描述、整理 changelog 时",
-  "tags": ["git", "commit", "pr", "documentation"]
-}

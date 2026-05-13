@@ -132,7 +132,14 @@
    - 看板"AI 活动"侧栏显示近期事件流（最近 8 条 BehaviorLog，颜色编码）
 5. ✅ **Marketplace 雏形**：manifest 标准化 + 内置 2 个示例 Skill（code-review-checklist / git-commit-best-practices）
 
-**详细设计 + 实施情况**：[m2.5-design.md](./architecture/m2.5-design.md)
+**详细设计 + 实施情况**：[m2.5-design.md](./architecture/m2.5-design.md) · [tools-and-skills.md](./architecture/tools-and-skills.md)
+
+**M2.5+ 收尾（2026-05-12，进入 M3 前）**：
+- 内置工具精简到 6 个核心（shell-runner / file-write / browser-automation / screen-capture / http-request / workspace-pr），删除 email/office/pdf
+- 新增 `screen-capture` 工具（截屏 + 录屏，OS 原生工具优先，ffmpeg 录屏选装）
+- `shell-runner` 加入危险命令黑名单（rm -rf /、dd、sudo 等命中拒绝），失败标记为 `dangerous_blocked` 写入 BehaviorLog
+- 清掉初版 2 个示例 Skill（架构变了，重新写）
+- TodoList 明确为 Person 固有能力（通过 create_subtodo / delegate Action），不是 Skill 也不是 Tool
 
 **验收**（全部达成）：
 - ✅ 删除旧 Skill 相关代码净减 1134 行

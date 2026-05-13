@@ -235,6 +235,7 @@ const BEHAVIOR_LABEL: Record<string, string> = {
   tool_invoking: '调用工具',
   tool_succeeded: '工具成功',
   tool_failed: '工具失败',
+  dangerous_blocked: '危险拦截',
 }
 
 const behaviorLabel = (type: string) => BEHAVIOR_LABEL[type] ?? type
@@ -518,10 +519,11 @@ function statusLabel(s: string) {
   font-size: 11px;
   flex-shrink: 0;
 }
-.bl-tag-skill_loaded   { background: #ecf5ff; color: #409eff; }
-.bl-tag-tool_invoking  { background: #f0f9ff; color: #909399; }
-.bl-tag-tool_succeeded { background: #f0f9eb; color: #67c23a; }
-.bl-tag-tool_failed    { background: #fef0f0; color: #f56c6c; }
+.bl-tag-skill_loaded     { background: #ecf5ff; color: #409eff; }
+.bl-tag-tool_invoking    { background: #f0f9ff; color: #909399; }
+.bl-tag-tool_succeeded   { background: #f0f9eb; color: #67c23a; }
+.bl-tag-tool_failed      { background: #fef0f0; color: #f56c6c; }
+.bl-tag-dangerous_blocked { background: #fdf6ec; color: #e6a23c; font-weight: 600; }
 .bl-person {
   flex-shrink: 0;
   color: var(--color-text-primary);

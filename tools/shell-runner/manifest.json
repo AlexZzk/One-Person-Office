@@ -2,8 +2,8 @@
   "id": "shell-runner",
   "name": "Shell 执行器",
   "type": "execute",
-  "description": "执行 shell 命令并返回 stdout/stderr。适用于文件操作、脚本执行、系统信息查询等场景。注意：仅在受信任的环境中授权给 Person 使用。",
-  "version": "1.0.0",
+  "description": "执行非破坏性的 shell 命令并返回 stdout/stderr。内置危险命令黑名单（rm -rf /、dd of=/dev、mkfs、curl|sh、sudo、shutdown 等）会被直接拒绝。文件改动应优先用 file-write，不要用 shell-runner 写入。",
+  "version": "2.0.0",
   "handler": "shell-runner",
   "handlerType": "builtin",
   "inputSchema": {
@@ -12,11 +12,11 @@
     "properties": {
       "command": {
         "type": "string",
-        "description": "要执行的 shell 命令"
+        "description": "要执行的 shell 命令；危险命令会被黑名单拦截并返回 code='DANGEROUS_COMMAND'"
       },
       "cwd": {
         "type": "string",
-        "description": "工作目录（默认为服务当前目录）"
+        "description": "工作目录（默认为服务当前目录；推荐传入当前任务的 projectWorkspacePath）"
       },
       "timeout": {
         "type": "number",
@@ -34,6 +34,8 @@
     "type": "object",
     "properties": {
       "success": { "type": "boolean" },
+      "code": { "type": "string", "description": "DANGEROUS_COMMAND when blocked by safety list" },
+      "needsApproval": { "type": "boolean", "description": "true if blocked; future workflow allows CEO approval" },
       "stdout": { "type": "string" },
       "stderr": { "type": "string" },
       "exitCode": { "type": "number" },
