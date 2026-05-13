@@ -105,17 +105,57 @@
               <div class="diff-panel-label">提交记录</div>
               <pre class="git-log">{{ diff.commitLog }}</pre>
             </div>
-            <div v-if="parsedFiles.length" class="file-list">
-              <div class="diff-panel-label">涉及文件（{{ parsedFiles.length }}）</div>
-              <el-tag v-for="f in parsedFiles" :key="f.path" size="small" style="margin-right:8px;margin-bottom:8px">{{ f.path }}</el-tag>
-            </div>
             <div v-if="diff.error" class="diff-empty">{{ diff.error }}</div>
             <div v-else-if="!diff.gitDiff" class="diff-empty">暂无 git diff（分支可能尚未推送）</div>
-            <div v-else class="file-diff-list">
-              <details v-for="f in parsedFiles" :key="f.path" class="diff-details" open>
-                <summary>{{ f.path }}</summary>
-                <pre class="git-diff-unified">{{ f.patch }}</pre>
-              </details>
+            <div v-else-if="!diffFiles.length" class="diff-empty">暂无可展示的文本 diff（二进制文件会被忽略）</div>
+            <div v-else class="files-changed-layout">
+              <aside class="changed-files-panel">
+                <div class="diff-panel-label">涉及文件（{{ diffFiles.length }}）</div>
+                <button
+                  v-for="file in diffFiles"
+                  :key="file.path"
+                  class="changed-file-item"
+                  :class="{ active: selectedFilePath === file.path }"
+                  @click="selectedFilePath = file.path"
+                >
+                  {{ file.path }}
+                </button>
+              </aside>
+              <section class="split-diff-panel">
+                <div class="split-diff-header">
+                  <strong>{{ activeDiffFile?.path }}</strong>
+                </div>
+                <div class="split-grid labels-row">
+                  <div class="pane-label">{{ activePR?.targetRef || '目标分支' }}</div>
+                  <div class="pane-label">{{ activePR?.sourceBranch || '当前提交' }}</div>
+                </div>
+                <div class="split-grid diff-lines">
+                  <div class="diff-pane">
+                    <div
+                      v-for="(row, idx) in activeDiffFile?.rows || []"
+                      :key="`left-${idx}`"
+                      class="diff-line"
+                      :class="lineClass(row.type)"
+                    >
+                      <span class="ln">{{ row.leftNo ?? '' }}</span>
+                      <span class="sign">{{ leftSign(row.type) }}</span>
+                      <code>{{ row.leftText }}</code>
+                    </div>
+                  </div>
+                  <div class="diff-pane">
+                    <div
+                      v-for="(row, idx) in activeDiffFile?.rows || []"
+                      :key="`right-${idx}`"
+                      class="diff-line"
+                      :class="lineClass(row.type)"
+                    >
+                      <span class="ln">{{ row.rightNo ?? '' }}</span>
+                      <span class="sign">{{ rightSign(row.type) }}</span>
+                      <code>{{ row.rightText }}</code>
+                    </div>
+                  </div>
+                </div>
+              </section>
             </div>
           </template>
         </div>
@@ -253,6 +293,18 @@ const parsedFiles = computed(() => {
   return files.map((f) => ({ path: f.path, patch: f.patch.join('\n') }))
 })
 
+type DiffRow = {
+  type: 'context' | 'add' | 'delete' | 'modify'
+  leftNo: number | null
+  rightNo: number | null
+  leftText: string
+  rightText: string
+}
+
+const diffFiles = computed(() => parsedFiles.value.map((f) => parseDiffFile(f.path, f.patch)).filter((f) => !f.isBinary))
+const selectedFilePath = ref('')
+const activeDiffFile = computed(() => diffFiles.value.find((f) => f.path === selectedFilePath.value) ?? diffFiles.value[0] ?? null)
+
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 function statusTagType(status: WorkspacePushRequestDTO['status']): 'success' | 'primary' | 'danger' | 'info' | 'warning' {
@@ -302,6 +354,7 @@ async function openDetail(row: WorkspaceGlobalPushRequestDTO) {
   drawerVisible.value = true
   reviewComment.value = ''
   diff.value = null
+  selectedFilePath.value = ''
   reviews.value = await listWorkspacePushRequestReviews(row.companyId, row.id)
 }
 
@@ -316,6 +369,61 @@ async function loadDiff() {
   } finally {
     loadingDiff.value = false
   }
+  if (diffFiles.value.length && !selectedFilePath.value) {
+    selectedFilePath.value = diffFiles.value[0].path
+  }
+}
+
+function parseDiffFile(path: string, patch: string) {
+  const lines = patch.split('\n')
+  const isBinary = lines.some((l) => l.startsWith('Binary files ') || l.includes('GIT binary patch'))
+  if (isBinary) return { path, isBinary: true, rows: [] as DiffRow[] }
+  let leftNo = 0
+  let rightNo = 0
+  const rows: DiffRow[] = []
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    const hunk = line.match(/^@@\s+-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@/)
+    if (hunk) {
+      leftNo = Number(hunk[1])
+      rightNo = Number(hunk[2])
+      continue
+    }
+    if (!line || line.startsWith('diff --git') || line.startsWith('index ') || line.startsWith('--- ') || line.startsWith('+++ ')) continue
+    if (line.startsWith('-') && i + 1 < lines.length && lines[i + 1].startsWith('+')) {
+      rows.push({ type: 'modify', leftNo, rightNo, leftText: line.slice(1), rightText: lines[i + 1].slice(1) })
+      leftNo += 1
+      rightNo += 1
+      i += 1
+      continue
+    }
+    if (line.startsWith('-')) {
+      rows.push({ type: 'delete', leftNo, rightNo: null, leftText: line.slice(1), rightText: '' })
+      leftNo += 1
+      continue
+    }
+    if (line.startsWith('+')) {
+      rows.push({ type: 'add', leftNo: null, rightNo, leftText: '', rightText: line.slice(1) })
+      rightNo += 1
+      continue
+    }
+    if (line.startsWith(' ')) {
+      rows.push({ type: 'context', leftNo, rightNo, leftText: line.slice(1), rightText: line.slice(1) })
+      leftNo += 1
+      rightNo += 1
+    }
+  }
+  return { path, isBinary: false, rows }
+}
+
+function lineClass(type: DiffRow['type']) {
+  return `line-${type}`
+}
+function leftSign(type: DiffRow['type']) {
+  return type === 'delete' || type === 'modify' ? '-' : type === 'add' ? '' : ' '
+}
+function rightSign(type: DiffRow['type']) {
+  return type === 'add' || type === 'modify' ? '+' : type === 'delete' ? '' : ' '
 }
 
 async function handleReview(decision: 'approved' | 'changes_requested' | 'rejected') {
@@ -455,7 +563,25 @@ onMounted(async () => {
   margin: 0;
   color: var(--color-text-secondary);
 }
-.diff-details > summary { cursor: pointer; margin-bottom: var(--space-2); color: var(--color-text-secondary); font-size: 12px; }
+.files-changed-layout { display: grid; grid-template-columns: 280px 1fr; gap: var(--space-3); min-height: 420px; }
+.changed-files-panel { border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: var(--space-2); overflow-y: auto; max-height: calc(100vh - 340px); }
+.changed-file-item { width: 100%; text-align: left; border: none; background: transparent; padding: 8px; border-radius: 6px; cursor: pointer; font-size: 12px; color: var(--color-text-secondary); font-family: monospace; }
+.changed-file-item:hover, .changed-file-item.active { background: var(--color-border-light); color: var(--color-text-primary); }
+.split-diff-panel { border: 1px solid var(--color-border); border-radius: var(--radius-sm); overflow: hidden; }
+.split-diff-header { padding: 10px 12px; border-bottom: 1px solid var(--color-border); background: var(--color-bg-surface); }
+.split-grid { display: grid; grid-template-columns: 1fr 1fr; }
+.labels-row { border-bottom: 1px solid var(--color-border); }
+.pane-label { font-size: 11px; padding: 8px 10px; color: var(--color-text-tertiary); text-transform: uppercase; }
+.pane-label:first-child { border-right: 1px solid var(--color-border); }
+.diff-lines { max-height: calc(100vh - 410px); overflow: auto; }
+.diff-pane:first-child { border-right: 1px solid var(--color-border); }
+.diff-line { display: grid; grid-template-columns: 52px 24px 1fr; font-family: monospace; font-size: 12px; line-height: 1.6; }
+.diff-line .ln { color: var(--color-text-tertiary); text-align: right; padding-right: 8px; user-select: none; border-right: 1px solid var(--color-border-light); }
+.diff-line .sign { text-align: center; color: var(--color-text-tertiary); }
+.diff-line code { display: block; white-space: pre; margin: 0; padding-right: 8px; color: var(--color-text-secondary); }
+.line-add { background: rgba(22, 163, 74, 0.12); }
+.line-delete { background: rgba(220, 38, 38, 0.12); }
+.line-modify { background: rgba(245, 158, 11, 0.14); }
 
 /* ── Review section ─────────────────────────────────────────────────────── */
 .review-section { border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: var(--space-4); }
