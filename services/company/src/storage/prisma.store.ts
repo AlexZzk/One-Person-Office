@@ -986,4 +986,104 @@ export class PrismaStore extends IStore {
       notes: r.notes ?? null,
     }
   }
+
+  // ── M5.3 Phase 1: CodeRepo / ProjectRepo / Requirement (PrismaStore) ──
+
+  async createCodeRepo(input: any) {
+    return this.db.codeRepo.create({
+      data: {
+        companyId: input.companyId,
+        name: input.name,
+        description: input.description ?? null,
+        kind: input.kind ?? 'project',
+        bareRepoPath: input.bareRepoPath,
+        defaultBranch: input.defaultBranch ?? 'main',
+        status: 'active',
+        createdByPersonId: input.createdByPersonId,
+      },
+    }) as any
+  }
+
+  async findCodeRepo(id: string) {
+    return this.db.codeRepo.findUnique({ where: { id } }) as any
+  }
+
+  async findCodeReposByCompany(companyId: string, filter?: any) {
+    return this.db.codeRepo.findMany({
+      where: {
+        companyId,
+        ...(filter?.kind && { kind: filter.kind }),
+        ...(filter?.status && { status: filter.status }),
+      },
+      orderBy: { updatedAt: 'desc' },
+    }) as any
+  }
+
+  async updateCodeRepo(id: string, patch: any) {
+    return this.db.codeRepo.update({ where: { id }, data: patch }) as any
+  }
+
+  async deleteCodeRepo(id: string) {
+    await this.db.codeRepo.delete({ where: { id } })
+  }
+
+  async addProjectRepo(projectId: string, codeRepoId: string, role: string | null = null) {
+    return this.db.projectRepo.upsert({
+      where: { projectId_codeRepoId: { projectId, codeRepoId } },
+      create: { projectId, codeRepoId, role },
+      update: { role },
+    }) as any
+  }
+
+  async removeProjectRepo(projectId: string, codeRepoId: string) {
+    await this.db.projectRepo.deleteMany({ where: { projectId, codeRepoId } })
+  }
+
+  async findProjectRepos(projectId: string) {
+    return this.db.projectRepo.findMany({ where: { projectId } }) as any
+  }
+
+  async findProjectsByCodeRepo(codeRepoId: string) {
+    return this.db.projectRepo.findMany({ where: { codeRepoId } }) as any
+  }
+
+  async createRequirement(input: any) {
+    return this.db.requirement.create({
+      data: {
+        companyId: input.companyId,
+        projectId: input.projectId ?? null,
+        codeRepoId: input.codeRepoId ?? null,
+        title: input.title,
+        description: input.description ?? null,
+        status: input.status ?? 'planning',
+        assigneePersonId: input.assigneePersonId ?? null,
+        createdByPersonId: input.createdByPersonId,
+      },
+    }) as any
+  }
+
+  async findRequirement(id: string) {
+    return this.db.requirement.findUnique({ where: { id } }) as any
+  }
+
+  async findRequirements(filter: any) {
+    return this.db.requirement.findMany({
+      where: {
+        companyId: filter.companyId,
+        ...(filter.projectId !== undefined  && { projectId: filter.projectId }),
+        ...(filter.codeRepoId               && { codeRepoId: filter.codeRepoId }),
+        ...(filter.assigneePersonId         && { assigneePersonId: filter.assigneePersonId }),
+        ...(filter.status                   && { status: filter.status }),
+      },
+      orderBy: { createdAt: 'desc' },
+    }) as any
+  }
+
+  async updateRequirement(id: string, patch: any) {
+    return this.db.requirement.update({ where: { id }, data: patch }) as any
+  }
+
+  async deleteRequirement(id: string) {
+    await this.db.requirement.delete({ where: { id } })
+  }
 }

@@ -318,4 +318,26 @@ export abstract class IStore {
     lastInteractionAt: Date | null
     notes: string | null
   }>>
+
+  // ── M5.3 Phase 1: CodeRepo / ProjectRepo / Requirement (CRUD 骨架) ────────
+  //
+  // 业务路径接入留到 Phase 2+;本阶段只保证 schema + IStore 可用,
+  // 不动现有 workspace-pr / file-write / clone 路径。
+
+  abstract createCodeRepo(input: import('./types').CreateCodeRepoInput): Promise<import('./types').DbCodeRepo>
+  abstract findCodeRepo(id: string): Promise<import('./types').DbCodeRepo | null>
+  abstract findCodeReposByCompany(companyId: string, filter?: { kind?: string; status?: string }): Promise<import('./types').DbCodeRepo[]>
+  abstract updateCodeRepo(id: string, patch: Partial<{ name: string; description: string | null; kind: string; defaultBranch: string; status: string }>): Promise<import('./types').DbCodeRepo>
+  abstract deleteCodeRepo(id: string): Promise<void>
+
+  abstract addProjectRepo(projectId: string, codeRepoId: string, role?: string | null): Promise<import('./types').DbProjectRepo>
+  abstract removeProjectRepo(projectId: string, codeRepoId: string): Promise<void>
+  abstract findProjectRepos(projectId: string): Promise<import('./types').DbProjectRepo[]>
+  abstract findProjectsByCodeRepo(codeRepoId: string): Promise<import('./types').DbProjectRepo[]>
+
+  abstract createRequirement(input: import('./types').CreateRequirementInput): Promise<import('./types').DbRequirement>
+  abstract findRequirement(id: string): Promise<import('./types').DbRequirement | null>
+  abstract findRequirements(filter: { companyId: string; projectId?: string | null; codeRepoId?: string; assigneePersonId?: string; status?: string }): Promise<import('./types').DbRequirement[]>
+  abstract updateRequirement(id: string, patch: Partial<{ title: string; description: string | null; status: string; assigneePersonId: string | null; codeRepoId: string | null; projectId: string | null; completedAt: Date | null }>): Promise<import('./types').DbRequirement>
+  abstract deleteRequirement(id: string): Promise<void>
 }

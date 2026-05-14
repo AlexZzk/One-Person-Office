@@ -187,8 +187,18 @@ M0.5 删除了 3 张表（`ProjectDocument / PersonalProjectCopy / PersonalDocum
 - **M5.1 SOUL 工作台重构**：新 `SoulMarkdownView.vue` 组件,渲染 Markdown + TOC 锚点 + 渲染/原始切换;SOUL 导入 dialog 改成左右分栏(编辑+实时预览)。
 - **M5.2 AI 自主创建项目**:新 `Person.canCreateProject` 权限位 (Prisma schema + 3 服务 types + DTO + mapper);`company.service.createProject` 校验 AI 须 `canCreateProject=true`;execution-cognition prompt 在 `canCreateProject` 时给出 `POST /companies/:id/projects` 的 http-request 模板;EditPersonForm 加权限 switch。
 
-### Project ↔ Repo 重构 ⏳ 待讨论
-当前 Project≈1 个 git 仓的隐含约定与"一个项目多个仓 (frontend/backend/UI/小程序)"的真实需求冲突。CEO 已点名要重新规划,本次未实施,需要先出设计文档讨论。
+### M5.3 Project ↔ CodeRepo ↔ Requirement 重构 🔄 Phase 1 完成 (设计 + schema)
+
+CEO 确认的模型: `CodeRepo` 公司级仓池 + `Project↔CodeRepo` M:N + 新建 `Requirement` 表 + UI 创建 standalone requirement + PM 点归档自动打 tag。
+
+- ✅ **Phase 1 (本次)**: 设计文档 `docs/architecture/m5-project-repo-design.md` + Prisma schema (CodeRepo / ProjectRepo / Requirement + Project/Todo 扩展) + company-service IStore CRUD 骨架与最小 file/prisma 实现。
+- ⏳ Phase 2: CodeRepo CRUD API + 现有 Project → CodeRepo 数据迁移脚本。
+- ⏳ Phase 3: Requirement CRUD + Web UI (项目内 + standalone 入口)。
+- ⏳ Phase 4: worker-engine WorkspaceContext 主键切到 codeRepoId, file-write / workspace-pr / clone 重新指向 share/repos/{name}/。
+- ⏳ Phase 5: 项目归档自动打 tag + manifest 聚合。
+- ⏳ Phase 6: 清理双轨,移除 projectId 兜底路径。
+
+业务路径 (file-write / workspace-pr / cognition) 本次未动,旧 projectId 流程继续兼容。
 
 ### M5+：长期愿景（AI 自我成长） ⏳ 下一步
 

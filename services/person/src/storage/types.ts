@@ -516,12 +516,73 @@ export type DbProject = {
   createdByPersonId: string
   createdAt: Date
   updatedAt: Date
+  pmPersonId?: string | null
+  archiveTagName?: string | null
+  archivedAt?: Date | null
 }
 
 // M0.5: 已删除——
 //   DbProjectDocument / DbPersonalProjectCopy / DbPersonalDocument
 //   CreateProjectDocumentInput / CreatePersonalProjectCopyInput / CreatePersonalDocumentInput
-// (git 单轨制,所有项目内容存于文件系统)
+
+// M5.3: CodeRepo / ProjectRepo / Requirement (Phase 1: types only)
+export type DbCodeRepo = {
+  id: string
+  companyId: string
+  name: string
+  description: string | null
+  kind: string
+  bareRepoPath: string
+  defaultBranch: string
+  status: string
+  createdByPersonId: string
+  createdAt: Date
+  updatedAt: Date
+}
+
+export type DbProjectRepo = {
+  id: string
+  projectId: string
+  codeRepoId: string
+  role: string | null
+  addedAt: Date
+}
+
+export type DbRequirement = {
+  id: string
+  companyId: string
+  projectId: string | null
+  codeRepoId: string | null
+  title: string
+  description: string | null
+  status: string
+  assigneePersonId: string | null
+  createdByPersonId: string
+  createdAt: Date
+  updatedAt: Date
+  completedAt: Date | null
+}
+
+export interface CreateCodeRepoInput {
+  companyId: string
+  name: string
+  description?: string
+  kind?: 'standard' | 'project'
+  bareRepoPath: string
+  defaultBranch?: string
+  createdByPersonId: string
+}
+
+export interface CreateRequirementInput {
+  companyId: string
+  projectId?: string | null
+  codeRepoId?: string | null
+  title: string
+  description?: string
+  status?: string
+  assigneePersonId?: string
+  createdByPersonId: string
+}
 
 export interface CreateProjectInput {
   companyId: string
