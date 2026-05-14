@@ -301,4 +301,26 @@ export abstract class IStore {
     grantedAt: Date
     tool: import('./types').DbTool
   }>>
+
+  // ── PersonRelationship (M4.1) ───────────────────────────────────────────
+
+  abstract bumpRelationship(fromPersonId: string, toPersonId: string, trustDelta: number): Promise<void>
+
+  abstract findRelationship(fromPersonId: string, toPersonId: string): Promise<{
+    fromPersonId: string
+    toPersonId: string
+    trustScore: number
+    collaborationCount: number
+    lastInteractionAt: Date | null
+    notes: string | null
+  } | null>
+
+  abstract findRelationshipsForPerson(fromPersonId: string): Promise<Array<{
+    fromPersonId: string
+    toPersonId: string
+    trustScore: number
+    collaborationCount: number
+    lastInteractionAt: Date | null
+    notes: string | null
+  }>>
 }

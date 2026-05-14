@@ -945,4 +945,57 @@ export class PrismaStore extends IStore {
       })
       .filter(Boolean) as any[]
   }
+
+  // ── PersonRelationship (M4.1) ─────────────────────────────────────────
+
+  async bumpRelationship(fromPersonId: string, toPersonId: string, trustDelta: number): Promise<void> {
+    if (fromPersonId === toPersonId) return
+    const now = new Date()
+    await this.db.$transaction(async (tx: any) => {
+      const existing = await tx.personRelationship.findUnique({
+        where: { fromPersonId_toPersonId: { fromPersonId, toPersonId } },
+      }).catch(() => null)
+      if (existing) {
+        const next = Math.max(-100, Math.min(100, (existing.trustScore ?? 0) + trustDelta))
+        await tx.personRelationship.update({
+          where: { fromPersonId_toPersonId: { fromPersonId, toPersonId } },
+          data: { trustScore: next, collaborationCount: { increment: 1 }, lastInteractionAt: now },
+        })
+      } else {
+        await tx.personRelationship.create({
+          data: {
+            fromPersonId, toPersonId,
+            trustScore: Math.max(-100, Math.min(100, trustDelta)),
+            collaborationCount: 1, lastInteractionAt: now,
+          },
+        })
+      }
+    })
+  }
+
+  async findRelationship(fromPersonId: string, toPersonId: string) {
+    const r = await this.db.personRelationship.findUnique({
+      where: { fromPersonId_toPersonId: { fromPersonId, toPersonId } },
+    }).catch(() => null)
+    return r ? this.shapeRel(r) : null
+  }
+
+  async findRelationshipsForPerson(fromPersonId: string) {
+    const rows = await this.db.personRelationship.findMany({
+      where: { fromPersonId },
+      orderBy: [{ trustScore: 'desc' }, { collaborationCount: 'desc' }],
+    })
+    return rows.map((r: any) => this.shapeRel(r))
+  }
+
+  private shapeRel(r: any) {
+    return {
+      fromPersonId: r.fromPersonId,
+      toPersonId: r.toPersonId,
+      trustScore: r.trustScore ?? 0,
+      collaborationCount: r.collaborationCount ?? 0,
+      lastInteractionAt: r.lastInteractionAt ?? null,
+      notes: r.notes ?? null,
+    }
+  }
 }

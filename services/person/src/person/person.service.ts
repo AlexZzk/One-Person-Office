@@ -200,6 +200,28 @@ export class PersonService {
     return this.reflectionService.listReflections(personId, limit)
   }
 
+  /**
+   * M4.1: 列出该 person 视角下的所有 relationship,带 toPerson 的 name/role 便于 UI 直显。
+   */
+  async getRelationships(personId: string) {
+    await this.assertExists(personId)
+    const rels = await this.store.findRelationshipsForPerson(personId)
+    if (!rels.length) return []
+    const enriched: any[] = []
+    for (const r of rels) {
+      const p = await this.store.findPersonBasic(r.toPersonId).catch(() => null)
+      enriched.push({
+        toPersonId: r.toPersonId,
+        toPersonName: p?.name ?? r.toPersonId.slice(0, 6),
+        trustScore: r.trustScore,
+        collaborationCount: r.collaborationCount,
+        lastInteractionAt: r.lastInteractionAt,
+        notes: r.notes,
+      })
+    }
+    return enriched
+  }
+
   /** M3.3: 主动触发反思 (跨服务调用入口)。返回 ack;实际反思在 background 执行。 */
   async triggerReflect(
     personId: string,

@@ -1012,4 +1012,53 @@ export class FileStore extends IStore {
       })
       .filter(Boolean) as any[]
   }
+
+  // ── PersonRelationship (M4.1) ─────────────────────────────────────────
+
+  async bumpRelationship(fromPersonId: string, toPersonId: string, trustDelta: number): Promise<void> {
+    if (fromPersonId === toPersonId) return
+    const slot = ((this.data as any).personRelationships ??= {} as Record<string, any>)
+    const key = `${fromPersonId}:${toPersonId}`
+    const now = this.now()
+    const existing = slot[key]
+    if (existing) {
+      existing.trustScore = Math.max(-100, Math.min(100, (existing.trustScore ?? 0) + trustDelta))
+      existing.collaborationCount = (existing.collaborationCount ?? 0) + 1
+      existing.lastInteractionAt = now
+      existing.updatedAt = now
+    } else {
+      slot[key] = {
+        id: this.id(),
+        fromPersonId, toPersonId,
+        trustScore: Math.max(-100, Math.min(100, trustDelta)),
+        collaborationCount: 1,
+        lastInteractionAt: now, notes: null,
+        createdAt: now, updatedAt: now,
+      }
+    }
+    this.save()
+  }
+
+  async findRelationship(fromPersonId: string, toPersonId: string) {
+    const r = ((this.data as any).personRelationships ?? {})[`${fromPersonId}:${toPersonId}`]
+    return r ? this.shapeRel(r) : null
+  }
+
+  async findRelationshipsForPerson(fromPersonId: string) {
+    const slot = (this.data as any).personRelationships ?? {}
+    return Object.values(slot)
+      .filter((r: any) => r.fromPersonId === fromPersonId)
+      .map((r: any) => this.shapeRel(r))
+  }
+
+  private shapeRel(r: any) {
+    return {
+      fromPersonId: r.fromPersonId,
+      toPersonId: r.toPersonId,
+      trustScore: r.trustScore ?? 0,
+      collaborationCount: r.collaborationCount ?? 0,
+      lastInteractionAt: r.lastInteractionAt ?? null,
+      notes: r.notes ?? null,
+    }
+  }
 }

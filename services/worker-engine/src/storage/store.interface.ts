@@ -282,4 +282,36 @@ export abstract class IStore {
     grantedAt: Date
     tool: import('./types').DbTool
   }>>
+
+  // ── PersonRelationship (M4.1) ───────────────────────────────────────────
+
+  /**
+   * 触发一次关系事件: trustScore 累加 trustDelta (clamp 到 [-100, +100]),
+   * collaborationCount += 1, lastInteractionAt = now。记录不存在时创建。
+   */
+  abstract bumpRelationship(
+    fromPersonId: string,
+    toPersonId: string,
+    trustDelta: number,
+  ): Promise<void>
+
+  /** 单条 A→B 关系;不存在返回 null */
+  abstract findRelationship(fromPersonId: string, toPersonId: string): Promise<{
+    fromPersonId: string
+    toPersonId: string
+    trustScore: number
+    collaborationCount: number
+    lastInteractionAt: Date | null
+    notes: string | null
+  } | null>
+
+  /** 列出 A 视角下所有同事的关系 (用于 prompt / UI) */
+  abstract findRelationshipsForPerson(fromPersonId: string): Promise<Array<{
+    fromPersonId: string
+    toPersonId: string
+    trustScore: number
+    collaborationCount: number
+    lastInteractionAt: Date | null
+    notes: string | null
+  }>>
 }

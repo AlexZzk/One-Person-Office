@@ -27,7 +27,7 @@ export interface TaskExecutionContext {
   /** 工作空间上下文（编码类任务必须注入） */
   workspace?: WorkspaceContext
   /** M1: 同公司可委派的同事清单(用于 delegate 决策),按 person.name 过滤掉自己 */
-  colleagues?: Array<{ name: string; role: string; cognitiveType: string }>
+  colleagues?: Array<{ name: string; role: string; cognitiveType: string; trustScore?: number; collaborationCount?: number }>
   /** M2.5: 可加载的 Skill 索引（名字+一句话），AI 用 load_skill 按需取全文。 */
   skillIndex?: Array<{ id: string; name: string; description: string; trigger?: string; tags?: string[] }>
   /** M2.5: 已经在本次执行中 load 进来的 skill 全文（注入 prompt 末尾，供 AI 参考）。 */
@@ -360,13 +360,24 @@ export class ExecutionCognitionService {
     lines.push('')
     lines.push('IMPORTANT: Output exactly ONE <execution> block at the end of your response. No more.')
 
-    // ── M1: 同事清单(用于 delegate 决策) ────────────────────────────────────
+    // ── M1 + M4.1: 同事清单(含信任度,供 delegate 决策) ──────────────────────
     if (ctx.colleagues && ctx.colleagues.length > 0) {
       lines.push('\n--- Colleagues you can delegate to (same company) ---')
       ctx.colleagues.forEach(c => {
-        lines.push(`  • ${c.name} — ${c.role} [${c.cognitiveType}]`)
+        // M4.1: 信任度提示 — 仅在已有协作经验时显示,避免冷启动嘈杂
+        let trustHint = ''
+        if (typeof c.trustScore === 'number' && (c.collaborationCount ?? 0) > 0) {
+          const tag =
+            c.trustScore >= 20 ? 'high' :
+            c.trustScore >= 5  ? 'good' :
+            c.trustScore <= -20 ? 'low (caution)' :
+            c.trustScore <= -5  ? 'mixed' : 'neutral'
+          trustHint = `  trust=${c.trustScore} (${tag}, ${c.collaborationCount}× past collab)`
+        }
+        lines.push(`  • ${c.name} — ${c.role} [${c.cognitiveType}]${trustHint}`)
       })
       lines.push('Use the exact name above for "assignToPersonName" in delegate.')
+      lines.push('Trust hints (M4.1): higher trust = past delegations completed cleanly; low/negative = often deferred or blocked. Prefer high-trust colleagues for risky / time-sensitive work; for low-trust colleagues either ask_colleague to confirm understanding before delegate, or pick another person if available.')
       lines.push('If none of them fits the role you need → use block with reason=NEED_PERSON.')
     } else {
       lines.push('\n--- Colleagues ---')

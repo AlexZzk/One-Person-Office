@@ -596,6 +596,40 @@ model Project {
   @@map("projects")
 }
 
+// =============================================================================
+// M4.1: Person 与 Person 之间的关系层 — 信任度 / 协作次数 / 备注
+//
+// 不双向耦合: fromPersonId 是"观察者", toPersonId 是"被观察者"。
+// A→B 的 trustScore 与 B→A 独立。collaborationCount 与 lastInteractionAt
+// 在双方任意一方触发事件时,各自更新一条记录(双向写)。
+//
+// trustScore 取值: -100..+100。事件驱动累加(executor.service):
+//   delegate done           → +2  (任务真完成,可信)
+//   delegate defer          → -3  (派出去对方放弃了)
+//   delegate blocked        → -1  (对方阻塞,可能不全是对方的错)
+//   submit_review approved  → +1
+//   submit_review changes_req → 0  (中性,产出建设性反馈)
+//   submit_review rejected  → -2
+//
+// 不计算: 普通聊天消息 (避免水分)。
+// =============================================================================
+model PersonRelationship {
+  id                  String   @id @default(cuid())
+  fromPersonId        String
+  toPersonId          String
+  trustScore          Int      @default(0)   // [-100, +100]
+  collaborationCount  Int      @default(0)
+  lastInteractionAt   DateTime?
+  notes               String?  // 自由文本,AI 反思可以追加(暂不写)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@unique([fromPersonId, toPersonId])
+  @@index([fromPersonId])
+  @@index([toPersonId])
+  @@map("person_relationships")
+}
+
 // M0.5: 删除的模型(已废止)——
 //   ProjectDocument        → 文档存 git 文件
 //   PersonalProjectCopy    → 副本对应文件系统的 worker/{personId}/{projectName}/

@@ -258,6 +258,8 @@ export class ExecutorService {
       case 'defer':
         await this.finishTodo(todo.id, 'deferred')
         await this.notifyDeferred(person, todo, action.reason ?? 'No reason provided')
+        // M4.1: defer 后委派方对受派人 trustScore -3 (任务派出去对方放弃了)
+        await this.bumpRelationship(todo, person.id, -3, 'defer')
         this.logger.log(`[Executor] deferred person=${person.name} reason="${action.reason}"`)
         return action.reason
 
@@ -357,6 +359,16 @@ export class ExecutorService {
       this.logger.log(`[Executor] submit_review OK person=${person.name} pr=${todo.sourceId} decision=${decision}`)
       await this.writeBehaviorLog(person.id, 'review_submitted', `executor:${person.id}`, `pr=${todo.sourceId} ${decision}`).catch(() => {})
       await this.finishTodo(todo.id, 'done')
+
+      // M4.1: 评审结论 → PR 作者 (todo.sourcePersonId) 对 reviewer (person) 的信任分
+      //   approved → +1 (建设性通过)
+      //   changes_requested → 0 (中性,产出建设性反馈)
+      //   rejected → -2 (强烈否定,争议事件)
+      const reviewDelta = decision === 'approved' ? +1 : decision === 'rejected' ? -2 : 0
+      if (reviewDelta !== 0) {
+        await this.bumpRelationship(todo, person.id, reviewDelta, `review:${decision}`)
+      }
+
       // 通知作者 (复用现成 notifyCompletion 路径)
       const noticeBody = `已评审 PR(${todo.sourceId})。结论: ${decision}。\n意见: ${comment}`
       await this.notifyCompletion(person, todo, noticeBody)
@@ -391,6 +403,34 @@ export class ExecutorService {
     } catch (err: any) {
       this.logger.warn(`[Executor] buildSkillIndex failed: ${err?.message}`)
       return []
+    }
+  }
+
+  /**
+   * M4.1: 给当前 todo 的"委派方→受派人"关系打分 (trustScore +/-)。
+   *
+   * 来源 person 选择优先级:
+   *   1. delegatedByPersonId (M1 委派树明确字段)
+   *   2. sourcePersonId      (M0 通用 source)
+   *
+   * 自己 → 自己跳过 (SELF / SCHEDULE 类 todo);找不到来源也跳过。
+   * 任何错误静默,不影响主流程。
+   */
+  private async bumpRelationship(
+    todo: DbTodo,
+    toPersonId: string,
+    trustDelta: number,
+    reason: string,
+  ): Promise<void> {
+    try {
+      const fromPersonId = todo.delegatedByPersonId ?? todo.sourcePersonId
+      if (!fromPersonId || fromPersonId === toPersonId) return
+      const fn = (this.store as any).bumpRelationship
+      if (typeof fn !== 'function') return
+      await fn.call(this.store, fromPersonId, toPersonId, trustDelta)
+      this.logger.log(`[Executor] relationship bump from=${fromPersonId.slice(0,6)} to=${toPersonId.slice(0,6)} delta=${trustDelta} reason=${reason}`)
+    } catch (err: any) {
+      this.logger.debug(`[Executor] bumpRelationship ignored: ${err?.message}`)
     }
   }
 
@@ -445,6 +485,12 @@ export class ExecutorService {
 
     await this.finishTodo(todo.id, 'done')
     await this.notifyCompletion(person, todo, this.sanitizeResult(result))
+
+    // M4.1: 任务完成 → 委派方对受派人 trustScore +2 (委派 + 普通 sourceType 都算)
+    //   PR_REVIEW 类 todo 不在这里加分,review 在 handleSubmitReview 里单独处理
+    if (todo.sourceType !== 'PR_REVIEW') {
+      await this.bumpRelationship(todo, person.id, +2, 'complete')
+    }
 
     // M1: 若是委派子任务,完成后从父 todo.waitingForTodoIds 中移除自己;
     // 若清空且父仍处于 waiting_for_subtasks,则把父 todo 改回 pending,
@@ -865,6 +911,9 @@ export class ExecutorService {
       }
     }
 
+    // M4.1: 阻塞 → 委派方对受派人 trustScore -1 (轻惩罚,可能不全是对方的错)
+    await this.bumpRelationship(todo, person.id, -1, `block:${reason}`)
+
     this.logger.log(`[Executor] block person=${person.name} todo="${todo.title}" reason=${reason} detail="${detail}"`)
     return `Blocked: ${reason} - ${detail}`
   }
@@ -946,7 +995,7 @@ export class ExecutorService {
   private async loadColleagues(
     person: DbPersonWithRelations,
     explicitCompanyId?: string,
-  ): Promise<Array<{ name: string; role: string; cognitiveType: string }>> {
+  ): Promise<Array<{ name: string; role: string; cognitiveType: string; trustScore?: number; collaborationCount?: number }>> {
     try {
       let companyId = explicitCompanyId
       if (!companyId) {
@@ -956,12 +1005,30 @@ export class ExecutorService {
       }
       const company = await this.store.findCompany(companyId)
       if (!company) return []
-      const list: Array<{ name: string; role: string; cognitiveType: string }> = []
+
+      // M4.1: 一次性拉取该 person 的全部 relationship,组成 map 供下面挑
+      let relMap = new Map<string, { trustScore: number; collaborationCount: number }>()
+      try {
+        const fn = (this.store as any).findRelationshipsForPerson
+        if (typeof fn === 'function') {
+          const rels = await fn.call(this.store, person.id) as Array<{ toPersonId: string; trustScore: number; collaborationCount: number }>
+          relMap = new Map(rels.map(r => [r.toPersonId, { trustScore: r.trustScore, collaborationCount: r.collaborationCount }]))
+        }
+      } catch { /* swallow */ }
+
+      const list: Array<{ name: string; role: string; cognitiveType: string; trustScore?: number; collaborationCount?: number }> = []
       for (const m of (company.members ?? []) as Array<{ personId: string; person?: { name: string; role: string; cognitiveType: string; status: string } }>) {
         if (m.personId === person.id) continue
         const p = m.person
         if (!p || p.status !== 'ACTIVE') continue
-        list.push({ name: p.name, role: p.role, cognitiveType: p.cognitiveType })
+        const rel = relMap.get(m.personId)
+        list.push({
+          name: p.name,
+          role: p.role,
+          cognitiveType: p.cognitiveType,
+          trustScore: rel?.trustScore,
+          collaborationCount: rel?.collaborationCount,
+        })
       }
       return list
     } catch (err: any) {
