@@ -75,6 +75,8 @@ export abstract class IStore {
   abstract findTodos(personId: string, status?: string): Promise<DbTodo[]>
   /** M1: 按 todoId 查找单条 todo (用于委派树:子 todo 完成时反查父 todo) */
   abstract findTodoById(id: string): Promise<DbTodo | null>
+  /** M3.4: 找 chat 关联的所有 todo (用于归档前盘点未完成 todo) */
+  abstract findTodosByChatId(chatId: string): Promise<DbTodo[]>
   abstract createTodo(data: {
     personId: string
     title: string

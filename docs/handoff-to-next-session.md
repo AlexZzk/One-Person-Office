@@ -1,4 +1,4 @@
-# 会话交接文档（2026-05-12 更新 · M2.5 完成）
+# 会话交接文档（2026-05-12 更新 · M3 完成）
 
 > **给下一个会话**：本文档是 M0 + M1 + M2 + M2.5 全部完成后的状态归档，让新会话能直接接手 M3 工作，无需重新讨论需求。
 >
@@ -165,16 +165,20 @@ M0.5 删除了 3 张表（`ProjectDocument / PersonalProjectCopy / PersonalDocum
 
 完整版见 [`docs/development-roadmap.md`](./development-roadmap.md)。摘要：
 
-### M3：AI Reviewer + 反思扩展 + 缺技能反馈 + 超时 ⏳ 下一步
+### M3：AI Reviewer + 反思扩展 + 缺技能反馈 ✅ 已完成（2026-05-12）
 
-**目标**：让交付质量在没有第二真人的情况下仍可控。
+详见 [`docs/development-roadmap.md`](./development-roadmap.md#m3) §M3。摘要：
 
-**待做**：
-- **AI Reviewer**：PR 创建时根据公司配置自动派给 AI 审核员
-- **归档反思**：Group Chat 归档时触发需求级反思 + 写 EpisodicMemory；Project 归档时触发跨需求反思
-- **AI 主动询问未完成 todo**：归档前如果发现未终态 todo，AI 在群里问"这个是真没做完还是只是没更新？"（M0 设计文档里讨论过）
-- **缺技能反馈机制**：AI 接到任务发现缺某项 Skill 时，blocked 上报，CEO 一键 install
-- **交付物清单**：merge 后自动生成 manifest（文件路径 + checksum + 责任人 + 时间）
+- **M3.1 AI Reviewer**：PR 创建即自动给 AI reviewer 派 sourceType=PR_REVIEW Todo；新 `submit_review` action；按 `minReviewers` 多人聚合判定。
+- **M3.2 缺 Skill / Tool 反馈**：block reason 加 `NEED_SKILL`；阻塞 todo 详情有"我已解决，重新尝试"按钮一键拉回 pending（清 blockedReason/Detail/startedAt）。
+- **M3.3 归档反思**：`reflectionService.reflect()` 扩到 'chat' / 'project'；`POST /chats/:id/archive` 关闭 session + 触发需求级反思；project archived 时 company 经 HTTP 调 person `POST /persons/:id/reflect` 跨需求反思。
+- **M3.4 未完成 todo 询问 + 交付物清单**：archive 前盘点 chat 关联未完成 todo + 在 chat 发系统消息；PR merge 成功后生成 delivery manifest（path + sha256 + author + time）写到 `{root}/deliveries/{companyId}/pr-{id}.json`，返回 `deliveryManifestPath`。
+
+### M4：关系层 + 历史项目查看页 ⏳ 下一步
+
+- **Relationship 层**：trustScore / collaborationCount / lastInteractionAt
+- **历史项目查看页**：archived 项目列表 + 详情聚合（聊天 / 文档 / git tag / merged PR / archived reflections）
+- **项目档案搜索**：EpisodicMemory + 全文索引
 - **M1 推迟项**：委派任务超时检测、cancel_delegate、死锁检测
 
 ### M4：关系层 + 历史项目查看页

@@ -242,6 +242,11 @@ export class FileStore extends IStore {
     return (this.data.todos[id] as DbTodo | undefined) ?? null
   }
 
+  async findTodosByChatId(chatId: string): Promise<DbTodo[]> {
+    return Object.values(this.data.todos)
+      .filter((t: any) => t.chatId === chatId) as DbTodo[]
+  }
+
   async createTodo(data: {
     personId: string; title: string; description?: string; priority: number;
     status: string; sourceType: string; sourceId?: string; sourcePersonId?: string | null;

@@ -212,6 +212,11 @@ export class ChatService {
     const chat = await this.store.findChat(chatId)
     if (!chat) throw new NotFoundException(`Chat ${chatId} not found`)
 
+    // M3.4: 归档前盘点未完成 todo,在 chat 里发一条系统消息提示
+    await this.flagUnfinishedTodosBeforeArchive(chat).catch(err => {
+      this.logger.warn(`[Archive] flagUnfinishedTodos failed chat=${chatId}: ${err?.message}`)
+    })
+
     // 关闭所有 active session (会各自触发 session reflection)
     const sessions = await this.store.findChatSessions(chatId)
     for (const s of sessions) {
@@ -370,6 +375,54 @@ export class ChatService {
     }
 
     return { messageId: msg.id, chatId, sessionId, fromPersonId: dto.fromPersonId, replies }
+  }
+
+  /**
+   * M3.4: 归档 Chat 之前盘点未完成 todo (status 不在 done/cancelled/deferred 终态)。
+   *
+   * 找到任意一条 → 在 chat 里发一条 RESULT_REPORT 系统消息列出问题清单,
+   * 让参与者(尤其是负责人)在 chat 里回答"真没做完"还是"只是没更新过"。
+   * 不阻断 archive 流程,只是把问题留痕 + 通知对方。
+   */
+  private async flagUnfinishedTodosBeforeArchive(chat: import('../storage/types').DbChatWithDetails): Promise<void> {
+    const todos = await this.store.findTodosByChatId(chat.id).catch(() => [] as any[])
+    const terminal = new Set(['done', 'cancelled', 'deferred', 'rejected'])
+    const open = todos.filter((t: any) => !terminal.has(t.status))
+    if (open.length === 0) return
+
+    // 用 chat 第一位参与者作为系统消息的发送方 (避免 null fromPersonId)
+    const first = chat.participants[0]
+    if (!first) return
+
+    // 找一个 active session 关联消息;没有则不绑定 sessionId
+    const sessions = await this.store.findChatSessions(chat.id).catch(() => [] as any[])
+    const sessionId = (sessions.find((s: any) => s.status === 'active') ?? sessions[sessions.length - 1])?.id ?? null
+
+    const lines: string[] = []
+    lines.push(`⚠️ 归档前盘点：本聊天还有 ${open.length} 个未完成 todo`)
+    for (const t of open.slice(0, 8)) {
+      lines.push(`  • [${t.status}] ${t.title} (assignee=${t.personId.slice(0, 6)})`)
+    }
+    if (open.length > 8) lines.push(`  …还有 ${open.length - 8} 条未列出`)
+    lines.push('')
+    lines.push('请负责人确认：这些是真没做完，还是只是没更新过状态？如确实完成，记得改成 done 再归档。')
+
+    try {
+      await this.store.createChatMessage({
+        chatId: chat.id,
+        sessionId,
+        fromPersonId: first.personId,
+        toPersonId: null,
+        content: lines.join('\n'),
+        intent: 'RESULT_REPORT',
+        mentionedIds: [],
+        relayDepth: 0,
+      } as any)
+      await this.store.touchChat(chat.id)
+      this.logger.log(`[Archive] flagged ${open.length} unfinished todos in chat=${chat.id}`)
+    } catch (err: any) {
+      this.logger.warn(`[Archive] failed to post unfinished-todo summary chat=${chat.id}: ${err?.message}`)
+    }
   }
 
   /**

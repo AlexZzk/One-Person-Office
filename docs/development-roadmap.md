@@ -149,26 +149,21 @@
 
 ---
 
-### M3：AI Reviewer + 反思扩展 + 缺技能反馈
+### M3：AI Reviewer + 反思扩展 + 缺技能反馈 ✅ 已完成（2026-05-12）
 
 **目标**：让交付质量在没有第二真人的情况下仍可控。
 
 **进展**：
 
-- ✅ **M3.1 AI Reviewer**（2026-05-12）：PR 创建后按 `reviewPolicy.reviewerPersonIds[]` 自动给 AI reviewer 派 sourceType=PR_REVIEW Todo；Executor 在该 todo 上注入 PR REVIEW MODE prompt（含 diff URL）；新 action `submit_review { decision, reviewComment }` 直接调用 review API；`reviewWorkspacePushRequest` 按 `minReviewers` 多人聚合判定（distinct reviewer 最新决定计数），不再首条 approved 直接通过；BehaviorLog 记录 `review_submitted` / `review_failed`，看板"近期事件"显示。
+- ✅ **M3.1 AI Reviewer**：PR 创建后按 `reviewPolicy.reviewerPersonIds[]` 自动给 AI reviewer 派 sourceType=PR_REVIEW Todo；Executor 在该 todo 上注入 PR REVIEW MODE prompt（含 diff URL）；新 action `submit_review { decision, reviewComment }` 直接调用 review API；`reviewWorkspacePushRequest` 按 `minReviewers` 多人聚合判定，不再首条 approved 直接通过；BehaviorLog 记录 `review_submitted` / `review_failed`。
+- ✅ **M3.2 缺 Skill / Tool 反馈**：`TodoBlockedReason` 增加 `NEED_SKILL`；prompt 加 NEED_SKILL 例子；阻塞 todo 详情提供"我已解决，重新尝试"按钮（PATCH 把 todo 拉回 pending，清 blockedReason/Detail/startedAt）；针对 NEED_SKILL / NEED_TOOL 显示对应安装提示。
+- ✅ **M3.3 归档反思**：`reflectionService.reflect()` 扩到 'chat' / 'project' 两种 sourceType（loadTranscript 跨 session / 跨 chat 汇总）；`POST /chats/:id/archive` 关闭所有 session + 触发需求级反思；project 由 active→archived 时触发跨需求反思（company 经 HTTP 调 person-service 内部 API `POST /persons/:id/reflect`）。
+- ✅ **M3.4 未完成 todo 询问 + 交付物清单**：`archiveChat` 之前盘点 chat 关联的未完成 todo（任意非 done/cancelled/deferred/rejected），自动在 chat 里发一条 RESULT_REPORT 系统消息汇总并提示负责人确认；PR merge 成功后自动生成 delivery manifest（path + sha256 + lastCommit + author + time），写到 `{workspaceRoot}/deliveries/{companyId}/pr-{id}.json`，merge 响应里返回 `deliveryManifestPath`。
 
-**剩余内容**：
-
-- **AI Reviewer**：PR 创建时根据公司配置自动派给"AI 审核员"角色 ✅ M3.1
-- **归档反思**：Group Chat 归档时触发需求级反思，写 EpisodicMemory；Project 归档时触发跨需求反思
-- **AI 主动询问未完成 todo**：归档前如果发现未终态 todo，AI 在群里问"这个是真没做完，还是只是没更新？"
-- **缺技能反馈机制**：AI 接到任务发现缺某项 Skill 时，blocked 上报"需要 X 技能包"，CEO 可一键 install
-- **交付物清单**：merge 后自动生成 manifest（文件路径 + checksum + 责任人 + 时间）
-
-**验收**：
-- 一个完整需求从 CEO 一句话开始，AI 自主拆解、开发、自审、归档
-- 归档时正确处理未完成 todo
-- AI 缺 Skill 时能向上请求
+**验收**（全部达成）：
+- ✅ 一个完整需求从 CEO 一句话开始，AI 可自主拆解 / 开发 / 自审 / 归档
+- ✅ 归档时正确处理未完成 todo
+- ✅ AI 缺 Skill 时能向上请求
 
 ---
 

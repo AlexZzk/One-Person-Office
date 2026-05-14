@@ -742,9 +742,24 @@ export class CompanyService {
         mergedByPersonId: dto.mergedByPersonId,
         mergedAt: new Date(),
       })
+
+      // M3.4: 交付物清单 — 列出 sourceBranch 相对 targetRef 涉及的所有文件,
+      //   每个 path 记录 lastCommitSha / author / time / contentSha256;
+      //   写到 {root}/deliveries/{companyId}/pr-{id}.json,失败静默不影响 merge。
+      const deliveryManifestPath = await this.generateDeliveryManifest(
+        await this.getCompanyWorkspaceRoot(companyId),
+        companyId,
+        mergeProject.name,
+        pr,
+      ).catch(err => {
+        this.logger.warn(`[M3.4] delivery manifest gen failed pr=${pushRequestId}: ${err?.message ?? err}`)
+        return null
+      })
+
       return {
         ...(await this.toWorkspacePushRequestDto(merged)),
         mergedRef: merged.targetRef,
+        deliveryManifestPath: deliveryManifestPath ?? undefined,
       }
     }
 
@@ -882,6 +897,97 @@ export class CompanyService {
   private async execGit(cmd: string): Promise<string> {
     const { stdout } = await execAsync(cmd)
     return stdout
+  }
+
+  /**
+   * M3.4: 生成交付物清单 (delivery manifest)。
+   *
+   * 内容: 列出 sourceBranch ↔ targetRef 之间变更的所有文件,
+   *       为每个文件采集 path / contentSha256 / lastCommitSha / lastAuthor / lastAuthorTime,
+   *       便于交付后核对 (谁交付了什么 / 是否被篡改)。
+   *
+   * 持久化: {workspaceRoot}/deliveries/{companyId}/pr-{prId}.json
+   * 失败容忍: 返回 null,merge 主流程不回滚。
+   */
+  private async generateDeliveryManifest(
+    workspaceRoot: string | null,
+    companyId: string,
+    projectName: string,
+    pr: import('../storage/types').DbWorkspacePushRequest,
+  ): Promise<string | null> {
+    if (!workspaceRoot) return null
+    const bareRepo = this.deriveBareRepoPath(workspaceRoot, projectName)
+    if (!existsSync(bareRepo)) return null
+
+    // 1) 取 base SHA (targetRef 在 fast-forward 之前的位置;merge 后 targetRef === sourceBranch,
+    //    所以以 targetRef@{1} 作为旧位置;不存在时用 git rev-list --max-parents=0 取根
+    let baseSha = ''
+    try {
+      baseSha = (await execAsync(`git -C "${bareRepo}" rev-parse "${pr.targetRef}@{1}"`)).stdout.trim()
+    } catch {
+      try {
+        const root = (await execAsync(`git -C "${bareRepo}" rev-list --max-parents=0 HEAD`)).stdout.trim().split('\n')[0]
+        baseSha = root ?? ''
+      } catch { /* leave empty */ }
+    }
+    const headSha = (await execAsync(`git -C "${bareRepo}" rev-parse "${pr.targetRef}"`).then(r => r.stdout.trim()).catch(() => ''))
+    if (!headSha) return null
+
+    // 2) 取变更文件列表
+    const range = baseSha ? `${baseSha}..${headSha}` : headSha
+    const diffCmd = baseSha
+      ? `git -C "${bareRepo}" diff --name-only ${baseSha} ${headSha}`
+      : `git -C "${bareRepo}" ls-tree -r --name-only ${headSha}`
+    const fileList = (await execAsync(diffCmd).then(r => r.stdout.trim()).catch(() => ''))
+      .split('\n')
+      .map(s => s.trim())
+      .filter(Boolean)
+
+    // 3) 为每个 path 采集元数据
+    const crypto = await import('node:crypto')
+    const files: Array<{ path: string; contentSha256: string; lastCommitSha?: string; lastAuthor?: string; lastAuthorTime?: string }> = []
+    for (const path of fileList) {
+      try {
+        const blob = (await execAsync(`git -C "${bareRepo}" cat-file blob "${headSha}:${path}"`, { maxBuffer: 32 * 1024 * 1024 })).stdout
+        const sha256 = crypto.createHash('sha256').update(blob).digest('hex')
+        const log = await execAsync(`git -C "${bareRepo}" log -1 --pretty=format:%H%n%an <%ae>%n%aI -- "${path}"`).then(r => r.stdout.trim()).catch(() => '')
+        const [lastCommitSha, lastAuthor, lastAuthorTime] = log.split('\n')
+        files.push({
+          path,
+          contentSha256: sha256,
+          lastCommitSha: lastCommitSha || undefined,
+          lastAuthor: lastAuthor || undefined,
+          lastAuthorTime: lastAuthorTime || undefined,
+        })
+      } catch (err: any) {
+        // 二进制太大 / 已删除文件等情况:仍记录 path,sha 标记为 N/A
+        files.push({ path, contentSha256: `error:${err?.message?.slice(0, 80) ?? 'unknown'}` })
+      }
+    }
+
+    const manifest = {
+      pushRequestId: pr.id,
+      companyId,
+      projectId: pr.projectId,
+      projectName,
+      sourceBranch: pr.sourceBranch,
+      targetRef: pr.targetRef,
+      baseSha: baseSha || null,
+      headSha,
+      mergedByPersonId: pr.mergedByPersonId,
+      mergedAt: pr.mergedAt instanceof Date ? pr.mergedAt.toISOString() : pr.mergedAt,
+      generatedAt: new Date().toISOString(),
+      fileCount: files.length,
+      files,
+    }
+
+    // 4) 写盘
+    const outDir = joinPath(workspaceRoot, 'deliveries', companyId)
+    await mkdir(outDir, { recursive: true })
+    const outPath = joinPath(outDir, `pr-${pr.id}.json`)
+    await writeFile(outPath, JSON.stringify(manifest, null, 2), 'utf-8')
+    this.logger.log(`[M3.4] delivery manifest written: ${outPath} (${files.length} files)`)
+    return outPath
   }
 
   /**

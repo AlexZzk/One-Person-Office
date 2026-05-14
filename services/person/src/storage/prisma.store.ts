@@ -181,6 +181,10 @@ export class PrismaStore extends IStore {
     return this.db.todoItem.findUnique({ where: { id } }) as unknown as DbTodo | null
   }
 
+  async findTodosByChatId(chatId: string): Promise<DbTodo[]> {
+    return this.db.todoItem.findMany({ where: { chatId } }) as unknown as DbTodo[]
+  }
+
   async createTodo(data: {
     personId: string; title: string; description?: string; priority: number;
     status: string; sourceType: string; sourceId?: string; sourcePersonId?: string | null;
