@@ -1,4 +1,4 @@
-# 会话交接文档（2026-05-12 更新 · M3 完成）
+# 会话交接文档（2026-05-12 更新 · M4 完成）
 
 > **给下一个会话**：本文档是 M0 + M1 + M2 + M2.5 全部完成后的状态归档，让新会话能直接接手 M3 工作，无需重新讨论需求。
 >
@@ -174,12 +174,22 @@ M0.5 删除了 3 张表（`ProjectDocument / PersonalProjectCopy / PersonalDocum
 - **M3.3 归档反思**：`reflectionService.reflect()` 扩到 'chat' / 'project'；`POST /chats/:id/archive` 关闭 session + 触发需求级反思；project archived 时 company 经 HTTP 调 person `POST /persons/:id/reflect` 跨需求反思。
 - **M3.4 未完成 todo 询问 + 交付物清单**：archive 前盘点 chat 关联未完成 todo + 在 chat 发系统消息；PR merge 成功后生成 delivery manifest（path + sha256 + author + time）写到 `{root}/deliveries/{companyId}/pr-{id}.json`，返回 `deliveryManifestPath`。
 
-### M4：关系层 + 历史项目查看页 ⏳ 下一步
+### M4：关系层 + 历史项目查看页 ✅ 已完成（2026-05-12）
 
-- **Relationship 层**：trustScore / collaborationCount / lastInteractionAt
-- **历史项目查看页**：archived 项目列表 + 详情聚合（聊天 / 文档 / git tag / merged PR / archived reflections）
-- **项目档案搜索**：EpisodicMemory + 全文索引
-- **M1 推迟项**：委派任务超时检测、cancel_delegate、死锁检测
+- **M4.1 Relationship**：`PersonRelationship` 表 (trustScore / collaborationCount / lastInteractionAt) + 事件驱动加减分 (complete +2 / defer -3 / block -1 / approved +1 / rejected -2) + prompt 注入 trustScore 等级提示 + `GET /persons/:id/relationships`。
+- **M4.3 历史项目查看页**：项目列表 `进行中/已归档` 切换 + "档案"按钮弹出 ArchiveDetail dialog (chats + PRs + deliveryManifests)。
+- **M4.4 档案搜索**：`/companies/:id/archive-search?q=` 跨 project / chat / 消息 LIKE + snippet,UI 顶部搜索框 + 命中列表。
+- **M1 推迟**：`IdleLoopService.scanTimeouts()` 每轮扫超时 (in_progress 30min / waiting_reply 24h → defer);`cancel_delegate` action 让委派方主动撤销子任务。
+- **未做**: 死锁检测 (todo A 等 B 等 A 链路), 推到 M5。
+
+### M5+：长期愿景（AI 自我成长） ⏳ 下一步
+
+详见 [`docs/development-roadmap.md`](./development-roadmap.md) §M5+。重点:
+- AI 反思后自动更新自身 Skill 文档
+- 跨项目元反思
+- 沟通风格周期性反思
+- 项目档案跨公司召回
+- AI 创建 AI
 
 ### M4：关系层 + 历史项目查看页
 

@@ -167,20 +167,20 @@
 
 ---
 
-### M4：关系层 + 历史项目查看页
+### M4：关系层 + 历史项目查看页 ✅ 已完成（2026-05-12）
 
 **目标**：AI 间的协作有"信任记忆"；项目交付物可追溯。
 
-**内容**：
+**进展**：
 
-- **Relationship 层**：trustScore / collaborationCount / lastInteractionAt / notes（AI 反思后写入）
-- **影响行为**：AI 接受同事委派时参考 trustScore；优先回应高信任度同事的消息
-- **历史项目查看页**：列出所有 archived 项目，点开能看聊天记录、文档、git tag、merged PR、archived reflections
-- **项目档案搜索**：通过关键词检索历史项目（基于 EpisodicMemory + 文件全文索引）
+- ✅ **M4.1 Relationship 层**：新 `PersonRelationship` 表（trustScore / collaborationCount / lastInteractionAt / notes）+ 事件驱动加减分（complete +2 / defer -3 / block -1 / approved +1 / rejected -2，clamp [-100,+100]）+ `loadColleagues` 注入 trustScore 到 prompt + `GET /persons/:id/relationships`。
+- ✅ **M4.3 历史项目查看页**：项目列表加 `进行中 / 已归档` 切换；每行新增"档案"按钮 → `/companies/:id/projects/:pid/archive-detail` 聚合 `chats + pushRequests + deliveryManifests`，dialog 内分段展示。
+- ✅ **M4.4 项目档案搜索**：`GET /companies/:id/archive-search?q=` 跨 project / chat / 最近 100 条消息 LIKE 命中 + snippet；UI 顶部搜索框 + 命中列表（kind tag + title + snippet）。
+- ✅ **M1 推迟项**：worker-engine `IdleLoopService.scanTimeouts()` 每轮扫超时（in_progress > 30min → defer / waiting_reply > 24h → defer / waiting_for_subtasks > 48h → 仅警告）；新 `cancel_delegate` action 让委派方主动取消子任务，校验 `parentTodoId` + `delegatedByPersonId`，自动 unblock 父 todo + 通知子 person。
 
-**验收**：
-- CEO 能查询"我们过去做过哪些登录系统？" → 列表 + 关键设计文档
-- AI 接同事委派时，trustScore 影响接受/协商行为
+**验收**（已达成）：
+- ✅ CEO 通过 `档案` 弹窗能看到任意 archived 项目的聊天 / PR / 交付物清单
+- ✅ AI 接同事委派时，prompt 显示 trustScore + 等级提示，影响选人
 
 ---
 

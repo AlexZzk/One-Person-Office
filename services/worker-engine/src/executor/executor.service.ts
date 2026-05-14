@@ -37,7 +37,7 @@ const EXECUTION_TIMEOUT_MS = 15 * 60 * 1000  // 15 minutes
 const ASK_SUSPENDED = '__ASK_SUSPENDED__'
 
 export interface WorkerAction {
-  action: 'complete' | 'send_message' | 'ask_colleague' | 'use_tool' | 'create_subtodo' | 'delegate' | 'block' | 'defer' | 'load_skill' | 'submit_review'
+  action: 'complete' | 'send_message' | 'ask_colleague' | 'use_tool' | 'create_subtodo' | 'delegate' | 'block' | 'defer' | 'load_skill' | 'submit_review' | 'cancel_delegate'
   // complete
   result?: string
   // send_message / ask_colleague
@@ -68,6 +68,9 @@ export interface WorkerAction {
   decision?: 'approved' | 'changes_requested' | 'rejected'
   /** 评审意见正文 (必填,即使 approved 也写一行总结) */
   reviewComment?: string
+  // cancel_delegate (M1 推迟项)
+  /** 要取消的子任务 id (必须是当前 person 之前 delegate 出去的) */
+  cancelTodoId?: string
 }
 
 @Injectable()
@@ -269,6 +272,9 @@ export class ExecutorService {
       case 'submit_review':
         return this.handleSubmitReview(person, todo, action, workspace?.companyId, workspace?.companyServiceUrl)
 
+      case 'cancel_delegate':
+        return this.handleCancelDelegate(person, todo, action)
+
       default:
         return undefined
     }
@@ -381,6 +387,79 @@ export class ExecutorService {
       await this.notifyDeferred(person, todo, `Submit review crashed: ${reason}`)
       return `submit_review exception: ${reason}`
     }
+  }
+
+  /**
+   * M1 推迟项 cancel_delegate: 取消之前 delegate 给同事的某个子任务。
+   *
+   * 校验:
+   *   1. action.cancelTodoId 必须是当前 person 委派的 (delegatedByPersonId === person.id)
+   *   2. 子 todo 必须 parentTodoId === 当前 todo.id
+   *   3. 子 todo 仍未 done/cancelled (终态不可取消)
+   * 副作用:
+   *   - 子 todo status='cancelled', blockedDetail 写原因
+   *   - 父 todo 的 waitingForTodoIds 中移除该子 id;若清空且父在 waiting_for_subtasks → 父 → pending
+   *   - 通知子 todo 的 person (RESULT_REPORT,不触发 AI 回复)
+   * 不是终止动作: 取消后父 todo 仍可继续后续步骤(下一轮 LLM 决定)。
+   */
+  private async handleCancelDelegate(
+    person: DbPersonWithRelations,
+    todo: DbTodo,
+    action: WorkerAction,
+  ): Promise<string> {
+    const childId = (action.cancelTodoId ?? '').trim()
+    if (!childId) return 'cancel_delegate skipped: missing cancelTodoId'
+    const child = await this.store.findTodoById(childId).catch(() => null)
+    if (!child) return `cancel_delegate failed: child todo ${childId} not found`
+    if (child.parentTodoId !== todo.id) {
+      return `cancel_delegate refused: child todo ${childId} is not a subtask of current todo ${todo.id}`
+    }
+    if (child.delegatedByPersonId !== person.id) {
+      return `cancel_delegate refused: only the original delegator can cancel; this todo was delegated by ${child.delegatedByPersonId ?? '?'}`
+    }
+    const terminal = new Set(['done', 'cancelled', 'deferred', 'rejected'])
+    if (terminal.has(child.status)) {
+      return `cancel_delegate skipped: child todo ${childId} is already ${child.status}`
+    }
+
+    await this.store.updateTodo(childId, {
+      status: 'cancelled',
+      blockedReason: 'OTHER',
+      blockedDetail: `Cancelled by delegator ${person.name}`,
+    })
+
+    // 父 todo 释放等待
+    const remaining = this.parseWaitingIds(todo.waitingForTodoIds).filter(id => id !== childId)
+    const parentPatch: any = { waitingForTodoIds: JSON.stringify(remaining) }
+    if (remaining.length === 0 && todo.status === 'waiting_for_subtasks') {
+      parentPatch.status = 'pending'
+    }
+    await this.store.updateTodo(todo.id, parentPatch)
+
+    // 通知子 todo 的负责人
+    if (todo.chatId) {
+      try {
+        const target = await this.store.findPersonBasic(child.personId).catch(() => null)
+        await this.store.createChatMessage({
+          chatId: todo.chatId,
+          sessionId: todo.sessionId ?? null,
+          fromPersonId: person.id,
+          toPersonId: child.personId,
+          content: target
+            ? `@${target.name}，我取消了之前派给你的子任务「${child.title}」(id=${childId})。原因：调整方向 / 不再需要。`
+            : `已取消子任务「${child.title}」。`,
+          intent: 'RESULT_REPORT',
+          mentionedIds: [child.personId],
+          relayDepth: 0,
+        })
+        await this.store.touchChat(todo.chatId)
+      } catch (err: any) {
+        this.logger.warn(`[Executor] cancel_delegate notify failed: ${err?.message}`)
+      }
+    }
+
+    this.logger.log(`[Executor] cancel_delegate person=${person.name} child=${childId} parent=${todo.id}`)
+    return `Cancelled child todo ${childId} (${child.title}). Remaining subtasks: ${remaining.length}.`
   }
 
   /**
