@@ -279,6 +279,37 @@ export function listProjects(companyId: string, status?: string) {
   return client.get<ProjectDTO[]>(`/companies/${companyId}/projects`, { params: { status } }).then((r) => r.data)
 }
 
+// ─── M4.3: 项目归档详情 ─────────────────────────────────────────────────
+
+export interface ArchiveDetailDTO {
+  project: ProjectDTO
+  chats: Array<{ id: string; type: string; name: string | null; updatedAt: string; messageCount: number }>
+  pushRequests: WorkspacePushRequestDTO[]
+  deliveryManifests: Array<{ pushRequestId: string; path: string; exists: boolean }>
+}
+
+export function getProjectArchiveDetail(companyId: string, projectId: string) {
+  return client.get<ArchiveDetailDTO>(`/companies/${companyId}/projects/${projectId}/archive-detail`).then((r) => r.data)
+}
+
+// ─── M4.4: 项目档案关键字搜索 ──────────────────────────────────────────
+
+export interface ArchiveSearchHit {
+  kind: 'project' | 'chat' | 'message'
+  id: string
+  projectId?: string
+  chatId?: string
+  title: string
+  snippet: string
+}
+
+export function searchArchive(companyId: string, q: string, limit = 30) {
+  return client.get<{ matches: ArchiveSearchHit[]; keyword?: string; totalSearched?: number }>(
+    `/companies/${companyId}/archive-search`,
+    { params: { q, limit } },
+  ).then((r) => r.data)
+}
+
 export function createProject(companyId: string, dto: CreateProjectDTO) {
   return client.post<ProjectDTO>(`/companies/${companyId}/projects`, dto).then((r) => r.data)
 }

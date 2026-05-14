@@ -326,6 +326,23 @@ export class CompanyController {
     return this.companyService.getProject(id, projectId)
   }
 
+  /** M4.3: 项目归档详情聚合 (chats + PRs + delivery manifests) */
+  @Get(':id/projects/:projectId/archive-detail')
+  getProjectArchiveDetail(@Param('id') id: string, @Param('projectId') projectId: string) {
+    return this.companyService.getProjectArchiveDetail(id, projectId)
+  }
+
+  /** M4.4: 项目档案关键字搜索 (公司维度) */
+  @Get(':id/archive-search')
+  searchArchive(
+    @Param('id') id: string,
+    @Query('q') q?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const n = limit ? parseInt(limit, 10) : 30
+    return this.companyService.searchArchive(id, q ?? '', isNaN(n) ? 30 : n)
+  }
+
   /** PATCH /companies/:id/projects/:projectId */
   @Patch(':id/projects/:projectId')
   updateProject(@Param('id') id: string, @Param('projectId') projectId: string, @Body() dto: UpdateProjectDto) {

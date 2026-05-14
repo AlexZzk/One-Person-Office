@@ -585,6 +585,13 @@ export class PrismaStore extends IStore {
     return this.db.chatMessage.count({ where: { chatId, ...(sessionId !== undefined && { sessionId }) } })
   }
 
+  async findChatsByProjectId(projectId: string): Promise<DbChat[]> {
+    return this.db.chat.findMany({
+      where: { projectId },
+      orderBy: { updatedAt: 'desc' },
+    }) as unknown as DbChat[]
+  }
+
   async touchChat(id: string): Promise<void> {
     await this.db.chat.update({ where: { id }, data: { updatedAt: new Date() } })
   }

@@ -544,6 +544,131 @@ export class CompanyService {
     return this.toProjectDto(project, 0)
   }
 
+  /**
+   * M4.3: 项目归档详情聚合 — 给历史项目查看页一次取齐:
+   *   - 项目元信息
+   *   - 该项目下所有 chat (id/name/type/lastUpdated/messageCount)
+   *   - 该项目下所有 PR (含 merged 历史)
+   *   - merged PR 对应的 delivery manifest 文件路径
+   * 不强制 status=archived,active 项目也能用此聚合,只是命名上偏向归档场景。
+   */
+  async getProjectArchiveDetail(companyId: string, projectId: string) {
+    await this.assertExists(companyId)
+    const project = await this.assertProjectBelongsToCompany(companyId, projectId)
+
+    const [chats, allPrs] = await Promise.all([
+      this.store.findChatsByProjectId(projectId).catch(() => [] as any[]),
+      this.store.listAllWorkspacePushRequests({ companyId, projectId }).catch(() => [] as any[]),
+    ])
+
+    // 给每个 chat 附带消息数 + 上次活跃时间(已在 updatedAt)
+    const chatsEnriched = await Promise.all(
+      chats.map(async (c: any) => ({
+        id: c.id,
+        type: c.type,
+        name: c.name,
+        updatedAt: c.updatedAt,
+        messageCount: await this.store.countChatMessages(c.id).catch(() => 0),
+      })),
+    )
+
+    const pushRequests = await Promise.all(allPrs.map((pr: any) => this.toWorkspacePushRequestDto(pr)))
+
+    // delivery manifest 路径推导 (M3.4 写到 {root}/deliveries/{companyId}/pr-{id}.json)
+    const root = await this.getCompanyWorkspaceRoot(companyId)
+    const deliveryManifests: Array<{ pushRequestId: string; path: string; exists: boolean }> = []
+    for (const pr of pushRequests) {
+      if (pr.status !== 'merged') continue
+      if (!root) continue
+      const path = joinPath(root, 'deliveries', companyId, `pr-${pr.id}.json`)
+      deliveryManifests.push({ pushRequestId: pr.id, path, exists: existsSync(path) })
+    }
+
+    return {
+      project: this.toProjectDto(project, 0),
+      chats: chatsEnriched,
+      pushRequests,
+      deliveryManifests,
+    }
+  }
+
+  /**
+   * M4.4: 项目档案关键字搜索 (粗粒度 LIKE)。
+   *
+   * 范围: 公司下的 project 名/描述、project 下的 chat 名 / 最近消息文本片段。
+   * 不返回完整文本,只返高亮片段 + 类型 + 跳转目标 ID。
+   *
+   * 不接入: ReflectionRecord / EpisodicMemory (跨服务,留给 M5)。
+   */
+  async searchArchive(companyId: string, q: string, limit = 30) {
+    await this.assertExists(companyId)
+    const keyword = (q ?? '').trim()
+    if (!keyword) return { matches: [] }
+    const lc = keyword.toLowerCase()
+
+    const matches: Array<{ kind: 'project' | 'chat' | 'message'; id: string; projectId?: string; chatId?: string; title: string; snippet: string }> = []
+
+    // ── 项目 (name + description) ────────────────────────────────────────
+    const projects = await this.store.findProjects(companyId).catch(() => [] as any[])
+    for (const p of projects) {
+      const hayName = (p.name ?? '').toLowerCase()
+      const hayDesc = (p.description ?? '').toLowerCase()
+      if (hayName.includes(lc) || hayDesc.includes(lc)) {
+        matches.push({
+          kind: 'project',
+          id: p.id,
+          projectId: p.id,
+          title: p.name,
+          snippet: this.snippet(p.description ?? p.name, lc),
+        })
+      }
+      if (matches.length >= limit) break
+    }
+
+    // ── 项目下的 chat (chat name + 最近 100 条消息) ────────────────────────
+    if (matches.length < limit) {
+      for (const p of projects) {
+        const chats = await this.store.findChatsByProjectId(p.id).catch(() => [] as any[])
+        for (const c of chats) {
+          if ((c.name ?? '').toLowerCase().includes(lc)) {
+            matches.push({
+              kind: 'chat', id: c.id, projectId: p.id, chatId: c.id,
+              title: c.name ?? `(${c.type})`,
+              snippet: `Chat in project ${p.name}`,
+            })
+          }
+          if (matches.length >= limit) break
+          // 消息片段
+          const msgs = await this.store.findChatMessages(c.id, { limit: 100 }).catch(() => [])
+          for (const m of msgs) {
+            if ((m.content ?? '').toLowerCase().includes(lc)) {
+              matches.push({
+                kind: 'message', id: m.id, projectId: p.id, chatId: c.id,
+                title: `Message in ${c.name ?? c.type}`,
+                snippet: this.snippet(m.content, lc),
+              })
+              if (matches.length >= limit) break
+            }
+          }
+          if (matches.length >= limit) break
+        }
+        if (matches.length >= limit) break
+      }
+    }
+
+    return { matches: matches.slice(0, limit), keyword, totalSearched: projects.length }
+  }
+
+  /** 在文本中提取关键字附近的 80 字符片段 */
+  private snippet(text: string | null | undefined, lcKeyword: string): string {
+    if (!text) return ''
+    const idx = text.toLowerCase().indexOf(lcKeyword)
+    if (idx < 0) return text.slice(0, 80)
+    const start = Math.max(0, idx - 30)
+    const end = Math.min(text.length, idx + lcKeyword.length + 30)
+    return (start > 0 ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : '')
+  }
+
   async updateProject(companyId: string, projectId: string, dto: UpdateProjectDto) {
     await this.assertExists(companyId)
     await this.assertProjectBelongsToCompany(companyId, projectId)

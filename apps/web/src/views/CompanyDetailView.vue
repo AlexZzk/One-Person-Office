@@ -196,16 +196,49 @@
           <!-- 项目列表头部 -->
           <div class="section-header" style="margin-top: 16px">
             <h3 class="section-title">项目列表</h3>
-            <el-button type="primary" size="small" :icon="Plus" @click="showCreateProject = true">
-              新建项目
-            </el-button>
+            <div style="display:flex;gap:8px;align-items:center">
+              <!-- M4.4: 档案搜索 -->
+              <el-input
+                v-model="archiveSearchKeyword"
+                size="small"
+                placeholder="搜索项目 / 聊天 / 消息..."
+                style="width: 240px"
+                clearable
+                @keyup.enter="runArchiveSearch"
+                @clear="archiveSearchHits = []"
+              />
+              <el-button size="small" :loading="archiveSearching" @click="runArchiveSearch">搜索</el-button>
+              <!-- M4.3: status filter -->
+              <el-radio-group v-model="projectStatusFilter" size="small" @change="loadProjects">
+                <el-radio-button label="active">进行中</el-radio-button>
+                <el-radio-button label="archived">已归档</el-radio-button>
+              </el-radio-group>
+              <el-button type="primary" size="small" :icon="Plus" @click="showCreateProject = true">
+                新建项目
+              </el-button>
+            </div>
+          </div>
+
+          <!-- M4.4: 搜索命中列表 -->
+          <div v-if="archiveSearchHits.length" class="archive-hits">
+            <div class="archive-hits-head">
+              搜索到 {{ archiveSearchHits.length }} 条 “{{ archiveSearchKeyword }}”
+              <el-button size="small" text @click="archiveSearchHits = []">清除</el-button>
+            </div>
+            <div v-for="hit in archiveSearchHits" :key="`${hit.kind}:${hit.id}`" class="archive-hit-row">
+              <el-tag size="small" :type="hit.kind === 'project' ? 'success' : hit.kind === 'chat' ? 'primary' : 'info'">
+                {{ hit.kind === 'project' ? '项目' : hit.kind === 'chat' ? '聊天' : '消息' }}
+              </el-tag>
+              <span class="hit-title">{{ hit.title }}</span>
+              <span class="hit-snippet">{{ hit.snippet }}</span>
+            </div>
           </div>
 
           <div v-if="loadingProjects" style="padding: 24px 0">
             <el-skeleton :rows="3" animated />
           </div>
           <div v-else-if="!projects.length" class="empty-members">
-            <el-empty description="暂无项目，点击「新建项目」创建第一个" :image-size="60" />
+            <el-empty :description="projectStatusFilter === 'archived' ? '暂无已归档项目' : '暂无项目，点击「新建项目」创建第一个'" :image-size="60" />
           </div>
           <div v-else class="projects-list">
             <div v-for="proj in projects" :key="proj.id" class="project-row">
@@ -221,11 +254,65 @@
               </div>
               <div class="project-actions">
                 <el-button size="small" text type="primary" @click="openProject(proj)">打开</el-button>
+                <!-- M4.3: 归档详情 -->
+                <el-button size="small" text type="info" @click="openArchiveDetail(proj)">档案</el-button>
                 <el-button size="small" text type="danger" @click="handleDeleteProject(proj)">删除</el-button>
               </div>
             </div>
           </div>
         </div>
+
+        <!-- M4.3: 归档详情 dialog -->
+        <el-dialog
+          v-model="showArchiveDetail"
+          :title="archiveDetail?.project?.name ? `${archiveDetail.project.name} · 档案` : '项目档案'"
+          width="780px"
+          top="5vh"
+        >
+          <div v-if="loadingArchiveDetail">
+            <el-skeleton :rows="6" animated />
+          </div>
+          <div v-else-if="archiveDetail" class="archive-detail">
+            <p class="archive-section-title">基本信息</p>
+            <div class="archive-meta-row">
+              <span>状态：</span>
+              <el-tag size="small" :type="archiveDetail.project.status === 'active' ? 'success' : 'info'">
+                {{ archiveDetail.project.status === 'active' ? '进行中' : '已归档' }}
+              </el-tag>
+            </div>
+            <div v-if="archiveDetail.project.description" class="archive-meta-row">
+              <span>描述：</span>{{ archiveDetail.project.description }}
+            </div>
+
+            <p class="archive-section-title">聊天 ({{ archiveDetail.chats.length }})</p>
+            <div v-if="!archiveDetail.chats.length" class="archive-empty">无聊天记录</div>
+            <div v-else>
+              <div v-for="c in archiveDetail.chats" :key="c.id" class="archive-row">
+                <span class="archive-row-name">{{ c.name || `(${c.type})` }}</span>
+                <span class="archive-row-meta">{{ c.messageCount }} 条消息 · {{ formatTime(c.updatedAt) }}</span>
+              </div>
+            </div>
+
+            <p class="archive-section-title">PR ({{ archiveDetail.pushRequests.length }})</p>
+            <div v-if="!archiveDetail.pushRequests.length" class="archive-empty">无 PR 记录</div>
+            <div v-else>
+              <div v-for="pr in archiveDetail.pushRequests" :key="pr.id" class="archive-row">
+                <el-tag size="small" :type="prStatusType(pr.status)">{{ prStatusLabel(pr.status) }}</el-tag>
+                <span class="archive-row-name">{{ pr.summary }}</span>
+                <span class="archive-row-meta">{{ pr.sourceBranch }} → {{ pr.targetRef }}</span>
+              </div>
+            </div>
+
+            <p class="archive-section-title">交付物清单 ({{ archiveDetail.deliveryManifests.filter(m => m.exists).length }} / {{ archiveDetail.deliveryManifests.length }})</p>
+            <div v-if="!archiveDetail.deliveryManifests.length" class="archive-empty">尚无 merged PR 的交付清单</div>
+            <div v-else>
+              <div v-for="m in archiveDetail.deliveryManifests" :key="m.pushRequestId" class="archive-row">
+                <el-tag size="small" :type="m.exists ? 'success' : 'warning'">{{ m.exists ? '已生成' : '缺失' }}</el-tag>
+                <code class="archive-manifest-path">{{ m.path }}</code>
+              </div>
+            </div>
+          </div>
+        </el-dialog>
 
         <!-- ── Skill 包 tab (M2.5) ──────────────────────────────────────── -->
         <div v-else-if="activeMainTab === 'skills'">
@@ -463,6 +550,8 @@ import {
 } from '@/api/companies'
 import type { CompanyDashboardDTO, CompanySkillSummary, CompanySkillDetail } from '@/api/companies'
 import { updateTodoStatus } from '@/api/persons'
+import { getProjectArchiveDetail, searchArchive } from '@/api/companies'
+import type { ArchiveDetailDTO, ArchiveSearchHit } from '@/api/companies'
 import type { CompanyMemberDTO, ProjectDTO, ProjectFileEntryDTO } from '@claw/shared'
 
 const route         = useRoute()
@@ -557,8 +646,16 @@ const mainTabs: { key: MainTabKey; label: string }[] = [
   { key: 'workspace', label: '工作空间' },
   { key: 'skills', label: 'Skill 包' },
 ]
-const projects        = ref<ProjectDTO[]>([])
-const loadingProjects = ref(false)
+const projects             = ref<ProjectDTO[]>([])
+const loadingProjects      = ref(false)
+// M4.3 / M4.4: 项目状态过滤 + 档案搜索 + 详情 dialog
+const projectStatusFilter  = ref<'active' | 'archived'>('active')
+const archiveSearchKeyword = ref('')
+const archiveSearching     = ref(false)
+const archiveSearchHits    = ref<ArchiveSearchHit[]>([])
+const showArchiveDetail    = ref(false)
+const loadingArchiveDetail = ref(false)
+const archiveDetail        = ref<ArchiveDetailDTO | null>(null)
 const showCreateProject  = ref(false)
 const creatingProject    = ref(false)
 const newProjectForm  = ref({ name: '', description: '' })
@@ -726,7 +823,8 @@ async function loadProjects() {
   if (!company.value) return
   loadingProjects.value = true
   try {
-    projects.value = await listProjects(company.value.id)
+    // M4.3: 支持按 status filter (active / archived)
+    projects.value = await listProjects(company.value.id, projectStatusFilter.value)
   } finally {
     loadingProjects.value = false
   }
@@ -781,6 +879,48 @@ async function handleDeleteProject(proj: ProjectDTO) {
   await deleteProject(company.value!.id, proj.id)
   projects.value = projects.value.filter((p) => p.id !== proj.id)
   ElMessage.success('项目已删除')
+}
+
+// ── M4.3 / M4.4 ─────────────────────────────────────────────────────────
+async function openArchiveDetail(proj: ProjectDTO) {
+  if (!company.value) return
+  showArchiveDetail.value = true
+  loadingArchiveDetail.value = true
+  archiveDetail.value = null
+  try {
+    archiveDetail.value = await getProjectArchiveDetail(company.value.id, proj.id)
+  } catch (err: any) {
+    ElMessage.error(err?.message ?? '加载档案失败')
+    showArchiveDetail.value = false
+  } finally {
+    loadingArchiveDetail.value = false
+  }
+}
+
+async function runArchiveSearch() {
+  if (!company.value || !archiveSearchKeyword.value.trim()) return
+  archiveSearching.value = true
+  try {
+    const res = await searchArchive(company.value.id, archiveSearchKeyword.value.trim())
+    archiveSearchHits.value = res.matches
+    if (!res.matches.length) ElMessage.info('未找到匹配结果')
+  } catch (err: any) {
+    ElMessage.error(err?.message ?? '搜索失败')
+  } finally {
+    archiveSearching.value = false
+  }
+}
+
+const PR_STATUS_LABEL: Record<string, string> = { open: '待审核', approved: '已批准', merged: '已合并', rejected: '已拒绝' }
+const PR_STATUS_TYPE: Record<string, 'info' | 'success' | 'warning' | 'danger'> = {
+  open: 'info', approved: 'warning', merged: 'success', rejected: 'danger',
+}
+function prStatusLabel(s: string) { return PR_STATUS_LABEL[s] ?? s }
+function prStatusType(s: string) { return PR_STATUS_TYPE[s] ?? 'info' }
+
+function formatTime(iso: string | Date) {
+  const d = typeof iso === 'string' ? new Date(iso) : iso
+  return d ? d.toLocaleString() : ''
 }
 
 async function editSharedDoc(doc: ProjectFileEntryDTO) {
@@ -1288,5 +1428,72 @@ watch(activeMainTab, (tab) => {
   max-height: 60vh;
   overflow: auto;
   color: var(--color-text-primary);
+}
+
+/* M4.3 / M4.4 archive UI */
+.archive-hits {
+  margin-top: 12px;
+  padding: 10px 12px;
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border-light);
+  border-radius: 6px;
+}
+.archive-hits-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+  margin-bottom: 8px;
+  color: var(--color-text-secondary);
+}
+.archive-hit-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+  padding: 3px 0;
+  color: var(--color-text-primary);
+}
+.hit-title { font-weight: 500; flex-shrink: 0; }
+.hit-snippet { color: var(--color-text-tertiary); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.archive-detail {
+  font-size: 13px;
+  color: var(--color-text-primary);
+}
+.archive-section-title {
+  font-weight: 600;
+  font-size: 14px;
+  margin: 16px 0 8px;
+  color: var(--color-text-primary);
+}
+.archive-meta-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 4px 0;
+  color: var(--color-text-secondary);
+}
+.archive-empty {
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+  padding: 8px 0;
+}
+.archive-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--color-border-light);
+}
+.archive-row-name { flex: 1; }
+.archive-row-meta { font-size: 11px; color: var(--color-text-tertiary); }
+.archive-manifest-path {
+  font-family: monospace;
+  font-size: 11px;
+  color: var(--color-text-secondary);
+  background: var(--color-bg-secondary);
+  padding: 2px 6px;
+  border-radius: 3px;
 }
 </style>

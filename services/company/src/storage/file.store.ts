@@ -676,6 +676,12 @@ export class FileStore extends IStore {
     return Object.values(this.data.chatMessages).filter((m: any) => m.chatId === chatId && (sessionId === undefined || m.sessionId === sessionId)).length
   }
 
+  async findChatsByProjectId(projectId: string): Promise<DbChat[]> {
+    return Object.values(this.data.chats)
+      .filter((c: any) => c.projectId === projectId)
+      .sort((a: any, b: any) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()) as DbChat[]
+  }
+
   async touchChat(id: string): Promise<void> {
     if (this.data.chats[id]) { this.data.chats[id].updatedAt = this.now(); this.save() }
   }

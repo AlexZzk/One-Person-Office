@@ -201,6 +201,8 @@ export abstract class IStore {
   abstract createChatMessage(input: CreateChatMessageInput): Promise<DbChatMessage>
   abstract findChatMessages(chatId: string, opts?: { sessionId?: string; limit?: number; offset?: number }): Promise<DbChatMessage[]>
   abstract countChatMessages(chatId: string, sessionId?: string): Promise<number>
+  /** M4.3: 找 project 下所有 chat (用于归档详情聚合 + 项目档案搜索) */
+  abstract findChatsByProjectId(projectId: string): Promise<DbChat[]>
   abstract touchChat(id: string): Promise<void>
   abstract clearAllCompanies(): Promise<void>
 
