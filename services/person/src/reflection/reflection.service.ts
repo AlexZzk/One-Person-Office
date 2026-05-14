@@ -47,13 +47,17 @@ export class ReflectionService {
    * 对指定来源（session / todo）生成反思
    *
    * @param personId   执行反思的 Person
-   * @param sourceType "session" | "todo"
-   * @param sourceId   ChatSession.id 或 TodoItem.id
-   * @param chatId     Session 所在的 Chat（方便加载消息）
+   * @param sourceType "session" | "todo" | "chat" | "project"
+   * @param sourceId   ChatSession.id / TodoItem.id / Chat.id / Project.id
+   * @param chatId     Session 所在的 Chat（session 类型必填,其它类型可选）
+   *
+   * M3.3 扩展:
+   *   - 'chat'   = 群聊归档后的需求级反思,跨多个 session 汇总
+   *   - 'project'= 项目归档后的跨需求反思,汇总 project 下所有 chat
    */
   async reflect(
     personId: string,
-    sourceType: 'session' | 'todo',
+    sourceType: 'session' | 'todo' | 'chat' | 'project',
     sourceId: string,
     chatId?: string,
   ): Promise<void> {
@@ -123,7 +127,7 @@ export class ReflectionService {
   // ── 上下文加载 ──────────────────────────────────────────────────────────────
 
   private async loadTranscript(
-    sourceType: 'session' | 'todo',
+    sourceType: 'session' | 'todo' | 'chat' | 'project',
     sourceId: string,
     chatId: string | undefined,
     personId: string,
@@ -137,6 +141,35 @@ export class ReflectionService {
       return messages
         .map(m => `[${m.fromPersonId === personId ? personName : '对方'}]: ${m.content}`)
         .join('\n')
+    }
+
+    // M3.3: 'chat' — 群聊归档后的需求级反思,拉整个 chat (跨 session) 最近 300 条
+    if (sourceType === 'chat') {
+      const messages = await this.store.findChatMessages(sourceId, { limit: 300 })
+      if (!messages.length) return null
+      return [
+        `[Requirement-level review: this chat is being archived. Below is the full conversation across all sessions.]`,
+        ...messages.map(m => `[${m.fromPersonId === personId ? personName : '对方'}]: ${m.content}`),
+      ].join('\n')
+    }
+
+    // M3.3: 'project' — 项目归档后的跨需求反思
+    //   汇总:1) 此 project 下所有 chat 的最后 50 条 / chat 概要 2) Project 自身信息
+    //   失败容忍:任何子查询失败都跳过,只要还有 chat 段落就不返空
+    if (sourceType === 'project') {
+      const lines: string[] = []
+      const chats = await this.store.findChatsByProjectId?.(sourceId).catch(() => [] as any[]) ?? []
+      lines.push(`[Cross-requirement review: project archive. ${chats.length} chat(s) under this project.]`)
+      for (const c of chats.slice(0, 10)) {
+        const msgs = await this.store.findChatMessages(c.id, { limit: 50 }).catch(() => [])
+        if (!msgs.length) continue
+        lines.push(`\n=== Chat ${c.id} (${c.name ?? c.type}) ===`)
+        for (const m of msgs) {
+          lines.push(`[${m.fromPersonId === personId ? personName : '对方'}]: ${m.content}`)
+        }
+      }
+      if (lines.length <= 1) return null
+      return lines.join('\n')
     }
 
     // TODO: sourceType === 'todo' — load todo + completion context (Phase E3.5+)

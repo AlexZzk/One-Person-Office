@@ -200,6 +200,18 @@ export class PersonService {
     return this.reflectionService.listReflections(personId, limit)
   }
 
+  /** M3.3: 主动触发反思 (跨服务调用入口)。返回 ack;实际反思在 background 执行。 */
+  async triggerReflect(
+    personId: string,
+    sourceType: 'session' | 'todo' | 'chat' | 'project',
+    sourceId: string,
+    chatId?: string,
+  ): Promise<{ accepted: true; personId: string; sourceType: string; sourceId: string }> {
+    await this.assertExists(personId)
+    void this.reflectionService.reflect(personId, sourceType, sourceId, chatId)
+    return { accepted: true, personId, sourceType, sourceId }
+  }
+
   // ─── SOUL 文件（可插拔）────────────────────────────────────────────────────
 
   async getSoulProfile(personId: string) {

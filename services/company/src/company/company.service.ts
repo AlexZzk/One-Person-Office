@@ -547,8 +547,51 @@ export class CompanyService {
   async updateProject(companyId: string, projectId: string, dto: UpdateProjectDto) {
     await this.assertExists(companyId)
     await this.assertProjectBelongsToCompany(companyId, projectId)
+    const before = await this.store.findProject(projectId).catch(() => null)
     const updated = await this.store.updateProject(projectId, { name: dto.name, description: dto.description, status: dto.status })
+
+    // M3.3: 项目首次归档时触发跨需求反思。失败静默,不回滚业务变更。
+    if (dto.status === 'archived' && before?.status !== 'archived') {
+      void this.triggerProjectArchiveReflection(companyId, projectId)
+        .catch(err => this.logger.warn(`[M3.3] project archive reflect failed pid=${projectId}: ${err?.message ?? err}`))
+    }
+
     return this.toProjectDto(updated, 0)
+  }
+
+  /**
+   * M3.3: project archived 后,给该公司里所有 reflectionEnabled 的 AI 成员
+   *       发一条 'project' 级反思请求 (POST 到 person-service)。
+   *
+   * person-service 那边的 reflectionService 会收 sourceType='project',
+   * 自动汇总 project 下所有 chat 的对话作为材料,写 ReflectionRecord +
+   * EpisodicMemory (若 memoryEnabled)。
+   */
+  private async triggerProjectArchiveReflection(companyId: string, projectId: string): Promise<void> {
+    const personServiceUrl = (process.env.PERSON_SERVICE_URL ?? 'http://localhost:8082').replace(/\/+$/, '')
+    const company = await this.store.findCompany(companyId)
+    if (!company) return
+    const memberIds = (company.members ?? []).map((m: any) => m.personId)
+    if (!memberIds.length) return
+
+    for (const personId of memberIds) {
+      const person = await this.store.findPerson(personId).catch(() => null)
+      if (!person) continue
+      if ((person as any).cognitiveType !== 'AI') continue
+      if (!(person as any).reflectionEnabled) continue
+      try {
+        // 复用 person-service 的反思入口;为避免引入跨服务直接调用 reflectionService,
+        // 这里通过 HTTP 触发 (内部 API,不需要鉴权)
+        await fetch(`${personServiceUrl}/persons/${personId}/reflect`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sourceType: 'project', sourceId: projectId }),
+        })
+      } catch (err: any) {
+        this.logger.warn(`[M3.3] project reflect request failed person=${personId}: ${err?.message ?? err}`)
+      }
+    }
+    this.logger.log(`[M3.3] dispatched project-archive reflection for project=${projectId}, AI members=${memberIds.length}`)
   }
 
   async deleteProject(companyId: string, projectId: string) {

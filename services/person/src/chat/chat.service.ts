@@ -199,6 +199,44 @@ export class ChatService {
    * 关闭后触发情节记忆写入：
    *   对 Chat 内所有 memoryEnabled=true 的 AI Person 生成并存储本次 Session 摘要
    */
+  /**
+   * M3.3: 归档整条 Chat (需求/群聊级别)。
+   *
+   * 1. 关闭所有还在 active 的 session — 每条触发其自身的 session-level 反思 (已有路径)
+   * 2. 对每位 AI 参与者 (reflectionEnabled) 触发一次 chat-level 跨 session 反思,
+   *    把整个 chat 的对话作为材料 → reflectionRecords + EpisodicMemory(若 memoryEnabled)
+   *
+   * 失败容忍:反思在 background promise 里跑,不影响 archive 主流程。
+   */
+  async archiveChat(chatId: string): Promise<void> {
+    const chat = await this.store.findChat(chatId)
+    if (!chat) throw new NotFoundException(`Chat ${chatId} not found`)
+
+    // 关闭所有 active session (会各自触发 session reflection)
+    const sessions = await this.store.findChatSessions(chatId)
+    for (const s of sessions) {
+      if (s.status !== 'closed') {
+        try {
+          await this.closeSession(chatId, s.id)
+        } catch (err: any) {
+          this.logger.warn(`[Archive] failed to close session ${s.id}: ${err?.message}`)
+        }
+      }
+    }
+
+    // 跨 session 的需求级反思
+    const participantIds = chat.participants.map(p => p.personId)
+    for (const personId of participantIds) {
+      const person = await this.store.findPerson(personId)
+      if (!person || person.cognitiveType === 'HUMAN') continue
+      if (!person.reflectionEnabled) continue
+      this.reflectionService.reflect(personId, 'chat', chatId, chatId).catch(err => {
+        this.logger.warn(`[Archive] chat-level reflect failed person=${personId}: ${err?.message}`)
+      })
+    }
+    this.logger.log(`[CHAT] archived id=${chatId} participants=${participantIds.length}`)
+  }
+
   async closeSession(chatId: string, sessionId: string): Promise<void> {
     const chat = await this.store.findChat(chatId)
     if (!chat) throw new NotFoundException(`Chat ${chatId} not found`)

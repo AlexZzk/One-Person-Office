@@ -201,6 +201,19 @@ export class PersonController {
     return this.personService.getReflections(id, limit ? parseInt(limit, 10) : 20)
   }
 
+  /**
+   * M3.3: 主动触发一次反思（被 company-service 在 project 归档时调用）。
+   * POST /persons/:id/reflect
+   * Body: { sourceType: 'session'|'todo'|'chat'|'project', sourceId: string, chatId?: string }
+   */
+  @Post(':id/reflect')
+  triggerReflect(
+    @Param('id') id: string,
+    @Body() dto: { sourceType: 'session' | 'todo' | 'chat' | 'project'; sourceId: string; chatId?: string },
+  ) {
+    return this.personService.triggerReflect(id, dto.sourceType, dto.sourceId, dto.chatId)
+  }
+
   // ─── Tools (Phase T1) ────────────────────────────────────────────────────
 
   /**
