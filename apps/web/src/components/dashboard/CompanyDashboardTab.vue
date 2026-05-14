@@ -146,8 +146,24 @@
           </ul>
         </div>
         <div v-if="selectedTodo.blockedReason" class="td-row td-blocked">
-          <span class="td-label">阻塞原因：</span>{{ selectedTodo.blockedReason }}
+          <span class="td-label">阻塞原因：</span>{{ blockedReasonLabel(selectedTodo.blockedReason) }}
           <div v-if="selectedTodo.blockedDetail" class="td-blocked-detail">{{ selectedTodo.blockedDetail }}</div>
+          <div v-if="selectedTodo.status === 'blocked'" class="td-blocked-actions">
+            <el-button
+              size="small"
+              type="primary"
+              :loading="retryingTodoId === selectedTodo.id"
+              @click="handleRetryBlocked(selectedTodo)"
+            >
+              我已解决，重新尝试
+            </el-button>
+            <span v-if="selectedTodo.blockedReason === 'NEED_SKILL'" class="td-blocked-hint">
+              提示：在 <code>tools/skills/&lt;id&gt;/</code> 放 manifest.json + SKILL.md，重启 worker 后再点重试。
+            </span>
+            <span v-else-if="selectedTodo.blockedReason === 'NEED_TOOL'" class="td-blocked-hint">
+              提示：在公司「工具授权」里把对应工具授给员工后再点重试。
+            </span>
+          </div>
         </div>
         <div v-if="selectedTodo.description" class="td-row">
           <span class="td-label">描述：</span>
@@ -171,9 +187,7 @@ const props = defineProps<{
   lastFetchedAt: number | null
 }>()
 
-defineEmits<{
-  (e: 'refresh'): void
-}>()
+// defineEmits moved below (M3.2 added retry-todo)
 
 const showDetail = ref(false)
 const selectedTodo = ref<DashboardTodo | null>(null)
@@ -226,6 +240,31 @@ const refreshLabel = computed(() => {
 const lastFetchedTooltip = computed(() =>
   props.lastFetchedAt ? new Date(props.lastFetchedAt).toLocaleString() : '尚未加载',
 )
+
+// M3.2: 阻塞原因中文映射 + 一键重试
+const BLOCKED_REASON_LABEL: Record<string, string> = {
+  NEED_PERSON: '缺人 (NEED_PERSON)',
+  NEED_TOOL:   '缺工具 (NEED_TOOL)',
+  NEED_SKILL:  '缺 Skill 包 (NEED_SKILL)',
+  NEED_INFO:   '缺信息 (NEED_INFO)',
+  OTHER:       '其它 (OTHER)',
+}
+const blockedReasonLabel = (r: string) => BLOCKED_REASON_LABEL[r] ?? r
+
+const retryingTodoId = ref<string | null>(null)
+const emit = defineEmits<{
+  (e: 'refresh'): void
+  (e: 'retry-todo', todoId: string): void
+}>()
+async function handleRetryBlocked(t: DashboardTodo) {
+  retryingTodoId.value = t.id
+  try {
+    emit('retry-todo', t.id)
+  } finally {
+    // 父组件刷新完会重置 selectedTodo;按钮 loading 由 selectedTodo refresh 自然清除
+    setTimeout(() => { retryingTodoId.value = null }, 1500)
+  }
+}
 
 // M2.5: BehaviorLog 流（取前 8 条）
 const recentBehaviorLogs = computed(() => (props.data?.behaviorLogs ?? []).slice(0, 8))
@@ -475,6 +514,23 @@ function statusLabel(s: string) {
   padding: 8px 10px;
   border-radius: var(--radius-sm);
   border-left: 3px solid #EF4444;
+}
+.td-blocked-actions {
+  margin-top: 8px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.td-blocked-hint {
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+}
+.td-blocked-hint code {
+  background: var(--color-bg-secondary);
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-family: monospace;
 }
 .td-blocked-detail {
   font-size: 12px;

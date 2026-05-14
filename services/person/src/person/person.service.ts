@@ -179,10 +179,18 @@ export class PersonService {
     if (!validStatuses.includes(status)) {
       throw new Error(`Invalid status: ${status}. Must be one of: ${validStatuses.join(', ')}`)
     }
-    return this.store.updateTodo(todoId, {
+    // M3.2: 重试 blocked → pending 时清理 blockedReason / blockedDetail / startedAt,
+    //       让 IdleLoop 把它当全新 pending 重新分发。
+    const patch: any = {
       status,
       completedAt: status === 'done' ? new Date() : null,
-    })
+    }
+    if (status === 'pending') {
+      patch.blockedReason = null
+      patch.blockedDetail = null
+      patch.startedAt = null
+    }
+    return this.store.updateTodo(todoId, patch)
   }
 
   // ─── Reflections (Phase E3) ───────────────────────────────────────────────

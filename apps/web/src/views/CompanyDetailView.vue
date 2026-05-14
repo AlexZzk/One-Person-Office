@@ -106,6 +106,7 @@
           :refreshing="dashboardRefreshing"
           :last-fetched-at="dashboardLastFetchedAt"
           @refresh="loadDashboard(true)"
+          @retry-todo="handleRetryBlockedTodo"
         />
 
         <!-- ── 成员 tab ────────────────────────────────────────────────── -->
@@ -461,6 +462,7 @@ import {
   updateWorkspaceReviewPolicy,
 } from '@/api/companies'
 import type { CompanyDashboardDTO, CompanySkillSummary, CompanySkillDetail } from '@/api/companies'
+import { updateTodoStatus } from '@/api/persons'
 import type { CompanyMemberDTO, ProjectDTO, ProjectFileEntryDTO } from '@claw/shared'
 
 const route         = useRoute()
@@ -890,6 +892,19 @@ onUnmounted(() => {
   if (dashboardTimer) clearInterval(dashboardTimer)
   dashboardTimer = null
 })
+
+// ── M3.2: 看板里点"我已解决,重新尝试"把 blocked todo 拉回 pending ────────
+async function handleRetryBlockedTodo(todoId: string) {
+  const todo = dashboardData.value?.todos.find((t) => t.id === todoId)
+  if (!todo) return
+  try {
+    await updateTodoStatus(todo.personId, todoId, 'pending')
+    ElMessage.success('已重新排入队列,worker 下一轮会重新尝试')
+    await loadDashboard(true)
+  } catch (err: any) {
+    ElMessage.error(err?.message ?? '重试失败')
+  }
+}
 
 // ── M2.5: Skill tab ──────────────────────────────────────────────────────
 const skills = ref<CompanySkillSummary[]>([])

@@ -65,7 +65,7 @@ export type TodoStatus =
   | 'deferred'
 
 /** M1: 阻塞原因枚举 */
-export type TodoBlockedReason = 'NEED_PERSON' | 'NEED_TOOL' | 'NEED_INFO' | 'OTHER'
+export type TodoBlockedReason = 'NEED_PERSON' | 'NEED_TOOL' | 'NEED_SKILL' | 'NEED_INFO' | 'OTHER'
 
 export interface TodoItem {
   id: string

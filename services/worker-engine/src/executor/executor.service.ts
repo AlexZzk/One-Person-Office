@@ -55,7 +55,7 @@ export interface WorkerAction {
   assignToPersonName?: string
   // block (M1) — 任务因缺人/缺工具/缺信息无法继续
   /** 阻塞原因 */
-  blockedReason?: 'NEED_PERSON' | 'NEED_TOOL' | 'NEED_INFO' | 'OTHER'
+  blockedReason?: 'NEED_PERSON' | 'NEED_TOOL' | 'NEED_SKILL' | 'NEED_INFO' | 'OTHER'
   /** 阻塞详情(自由文本说明为什么) */
   blockedDetail?: string
   // defer
@@ -842,6 +842,7 @@ export class ExecutorService {
         const reasonLabel: Record<string, string> = {
           NEED_PERSON: '需要新增同事',
           NEED_TOOL:   '需要新增工具',
+          NEED_SKILL:  '需要新增 Skill 包',
           NEED_INFO:   '缺少必要信息',
           OTHER:       '其他阻塞',
         }
