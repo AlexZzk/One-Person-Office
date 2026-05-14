@@ -32,6 +32,16 @@ export interface TaskExecutionContext {
   skillIndex?: Array<{ id: string; name: string; description: string; trigger?: string; tags?: string[] }>
   /** M2.5: 已经在本次执行中 load 进来的 skill 全文（注入 prompt 末尾，供 AI 参考）。 */
   loadedSkills?: Array<{ id: string; name: string; content: string }>
+  /** M3.1: AI Reviewer — todo.sourceType === 'PR_REVIEW' 时注入,引导 AI 走评审流程。 */
+  prReview?: {
+    pushRequestId: string
+    summary: string
+    sourceBranch: string
+    targetRef: string
+    authorPersonName?: string
+    diffUrl: string                // GET 这个就拿到 diff
+    reviewPolicy?: { minReviewers: number; requiredReviewerNames?: string[] }
+  }
 }
 
 /**
@@ -211,6 +221,45 @@ export class ExecutionCognitionService {
       lines.push('Loaded skill content will appear in your next step. Do NOT load skills unrelated to the current task — that wastes context.')
     }
 
+    // ── M3.1: PR Review 任务专属指引 ─────────────────────────────────────────
+    if (ctx.prReview) {
+      const pr = ctx.prReview
+      lines.push('\n\n--- PR REVIEW MODE (this task is to review a workspace Pull Request) ---')
+      lines.push(`Pull Request ID : ${pr.pushRequestId}`)
+      lines.push(`Summary         : ${pr.summary}`)
+      lines.push(`Source branch   : ${pr.sourceBranch} → Target : ${pr.targetRef}`)
+      if (pr.authorPersonName) lines.push(`Author          : ${pr.authorPersonName}`)
+      if (pr.reviewPolicy) {
+        lines.push(`Min reviewers   : ${pr.reviewPolicy.minReviewers}`)
+        if (pr.reviewPolicy.requiredReviewerNames?.length) {
+          lines.push(`Required reviewers (policy): ${pr.reviewPolicy.requiredReviewerNames.join(', ')}`)
+        }
+      }
+      lines.push('')
+      lines.push('Your job: read the diff, judge whether it is mergeable, then submit a review.')
+      lines.push('')
+      lines.push('STEP 1 — Fetch the diff (use http-request):')
+      lines.push(`  <execution>{"action":"use_tool","toolId":"http-request","input":{"url":"${pr.diffUrl}","method":"GET"}}</execution>`)
+      lines.push('  Response shape: { files: [{ path, status, additions, deletions, hunks: [{ header, content }] }] }.')
+      lines.push('  If the project context is unclear, you may also use http-request to list/read project files (see Workspace section below).')
+      lines.push('')
+      lines.push('STEP 2 — (Optional) load_skill "code-review-checklist" if it exists in your Skill Index.')
+      lines.push('')
+      lines.push('STEP 3 — Submit your review with submit_review:')
+      lines.push('  <execution>{"action":"submit_review","decision":"approved","reviewComment":"<concise summary>"}</execution>')
+      lines.push('  decision must be one of:')
+      lines.push('    • "approved"           — diff is correct, mergeable, no blocking issues')
+      lines.push('    • "changes_requested"  — has fixable problems; list them in reviewComment so the author can act')
+      lines.push('    • "rejected"           — fundamentally wrong direction; in reviewComment explain why and what to do instead')
+      lines.push('  reviewComment is REQUIRED. Even for "approved", write one line ("LGTM: clean diff, tests included").')
+      lines.push('')
+      lines.push('Hard rules for review mode:')
+      lines.push('  ✗ DO NOT use file-write — you are reviewing, not editing.')
+      lines.push('  ✗ DO NOT use workspace-pr — the PR already exists.')
+      lines.push('  ✗ DO NOT use "complete" — submit_review terminates the task; "complete" is for non-review tasks.')
+      lines.push('  ✓ Be specific in reviewComment — vague feedback wastes the author\'s time.')
+    }
+
     lines.push('\n--- Your Action Options ---')
     lines.push('1. Complete the task — use this ONLY when the actual work is DONE or you have a real answer:')
     lines.push('   <execution>{"action":"complete","result":"what was actually accomplished"}</execution>')
@@ -280,6 +329,11 @@ export class ExecutionCognitionService {
     lines.push('   <execution>{"action":"load_skill","skillId":"<id from Skill Index>"}</execution>')
     lines.push('   Effect: the SKILL.md content appears in your next step as a "Loaded Skill" block; you then proceed with another action.')
     lines.push('   Load only skills whose trigger matches the CURRENT task. Loading is NOT a terminal action — you must still finish the task afterward.')
+    lines.push('')
+    lines.push('10. Submit a PR review (M3.1) — ONLY valid in PR REVIEW MODE (see section above):')
+    lines.push('   <execution>{"action":"submit_review","decision":"approved|changes_requested|rejected","reviewComment":"..."}</execution>')
+    lines.push('   reviewComment is required. Submitting a review terminates this todo and notifies the PR author.')
+    lines.push('   If you are NOT in PR REVIEW MODE, do not use this action — use complete / defer instead.')
     lines.push('')
     lines.push('--- Autonomous Decision Rules ---')
     lines.push('You are a real professional. Think independently and make smart judgment calls.')

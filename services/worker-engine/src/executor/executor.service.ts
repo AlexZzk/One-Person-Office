@@ -37,7 +37,7 @@ const EXECUTION_TIMEOUT_MS = 15 * 60 * 1000  // 15 minutes
 const ASK_SUSPENDED = '__ASK_SUSPENDED__'
 
 export interface WorkerAction {
-  action: 'complete' | 'send_message' | 'ask_colleague' | 'use_tool' | 'create_subtodo' | 'delegate' | 'block' | 'defer' | 'load_skill'
+  action: 'complete' | 'send_message' | 'ask_colleague' | 'use_tool' | 'create_subtodo' | 'delegate' | 'block' | 'defer' | 'load_skill' | 'submit_review'
   // complete
   result?: string
   // send_message / ask_colleague
@@ -63,6 +63,11 @@ export interface WorkerAction {
   // load_skill (M2.5)
   /** Skill id from prompt's Skill Index */
   skillId?: string
+  // submit_review (M3.1) — only valid when current todo.sourceType === 'PR_REVIEW'
+  /** approved 通过 | changes_requested 需要修改 | rejected 拒绝 */
+  decision?: 'approved' | 'changes_requested' | 'rejected'
+  /** 评审意见正文 (必填,即使 approved 也写一行总结) */
+  reviewComment?: string
 }
 
 @Injectable()
@@ -121,6 +126,9 @@ export class ExecutorService {
     const skillIndex = this.buildSkillIndex(workspace?.companyId)
     const loadedSkills: Array<{ id: string; name: string; content: string }> = []
 
+    // M3.1: PR Review 上下文（仅 sourceType=PR_REVIEW 的 todo 注入）
+    const prReview = await this.loadPrReviewContext(todo, workspace)
+
     // ── 超时保障
     const timeoutHandle = setTimeout(async () => {
       if (!completed) {
@@ -142,6 +150,7 @@ export class ExecutorService {
           colleagues,  // M1: prompt 用
           skillIndex,  // M2.5
           loadedSkills,  // M2.5
+          prReview,    // M3.1
         }
 
         // ── LLM 思考
@@ -176,7 +185,7 @@ export class ExecutorService {
         // M1: delegate 和 block 也是终止动作
         //   delegate → 父 todo 状态改为 waiting_for_subtasks,等子任务回来才被 IdleLoop 重新拾取
         //   block    → 父 todo 状态改为 blocked,等阻塞解除才能继续
-        if (['complete', 'defer', 'create_subtodo', 'delegate', 'block'].includes(action.action)) {
+        if (['complete', 'defer', 'create_subtodo', 'delegate', 'block', 'submit_review'].includes(action.action)) {
           completed = true
           return
         }
@@ -255,6 +264,9 @@ export class ExecutorService {
       case 'load_skill':
         return this.handleLoadSkill(person, action, workspace?.companyId, loadedSkills ?? [])
 
+      case 'submit_review':
+        return this.handleSubmitReview(person, todo, action, workspace?.companyId, workspace?.companyServiceUrl)
+
       default:
         return undefined
     }
@@ -285,6 +297,78 @@ export class ExecutorService {
     this.logger.log(`[Executor] load_skill person=${person.name} skill=${result.manifest.id}`)
     await this.writeBehaviorLog(person.id, 'skill_loaded', `executor:${person.id}`, result.manifest.id).catch(() => {})
     return `Loaded skill "${result.manifest.name}" (${result.manifest.id}). Its full content is now in your system prompt for the next step.`
+  }
+
+  /**
+   * M3.1 submit_review (AI Reviewer)
+   *
+   * 仅在当前 todo.sourceType === 'PR_REVIEW' 时合法。
+   * 流程:
+   *   1. 校验 todo 与 action 字段
+   *   2. POST {companyServiceUrl}/companies/:companyId/workspace/push-requests/:prId/reviews
+   *      payload: { reviewerPersonId: person.id, decision, comment }
+   *   3. 成功 → 完成 todo (done) + 写 BehaviorLog 'review_submitted'
+   *      失败 → 任务保留为 deferred,通知作者
+   *   4. 通过 notifyCompletion 在原 PR 作者上下文里发一条结果消息
+   */
+  private async handleSubmitReview(
+    person: DbPersonWithRelations,
+    todo: DbTodo,
+    action: WorkerAction,
+    companyId: string | undefined,
+    companyServiceUrl: string | undefined,
+  ): Promise<string> {
+    if (todo.sourceType !== 'PR_REVIEW') {
+      return 'submit_review rejected: current todo is not a PR review task. Use other actions instead.'
+    }
+    if (!todo.sourceId) {
+      await this.finishTodo(todo.id, 'deferred')
+      return 'submit_review rejected: todo has no sourceId (push request id). Marking deferred.'
+    }
+    const decision = action.decision
+    if (!decision || !['approved', 'changes_requested', 'rejected'].includes(decision)) {
+      return `submit_review rejected: decision must be 'approved' | 'changes_requested' | 'rejected'.`
+    }
+    const comment = (action.reviewComment ?? '').trim()
+    if (!comment) {
+      return 'submit_review rejected: reviewComment is required (write a one-line summary at minimum).'
+    }
+    if (!companyId || !companyServiceUrl) {
+      await this.finishTodo(todo.id, 'deferred')
+      return 'submit_review rejected: workspace context missing companyId / companyServiceUrl. Marking deferred.'
+    }
+
+    const url = `${companyServiceUrl.replace(/\/+$/, '')}/companies/${companyId}/workspace/push-requests/${todo.sourceId}/reviews`
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reviewerPersonId: person.id, decision, comment }),
+      })
+      if (!res.ok) {
+        const txt = await res.text().catch(() => '')
+        const reason = `review API ${res.status}: ${txt.slice(0, 300)}`
+        this.logger.warn(`[Executor] submit_review FAILED pr=${todo.sourceId}: ${reason}`)
+        await this.writeBehaviorLog(person.id, 'review_failed', `executor:${person.id}`, `pr=${todo.sourceId} ${decision}`).catch(() => {})
+        await this.finishTodo(todo.id, 'deferred')
+        await this.notifyDeferred(person, todo, `Submit review failed: ${reason}`)
+        return `submit_review API failed: ${reason}`
+      }
+      this.logger.log(`[Executor] submit_review OK person=${person.name} pr=${todo.sourceId} decision=${decision}`)
+      await this.writeBehaviorLog(person.id, 'review_submitted', `executor:${person.id}`, `pr=${todo.sourceId} ${decision}`).catch(() => {})
+      await this.finishTodo(todo.id, 'done')
+      // 通知作者 (复用现成 notifyCompletion 路径)
+      const noticeBody = `已评审 PR(${todo.sourceId})。结论: ${decision}。\n意见: ${comment}`
+      await this.notifyCompletion(person, todo, noticeBody)
+      return `Submitted review: ${decision}`
+    } catch (err: any) {
+      const reason = err?.message ?? String(err)
+      this.logger.warn(`[Executor] submit_review exception pr=${todo.sourceId}: ${reason}`)
+      await this.writeBehaviorLog(person.id, 'review_failed', `executor:${person.id}`, `pr=${todo.sourceId} ${decision}`).catch(() => {})
+      await this.finishTodo(todo.id, 'deferred')
+      await this.notifyDeferred(person, todo, `Submit review crashed: ${reason}`)
+      return `submit_review exception: ${reason}`
+    }
   }
 
   /**
@@ -794,6 +878,70 @@ export class ExecutorService {
    *   - 排除自己未授权通信的(canCommunicate 已经按公司边界过滤)
    *   - 仅 ACTIVE 的 person 列出
    */
+  /**
+   * M3.1: 给 PR_REVIEW 类型的 todo 加载 PR 上下文 + review policy。
+   *
+   * 失败 (PR 不存在 / 政策接口报错 / 缺 companyServiceUrl) 返回 undefined,
+   * Executor 会按普通 todo 继续走,AI prompt 不会出现 PR REVIEW MODE 段,
+   * 避免误指引。
+   */
+  private async loadPrReviewContext(
+    todo: DbTodo,
+    workspace?: WorkspaceContext,
+  ): Promise<TaskExecutionContext['prReview']> {
+    if (todo.sourceType !== 'PR_REVIEW' || !todo.sourceId) return undefined
+    if (!workspace?.companyServiceUrl || !workspace.companyId) {
+      this.logger.warn(`[Executor] PR_REVIEW todo=${todo.id} has no workspace; skip prReview context`)
+      return undefined
+    }
+    const baseUrl = workspace.companyServiceUrl.replace(/\/+$/, '')
+    const prUrl = `${baseUrl}/companies/${workspace.companyId}/workspace/push-requests`
+    const policyUrl = `${baseUrl}/companies/${workspace.companyId}/workspace/review-policy`
+
+    try {
+      // 用 list 接口比 single get 通用一点 (M0.4 没暴露 GET single PR);
+      // 实际 list 不大,影响可忽略
+      const [prList, policyRaw] = await Promise.all([
+        fetch(prUrl).then(r => r.ok ? r.json() as Promise<any[]> : []).catch(() => [] as any[]),
+        fetch(policyUrl).then(r => r.ok ? r.json() as Promise<any> : null).catch(() => null),
+      ])
+      const policy: any = policyRaw
+      const pr = (prList ?? []).find((p: any) => p.id === todo.sourceId)
+      if (!pr) {
+        this.logger.warn(`[Executor] PR_REVIEW todo=${todo.id} pr=${todo.sourceId} not found, skipping prReview`)
+        return undefined
+      }
+      const diffUrl = `${baseUrl}/companies/${workspace.companyId}/workspace/push-requests/${todo.sourceId}/diff`
+
+      // 解析 reviewer 名字 (尽量友好,失败用 id)
+      let requiredReviewerNames: string[] | undefined
+      const ids: string[] = Array.isArray(policy?.reviewerPersonIds) ? policy.reviewerPersonIds : []
+      if (ids.length) {
+        requiredReviewerNames = []
+        for (const id of ids) {
+          const p = await this.store.findPersonBasic(id).catch(() => null)
+          requiredReviewerNames.push(p?.name ?? id.slice(0, 6))
+        }
+      }
+
+      return {
+        pushRequestId: pr.id,
+        summary: pr.summary ?? '(no summary)',
+        sourceBranch: pr.sourceBranch ?? '',
+        targetRef: pr.targetRef ?? 'main',
+        authorPersonName: pr.personName ?? undefined,
+        diffUrl,
+        reviewPolicy: policy ? {
+          minReviewers: Math.max(1, Number(policy.minReviewers ?? 1)),
+          requiredReviewerNames,
+        } : undefined,
+      }
+    } catch (err: any) {
+      this.logger.warn(`[Executor] loadPrReviewContext failed for todo=${todo.id}: ${err?.message ?? err}`)
+      return undefined
+    }
+  }
+
   private async loadColleagues(
     person: DbPersonWithRelations,
     explicitCompanyId?: string,

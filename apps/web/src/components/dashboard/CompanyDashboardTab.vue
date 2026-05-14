@@ -236,6 +236,8 @@ const BEHAVIOR_LABEL: Record<string, string> = {
   tool_succeeded: '工具成功',
   tool_failed: '工具失败',
   dangerous_blocked: '危险拦截',
+  review_submitted: '提交评审',
+  review_failed: '评审失败',
 }
 
 const behaviorLabel = (type: string) => BEHAVIOR_LABEL[type] ?? type
@@ -524,6 +526,8 @@ function statusLabel(s: string) {
 .bl-tag-tool_succeeded   { background: #f0f9eb; color: #67c23a; }
 .bl-tag-tool_failed      { background: #fef0f0; color: #f56c6c; }
 .bl-tag-dangerous_blocked { background: #fdf6ec; color: #e6a23c; font-weight: 600; }
+.bl-tag-review_submitted { background: #ecf5ff; color: #409eff; font-weight: 600; }
+.bl-tag-review_failed    { background: #fef0f0; color: #f56c6c; }
 .bl-person {
   flex-shrink: 0;
   color: var(--color-text-primary);

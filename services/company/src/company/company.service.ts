@@ -342,7 +342,72 @@ export class CompanyService {
       summary: dto.summary,
     })
 
+    // M3.1: 按 review policy 给 AI 审核员自动派一条 PR_REVIEW Todo。
+    //   PR 作者本人即使在 reviewer 名单里也跳过(避免自审)。
+    //   人类 reviewer 不派 todo——他们走 Web UI 手动审阅。
+    //   失败静默,主流程已经成功创建 PR,不能因为派任务失败回滚 PR。
+    void this.fanoutPrReviewTodos(companyId, pr.id, dto.personId, dto.summary)
+      .catch(err => this.logger.warn(`[M3.1] fanoutPrReviewTodos failed pr=${pr.id}: ${err?.message ?? err}`))
+
     return this.toWorkspacePushRequestDto(pr)
+  }
+
+  /**
+   * M3.1: AI Reviewer 触发器
+   *
+   * 读取公司 review policy → 找出 cognitiveType=AI 的 reviewer Person(排除作者) →
+   * 给每位 AI reviewer 创建一条 PR_REVIEW Todo,sourceId=pushRequestId,projectId
+   * 继承自 PR(便于 Executor 在评审时也能定位项目工作副本拿 diff)。
+   *
+   * 设计选择:
+   *   - sourceType='PR_REVIEW' (新枚举值,见 @claw/shared/person.ts)
+   *   - sourcePersonId=PR 作者 (评审完成后通知作者复用现有 notifyCompletion 路径)
+   *   - priority=70 (高于一般任务,因为 PR 卡在 review 时其他人在等)
+   *   - 不绑定 chatId/sessionId:评审不属于聊天上下文,完成结果走 review API
+   */
+  private async fanoutPrReviewTodos(
+    companyId: string,
+    pushRequestId: string,
+    prAuthorPersonId: string,
+    summary: string,
+  ): Promise<void> {
+    const policy = await this.getWorkspaceReviewPolicyConfig(companyId).catch(() => null)
+    if (!policy) return
+    if (!Array.isArray(policy.reviewerPersonIds) || policy.reviewerPersonIds.length === 0) return
+
+    const pr = await this.store.findWorkspacePushRequest(pushRequestId).catch(() => null)
+    const projectId = (pr as any)?.projectId ?? null
+
+    const created: string[] = []
+    for (const reviewerId of policy.reviewerPersonIds) {
+      if (!reviewerId || reviewerId === prAuthorPersonId) continue
+      const reviewer = await this.store.findPerson(reviewerId).catch(() => null)
+      if (!reviewer) continue
+      if ((reviewer as any).cognitiveType !== 'AI') continue   // 人类 reviewer 走 Web UI
+      if ((reviewer as any).status !== 'ACTIVE') continue
+
+      try {
+        const t = await this.store.createTodo({
+          personId: reviewerId,
+          title: `Review PR: ${summary.slice(0, 80)}`,
+          description: `审核工作空间 PR (pushRequestId=${pushRequestId})。读 diff,按公司 review policy 判定 approved / changes_requested,然后调用 submit_review action 提交评审。`,
+          priority: 70,
+          status: 'pending',
+          sourceType: 'PR_REVIEW',
+          sourceId: pushRequestId,
+          sourcePersonId: prAuthorPersonId,
+          projectId,
+          interruptable: true,
+          dueAt: null,
+        } as any)
+        created.push(t.id)
+      } catch (err: any) {
+        this.logger.warn(`[M3.1] failed to create PR_REVIEW todo for reviewer=${reviewerId}: ${err?.message ?? err}`)
+      }
+    }
+    if (created.length > 0) {
+      this.logger.log(`[M3.1] fanned out ${created.length} PR_REVIEW todo(s) for pr=${pushRequestId}`)
+    }
   }
 
   async listWorkspacePushRequests(companyId: string, status?: 'open' | 'approved' | 'merged' | 'rejected') {
@@ -395,12 +460,31 @@ export class CompanyService {
       comment: dto.comment,
     })
 
+    // M3.1: 按 reviewPolicy.minReviewers 聚合判定 — 不再首条 approved 就直接 approve。
+    //   规则:
+    //     rejected           → 立即 rejected (terminal)
+    //     changes_requested  → 回到 open,等作者继续改 / 重新提交
+    //     approved           → 统计 distinct reviewer 的"最新"决定;
+    //                          approvedCount >= minReviewers 才升 approved,否则 open
+    let nextStatus: 'open' | 'approved' | 'rejected' = 'open'
+    if (dto.decision === 'rejected') {
+      nextStatus = 'rejected'
+    } else if (dto.decision === 'changes_requested') {
+      nextStatus = 'open'
+    } else if (dto.decision === 'approved') {
+      const policy = await this.getWorkspaceReviewPolicyConfig(companyId).catch(() => ({ minReviewers: 1 }))
+      const allReviews = await this.store.listWorkspaceReviews(pushRequestId)
+      // 每个 reviewer 只保留最新一条决定
+      const latestByReviewer = new Map<string, string>()
+      for (const r of allReviews) {
+        latestByReviewer.set(r.reviewerPersonId, r.decision)
+      }
+      const approvedCount = Array.from(latestByReviewer.values()).filter(d => d === 'approved').length
+      nextStatus = approvedCount >= Math.max(1, policy.minReviewers) ? 'approved' : 'open'
+    }
+
     const updated = await this.store.updateWorkspacePushRequest(pushRequestId, {
-      status: dto.decision === 'approved'
-        ? 'approved'
-        : dto.decision === 'changes_requested'
-          ? 'open'
-          : 'rejected',
+      status: nextStatus,
       reviewComment: dto.comment ?? null,
       reviewedByPersonId: dto.reviewerPersonId,
       reviewedAt: new Date(),

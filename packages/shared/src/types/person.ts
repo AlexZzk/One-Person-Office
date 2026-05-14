@@ -51,7 +51,7 @@ export interface PersonSOUL {
 // 回答「这个人打算做什么」
 // 驱动 Worker 执行引擎的工作循环
 
-export type TodoSourceType = 'COMMAND' | 'DELEGATION' | 'REFLECTION' | 'SCHEDULE' | 'SELF'
+export type TodoSourceType = 'COMMAND' | 'DELEGATION' | 'REFLECTION' | 'SCHEDULE' | 'SELF' | 'PR_REVIEW'
 
 // M1: 新增 waiting_for_subtasks(delegate 后等子任务) / blocked(NEED_PERSON 等阻塞)
 export type TodoStatus =

@@ -153,9 +153,13 @@
 
 **目标**：让交付质量在没有第二真人的情况下仍可控。
 
-**内容**：
+**进展**：
 
-- **AI Reviewer**：PR 创建时根据公司配置自动派给"AI 审核员"角色
+- ✅ **M3.1 AI Reviewer**（2026-05-12）：PR 创建后按 `reviewPolicy.reviewerPersonIds[]` 自动给 AI reviewer 派 sourceType=PR_REVIEW Todo；Executor 在该 todo 上注入 PR REVIEW MODE prompt（含 diff URL）；新 action `submit_review { decision, reviewComment }` 直接调用 review API；`reviewWorkspacePushRequest` 按 `minReviewers` 多人聚合判定（distinct reviewer 最新决定计数），不再首条 approved 直接通过；BehaviorLog 记录 `review_submitted` / `review_failed`，看板"近期事件"显示。
+
+**剩余内容**：
+
+- **AI Reviewer**：PR 创建时根据公司配置自动派给"AI 审核员"角色 ✅ M3.1
 - **归档反思**：Group Chat 归档时触发需求级反思，写 EpisodicMemory；Project 归档时触发跨需求反思
 - **AI 主动询问未完成 todo**：归档前如果发现未终态 todo，AI 在群里问"这个是真没做完，还是只是没更新？"
 - **缺技能反馈机制**：AI 接到任务发现缺某项 Skill 时，blocked 上报"需要 X 技能包"，CEO 可一键 install
