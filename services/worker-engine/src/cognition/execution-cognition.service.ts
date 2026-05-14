@@ -152,7 +152,7 @@ export class ExecutionCognitionService {
   // ─── 任务执行模式 Prompt 构建 ────────────────────────────────────────────────
 
   private async buildTaskSystemPrompt(
-    person: { id: string; name: string; role: string; backstory?: string | null; personality: string; values: string; communicationStyle?: string | null },
+    person: { id: string; name: string; role: string; backstory?: string | null; personality: string; values: string; communicationStyle?: string | null; canCreateProject?: boolean | null },
     todo: { id: string; title: string; description?: string | null; sourceType: string; priority: number },
     ctx: TaskExecutionContext,
     toolDescriptions?: string[],
@@ -461,6 +461,34 @@ export class ExecutionCognitionService {
         lines.push('      <workersBasePath>/_local/<task-slug>/')
         lines.push('    using file-write tool. This is for temporary/local development output.')
         lines.push('  • If the requester expects company-project collaboration/review, ask for project confirmation.')
+      }
+
+      // ── M5.2: AI 自主创建项目 (canCreateProject) ─────────────────────────
+      if (person.canCreateProject) {
+        lines.push('')
+        lines.push('━━━ M5.2: You can create a NEW company project (canCreateProject=true) ━━━')
+        lines.push('When the task clearly asks to start a brand-new initiative (e.g. "start a new mobile app project",')
+        lines.push('"let\'s build a CRM system") and no existing project matches, you may create one yourself via http-request:')
+        lines.push('')
+        lines.push(`  <execution>{"action":"use_tool","toolId":"http-request","input":{`)
+        lines.push(`    "url":"${ws.companyServiceUrl}/companies/${ws.companyId}/projects",`)
+        lines.push(`    "method":"POST",`)
+        lines.push(`    "body":{ "name":"<short-name>", "description":"<one paragraph>", "createdByPersonId":"${person.id}" }`)
+        lines.push(`  }}</execution>`)
+        lines.push('')
+        lines.push('After success the bare repo and shared workspace are auto-initialized. Next steps:')
+        lines.push('  1. Announce the project in the chat: <execution>{"action":"send_message","targetPersonName":"<assigner>","content":"..."}</execution>')
+        lines.push('  2. Optionally delegate the first sub-tasks (frontend / backend / docs) to colleagues with the new projectId.')
+        lines.push('  3. Then output complete for THIS task.')
+        lines.push('')
+        lines.push('Rules:')
+        lines.push('  ✗ DO NOT create a project just because the current task lacks one — only create when explicitly asked for a NEW initiative.')
+        lines.push('  ✗ DO NOT duplicate an existing project (check listed projects via ask_colleague if unsure).')
+        lines.push('  ✓ Pick a concise, slug-friendly name (no spaces, no special chars work best for git).')
+      } else if (!ws.projectId) {
+        lines.push('')
+        lines.push('Note: you do NOT have permission to create new projects (canCreateProject=false). ')
+        lines.push('If the task requires creating a new company project, use block with reason=NEED_PERSON or ask_colleague the CEO/PM to create it.')
       }
     }
 

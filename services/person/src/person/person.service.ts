@@ -62,6 +62,7 @@ export class PersonService {
         ...(dto.soul?.communicationStyle !== undefined && { communicationStyle: dto.soul.communicationStyle }),
         ...(dto.memoryEnabled !== undefined && { memoryEnabled: dto.memoryEnabled }),
         ...(dto.reflectionEnabled !== undefined && { reflectionEnabled: dto.reflectionEnabled }),
+        ...(dto.canCreateProject !== undefined && { canCreateProject: dto.canCreateProject }),
       },
       dto.cognition
         ? {

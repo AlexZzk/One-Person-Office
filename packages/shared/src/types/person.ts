@@ -182,6 +182,7 @@ export interface PersonDTO {
   isTransferable: boolean
   memoryEnabled: boolean        // Phase E2: 是否启用跨会话情节记忆检索
   reflectionEnabled: boolean    // Phase E3: 是否在 Session 结束后自动反思
+  canCreateProject: boolean     // M5.2: 是否允许该 AI 自主创建公司项目 (人类默认不限制,字段对其无意义)
   identity: PersonIdentity      // 身份标识
   soul: PersonSOUL              // 灵魂性格
   cognition?: Cognition         // 认知驱动（HUMAN 类型无此字段）
@@ -239,6 +240,7 @@ export interface UpdatePersonDTO {
   cognition?: CognitionInput
   memoryEnabled?: boolean       // Phase E2: 启用/禁用情节记忆检索
   reflectionEnabled?: boolean   // Phase E3: 启用/禁用自动反思
+  canCreateProject?: boolean    // M5.2: 启用/禁用 AI 自主创建项目
 }
 
 // ─── 通信 DTO ─────────────────────────────────────────────────────────────────

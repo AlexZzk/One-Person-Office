@@ -25,6 +25,7 @@ export type DbPerson = {
   semanticMemoryNs: string | null
   memoryEnabled: boolean        // Phase E2: 是否启用跨会话记忆检索
   reflectionEnabled: boolean    // Phase E3: 是否在 Session 结束后自动反思
+  canCreateProject?: boolean    // M5.2: 允许该 AI 自主创建公司项目 (人类无限制,字段对其无意义)
   createdAt: Date
   updatedAt: Date
 }
@@ -381,6 +382,7 @@ export interface UpdatePersonInput {
   communicationStyle?: string
   memoryEnabled?: boolean
   reflectionEnabled?: boolean
+  canCreateProject?: boolean
 }
 
 export interface CognitionCreateInput {

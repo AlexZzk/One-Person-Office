@@ -358,34 +358,10 @@
             </div>
           </section>
 
+          <!-- M5.x: 重写的 SOUL 文件内容查看器 — 渲染 Markdown + TOC + 原始切换 -->
           <section v-if="soulProfile.exists && soulProfileContent" class="soul-workbench-card">
-            <div v-if="skillSoulView.isSkill" class="skill-visual">
-              <div class="section-label">Skill 结构化可视化</div>
-              <div class="skill-head">
-                <div class="skill-name">{{ skillSoulView.name }}</div>
-                <div class="skill-desc">{{ skillSoulView.description || '暂无描述' }}</div>
-              </div>
-              <div class="skill-section-tags">
-                <el-tag
-                  v-for="section in skillSoulView.sections"
-                  :key="section.key"
-                  size="small"
-                  effect="plain"
-                >{{ section.title }}</el-tag>
-              </div>
-              <el-collapse v-model="skillSectionsExpanded">
-                <el-collapse-item
-                  v-for="section in skillSoulView.sections"
-                  :key="section.key"
-                  :name="section.key"
-                  :title="section.title"
-                >
-                  <div class="skill-section-body">{{ section.body }}</div>
-                </el-collapse-item>
-              </el-collapse>
-            </div>
-            <div class="section-label">SOUL 文件内容（只读）</div>
-            <el-input v-model="soulProfileContent" type="textarea" :rows="8" readonly />
+            <div class="section-label">SOUL 文件内容</div>
+            <SoulMarkdownView :content="soulProfileContent" empty-text="SOUL 文件为空" />
           </section>
         </div>
 
@@ -487,9 +463,10 @@
     <el-dialog
       v-model="showSoulDialog"
       title="导入 SOUL 文件"
-      width="640px"
+      width="960px"
       append-to-body
       :close-on-click-modal="false"
+      top="5vh"
     >
       <el-alert
         type="info"
@@ -497,25 +474,40 @@
         title="可上传或粘贴 SOUL 内容（支持 JSON、传统 Markdown、Skill 风格 Markdown）；未配置时系统会继续使用 Person 内置 SOUL 字段。"
         style="margin-bottom: 12px"
       />
-      <el-form label-position="top">
-        <el-form-item label="格式">
-          <el-radio-group v-model="soulFormat">
-            <el-radio-button label="markdown">Markdown</el-radio-button>
-            <el-radio-button label="json">JSON</el-radio-button>
-          </el-radio-group>
-        </el-form-item>
-        <el-form-item label="本地文件">
-          <input type="file" accept=".md,.markdown,.json,.txt" @change="handleSoulFilePick" />
-        </el-form-item>
-        <el-form-item label="内容">
-          <el-input
-            v-model="soulContent"
-            type="textarea"
-            :rows="14"
-            placeholder="粘贴 SOUL 文件内容（支持 JSON / Markdown）"
+      <div class="soul-import-grid">
+        <!-- Left: 编辑 -->
+        <div class="soul-import-left">
+          <el-form label-position="top">
+            <el-form-item label="格式">
+              <el-radio-group v-model="soulFormat">
+                <el-radio-button label="markdown">Markdown</el-radio-button>
+                <el-radio-button label="json">JSON</el-radio-button>
+              </el-radio-group>
+            </el-form-item>
+            <el-form-item label="本地文件">
+              <input type="file" accept=".md,.markdown,.json,.txt" @change="handleSoulFilePick" />
+            </el-form-item>
+            <el-form-item label="内容">
+              <el-input
+                v-model="soulContent"
+                type="textarea"
+                :rows="20"
+                placeholder="粘贴 SOUL 文件内容（支持 JSON / Markdown）"
+              />
+            </el-form-item>
+          </el-form>
+        </div>
+        <!-- Right: 预览 -->
+        <div class="soul-import-right">
+          <div class="soul-import-preview-label">预览</div>
+          <SoulMarkdownView
+            v-if="soulFormat === 'markdown'"
+            :content="soulContent"
+            empty-text="选择文件或粘贴 Markdown 后,这里会显示渲染效果"
           />
-        </el-form-item>
-      </el-form>
+          <pre v-else class="soul-import-json-preview">{{ formattedJsonPreview }}</pre>
+        </div>
+      </div>
       <template #footer>
         <el-button @click="showSoulDialog = false">取消</el-button>
         <el-button type="primary" :loading="savingSoulProfile" @click="handleSaveSoulProfile">保存</el-button>
@@ -596,6 +588,7 @@ import CreatePersonDialog from '@/components/person/CreatePersonDialog.vue'
 import CognitionEditDialog from '@/components/person/CognitionEditDialog.vue'
 import EditPersonForm from '@/components/person/EditPersonForm.vue'
 import TodoList from '@/components/person/TodoList.vue'
+import SoulMarkdownView from '@/components/person/SoulMarkdownView.vue'
 import { usePersonsStore } from '@/stores/persons'
 import { cogTypeLabel } from '@/utils/misc'
 import { listPersonTools, listTools, grantToolToPerson, revokeToolFromPerson } from '@/api/tools'
@@ -710,6 +703,16 @@ const showSoulDialog    = ref(false)
 const soulContent       = ref('')
 const soulFormat        = ref<'json' | 'markdown'>('markdown')
 const savingSoulProfile = ref(false)
+
+// M5.x: 导入 dialog 的 JSON 美化预览
+const formattedJsonPreview = computed(() => {
+  if (!soulContent.value.trim()) return '选择文件或粘贴 JSON 后,这里会显示格式化结果'
+  try {
+    return JSON.stringify(JSON.parse(soulContent.value), null, 2)
+  } catch (err: any) {
+    return `(无法解析为 JSON: ${err?.message ?? 'parse error'})\n\n${soulContent.value}`
+  }
+})
 const soulProfile       = ref<{ exists: boolean; format: 'json' | 'markdown' | null }>({ exists: false, format: null })
 const soulProfileContent = ref('')
 const savingSoulInline   = ref(false)
@@ -1721,4 +1724,40 @@ onUnmounted(() => {
 .wc-meta { display: flex; gap: var(--space-2); flex-shrink: 0; }
 .wc-status { flex-shrink: 0; }
 .wc-time { font-size: 12px; color: var(--color-text-tertiary); flex-shrink: 0; }
+
+/* M5.x: SOUL 导入 dialog 左右分栏 */
+.soul-import-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: flex-start;
+}
+.soul-import-left {
+  min-width: 0;
+}
+.soul-import-right {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.soul-import-preview-label {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  font-weight: 500;
+}
+.soul-import-json-preview {
+  margin: 0;
+  padding: 12px;
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border-light);
+  border-radius: 6px;
+  font-family: 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 60vh;
+  overflow: auto;
+  color: var(--color-text-primary);
+}
 </style>

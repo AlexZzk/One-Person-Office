@@ -100,6 +100,10 @@ model Person {
   // Phase E3:反思系统
   reflectionEnabled Boolean @default(false)  // 是否启用 Session 结束后的自动反思(默认关闭)
 
+  // M5.2: 允许该 Person 自主创建公司项目
+  //   人类: 始终允许(本字段对其无意义),AI: 默认禁止,需 CEO 显式开启
+  canCreateProject Boolean @default(false)
+
   // 关联
   cognition          Cognition?
   todoItems          TodoItem[]

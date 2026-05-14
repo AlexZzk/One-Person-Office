@@ -182,6 +182,14 @@ M0.5 删除了 3 张表（`ProjectDocument / PersonalProjectCopy / PersonalDocum
 - **M1 推迟**：`IdleLoopService.scanTimeouts()` 每轮扫超时 (in_progress 30min / waiting_reply 24h → defer);`cancel_delegate` action 让委派方主动撤销子任务。
 - **未做**: 死锁检测 (todo A 等 B 等 A 链路), 推到 M5。
 
+### M5 优化项（2026-05-12 增量）✅ 已完成
+
+- **M5.1 SOUL 工作台重构**：新 `SoulMarkdownView.vue` 组件,渲染 Markdown + TOC 锚点 + 渲染/原始切换;SOUL 导入 dialog 改成左右分栏(编辑+实时预览)。
+- **M5.2 AI 自主创建项目**:新 `Person.canCreateProject` 权限位 (Prisma schema + 3 服务 types + DTO + mapper);`company.service.createProject` 校验 AI 须 `canCreateProject=true`;execution-cognition prompt 在 `canCreateProject` 时给出 `POST /companies/:id/projects` 的 http-request 模板;EditPersonForm 加权限 switch。
+
+### Project ↔ Repo 重构 ⏳ 待讨论
+当前 Project≈1 个 git 仓的隐含约定与"一个项目多个仓 (frontend/backend/UI/小程序)"的真实需求冲突。CEO 已点名要重新规划,本次未实施,需要先出设计文档讨论。
+
 ### M5+：长期愿景（AI 自我成长） ⏳ 下一步
 
 详见 [`docs/development-roadmap.md`](./development-roadmap.md) §M5+。重点:

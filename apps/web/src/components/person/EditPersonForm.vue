@@ -81,6 +81,18 @@
         <el-input v-model="form.communicationStyle" placeholder="如：简洁直接，喜欢用数据说话" />
       </el-form-item>
 
+      <!-- M5.2: AI 自主创建项目权限 (仅 AI Person 显示) -->
+      <template v-if="props.person.cognitiveType === 'AI'">
+        <div class="form-section-title" style="margin-top: var(--space-4)">权限</div>
+        <el-form-item label="允许自主创建公司项目">
+          <el-switch v-model="form.canCreateProject" />
+          <div class="form-help-text">
+            开启后,该 AI 可在收到"开新项目"类任务时自行调用 API 创建项目,
+            自动初始化 git bare 仓和共享空间。默认关闭,避免误建。
+          </div>
+        </el-form-item>
+      </template>
+
       <div class="form-actions">
         <el-button type="primary" :loading="saving" @click="handleSave">保存修改</el-button>
       </div>
@@ -116,16 +128,18 @@ const form = ref({
   personality: [] as string[],
   values: [] as string[],
   communicationStyle: '',
+  canCreateProject: false,
 })
 
 watchEffect(() => {
   form.value.name               = props.person.identity.name
   form.value.role               = props.person.identity.role
-  form.value.department         = props.person.identity.department ?? ''
+  form.value.department         = (props.person.identity as any).department ?? ''
   form.value.backstory          = props.person.soul.backstory ?? ''
   form.value.personality        = [...props.person.soul.personality]
   form.value.values             = [...props.person.soul.values]
   form.value.communicationStyle = props.person.soul.communicationStyle ?? ''
+  form.value.canCreateProject   = (props.person as any).canCreateProject ?? false
 })
 
 async function handleSave() {
@@ -136,13 +150,15 @@ async function handleSave() {
         name: form.value.name,
         role: form.value.role,
         department: form.value.department || undefined,
-      },
+      } as any,
       soul: {
         backstory: form.value.backstory || undefined,
         personality: form.value.personality,
         values: form.value.values,
         communicationStyle: form.value.communicationStyle || undefined,
       },
+      // M5.2: 仅对 AI Person 保存此字段;HUMAN 即使前端没传也无副作用
+      ...(props.person.cognitiveType === 'AI' && { canCreateProject: form.value.canCreateProject }),
     })
     ElMessage.success('已保存')
     emit('updated')
@@ -212,5 +228,12 @@ function addValue() {
   display: flex;
   justify-content: flex-end;
   margin-top: var(--space-4);
+}
+
+.form-help-text {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+  line-height: 1.4;
 }
 </style>

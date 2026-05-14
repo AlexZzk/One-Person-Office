@@ -165,4 +165,9 @@ export class UpdatePersonDto {
   @IsOptional()
   @IsBoolean()
   reflectionEnabled?: boolean
+
+  /** M5.2: 是否允许该 AI Person 自主创建公司项目 */
+  @IsOptional()
+  @IsBoolean()
+  canCreateProject?: boolean
 }

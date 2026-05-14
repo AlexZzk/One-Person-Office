@@ -507,6 +507,16 @@ export class CompanyService {
   async createProject(companyId: string, dto: CreateProjectDto) {
     await this.assertExists(companyId)
     await this.assertPersonExists(dto.createdByPersonId)
+
+    // M5.2: AI 自主创建项目需 canCreateProject=true;人类无限制
+    const creator = await this.store.findPerson(dto.createdByPersonId)
+    if (creator && creator.cognitiveType !== 'HUMAN' && !(creator as any).canCreateProject) {
+      throw new ConflictException(
+        `Person "${creator.name}" is not authorized to create projects. ` +
+        `Ask CEO to enable canCreateProject for this person.`,
+      )
+    }
+
     const project = await this.store.createProject({ companyId, name: dto.name, description: dto.description, createdByPersonId: dto.createdByPersonId })
     // 创建项目时，在 share/{projectName}/ 下 git init --bare
     const root = await this.getCompanyWorkspaceRoot(companyId)

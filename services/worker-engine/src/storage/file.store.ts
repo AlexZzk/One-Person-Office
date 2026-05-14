@@ -137,7 +137,7 @@ export class FileStore extends IStore {
       currentActivity: null, isOnline: false, lastSeenAt: null,
       locationX: null, locationY: null, locationRoomId: null,
       episodicMemoryNs: null, semanticMemoryNs: null,
-      memoryEnabled: false,
+      memoryEnabled: false, canCreateProject: false,
       reflectionEnabled: false,
       createdAt: now, updatedAt: now,
     }
