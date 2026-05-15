@@ -12,6 +12,7 @@ import {
 import { RequirementService } from './requirement.service'
 import {
   CreateRequirementDto,
+  DispatchRequirementDto,
   ListRequirementsQueryDto,
   UpdateRequirementDto,
 } from './dto/requirement.dto'
@@ -48,5 +49,17 @@ export class RequirementController {
   @HttpCode(204)
   remove(@Param('companyId') companyId: string, @Param('id') id: string) {
     return this.requirementService.remove(companyId, id)
+  }
+
+  /** POST /companies/:companyId/requirements/:id/dispatch — 派工到 assignee */
+  @Post(':id/dispatch')
+  dispatch(
+    @Param('companyId') companyId: string,
+    @Param('id') id: string,
+    @Body() dto: DispatchRequirementDto,
+  ) {
+    return this.requirementService.dispatchTodo(companyId, id, {
+      dispatchedByPersonId: dto.dispatchedByPersonId,
+    })
   }
 }

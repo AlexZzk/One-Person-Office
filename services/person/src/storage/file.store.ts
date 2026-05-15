@@ -251,6 +251,7 @@ export class FileStore extends IStore {
     personId: string; title: string; description?: string; priority: number;
     status: string; sourceType: string; sourceId?: string; sourcePersonId?: string | null;
     chatId?: string | null; sessionId?: string | null; projectId?: string | null;
+    requirementId?: string | null; codeRepoId?: string | null;
     parentTodoId?: string | null; delegatedByPersonId?: string | null;
     waitingForTodoIds?: string; blockedReason?: string | null; blockedDetail?: string | null;
     interruptable: boolean; dueAt?: Date | null; waitingChatId?: string | null
@@ -258,6 +259,7 @@ export class FileStore extends IStore {
     const todo = {
       id: this.id(), description: null, sourceId: null, sourcePersonId: null, dueAt: null,
       chatId: null, sessionId: null, projectId: null,
+      requirementId: null, codeRepoId: null,
       // M1: 委派树字段默认值
       parentTodoId: null, delegatedByPersonId: null, waitingForTodoIds: '[]',
       blockedReason: null, blockedDetail: null,

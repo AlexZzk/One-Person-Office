@@ -771,10 +771,19 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <div style="display:flex; justify-content:space-between; width:100%">
-          <el-button v-if="editingRequirement" type="danger" text @click="handleDeleteRequirement">删除</el-button>
-          <span v-else />
+        <div style="display:flex; justify-content:space-between; width:100%; align-items:center">
           <div>
+            <el-button v-if="editingRequirement" type="danger" text @click="handleDeleteRequirement">删除</el-button>
+          </div>
+          <div style="display:flex; gap:8px; align-items:center">
+            <el-button
+              v-if="editingRequirement && requirementForm.assigneePersonId"
+              :loading="dispatchingRequirement"
+              type="success"
+              plain
+              @click="handleDispatchRequirement"
+              title="生成一条 todo 给负责人, 携带需求 + 代码仓上下文"
+            >派工到负责人</el-button>
             <el-button @click="showRequirementDialog = false">取消</el-button>
             <el-button type="primary" :loading="savingRequirement" :disabled="!requirementForm.title.trim()"
               @click="handleSaveRequirement">{{ editingRequirement ? '保存' : '创建' }}</el-button>
@@ -855,7 +864,7 @@ import type { ArchiveDetailDTO, ArchiveSearchHit } from '@/api/companies'
 import { listCodeRepos, createCodeRepo, deleteCodeRepo, listProjectRepos, addProjectRepo, removeProjectRepo } from '@/api/companies'
 import type { CodeRepoDTO, ProjectRepoLinkDTO } from '@/api/companies'
 import {
-  createRequirement, listRequirements, updateRequirement, deleteRequirement,
+  createRequirement, listRequirements, updateRequirement, deleteRequirement, dispatchRequirement,
   REQUIREMENT_STATUSES, REQUIREMENT_STATUS_META,
 } from '@/api/requirements'
 import type { RequirementDTO, RequirementStatus } from '@/api/requirements'
@@ -1004,6 +1013,7 @@ const loadingProjectRequirements = ref(false)
 
 const showRequirementDialog = ref(false)
 const savingRequirement = ref(false)
+const dispatchingRequirement = ref(false)
 const editingRequirement = ref<RequirementDTO | null>(null)
 const requirementForm = ref<{
   title: string
@@ -1463,6 +1473,53 @@ async function handleDeleteRequirement() {
   } catch (err: any) {
     ElMessage.error(err?.response?.data?.message ?? '删除需求失败')
   }
+}
+
+async function handleDispatchRequirement() {
+  if (!editingRequirement.value || !company.value) return
+  const personId = identityStore.personId
+  if (!personId) {
+    ElMessage.warning('请先在身份切换里选一个公司成员')
+    return
+  }
+  if (!editingRequirement.value.assigneePersonId) {
+    ElMessage.warning('请先指定负责人再派工')
+    return
+  }
+  // 若 dialog 里改过 assignee/codeRepo/project, 先保存再派
+  if (requirementFormHasUnsavedChanges()) {
+    try {
+      await ElMessageBox.confirm(
+        '检测到 dialog 内有未保存改动 (负责人 / 关联仓 / 状态等). 派工会用「上次保存的版本」. 建议先点保存. 继续派工？',
+        '未保存改动',
+        { type: 'warning', confirmButtonText: '继续派工', cancelButtonText: '取消' },
+      )
+    } catch { return }
+  }
+  dispatchingRequirement.value = true
+  try {
+    const r = await dispatchRequirement(company.value.id, editingRequirement.value.id, personId)
+    if (r.deduplicated) ElMessage.info(`该需求已有未完成 todo (id=${r.todoId.slice(0, 8)}), 未重复派工`)
+    else ElMessage.success(`已派工 (todo=${r.todoId.slice(0, 8)})`)
+  } catch (err: any) {
+    ElMessage.error(err?.response?.data?.message ?? '派工失败')
+  } finally {
+    dispatchingRequirement.value = false
+  }
+}
+
+function requirementFormHasUnsavedChanges(): boolean {
+  const e = editingRequirement.value
+  if (!e) return false
+  const f = requirementForm.value
+  return (
+    e.title !== f.title.trim() ||
+    (e.description ?? '') !== f.description ||
+    e.status !== f.status ||
+    (e.projectId ?? null) !== (f.projectId ?? null) ||
+    (e.codeRepoId ?? null) !== (f.codeRepoId ?? null) ||
+    (e.assigneePersonId ?? null) !== (f.assigneePersonId ?? null)
+  )
 }
 
 // ── name lookup helpers ─────────────────────────────────────────────────

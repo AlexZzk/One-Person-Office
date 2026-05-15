@@ -40,3 +40,8 @@ export class ListRequirementsQueryDto {
   @IsOptional() @IsString() codeRepoId?: string
   @IsOptional() @IsString() assigneePersonId?: string
 }
+
+/** POST /companies/:cid/requirements/:rid/dispatch — 派工到 assignee */
+export class DispatchRequirementDto {
+  @IsString() dispatchedByPersonId!: string
+}

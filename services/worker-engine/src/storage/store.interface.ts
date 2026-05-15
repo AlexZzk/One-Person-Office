@@ -86,6 +86,9 @@ export abstract class IStore {
     chatId?: string | null
     sessionId?: string | null
     projectId?: string | null
+    // M5.3: 需求 + 代码仓 (任务真正在哪干活)
+    requirementId?: string | null
+    codeRepoId?: string | null
     // M1: 委派树
     parentTodoId?: string | null
     delegatedByPersonId?: string | null

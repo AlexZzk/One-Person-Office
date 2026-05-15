@@ -129,6 +129,58 @@ export class RequirementService {
     this.logger.log(`[Requirement] deleted id=${id}`)
   }
 
+  /**
+   * 派工: 给需求的 assignee 生成一个 todo, 携带 requirementId / codeRepoId / projectId.
+   * worker-engine 的 loadWorkspaceContext 会按这些 id 把任务锁到正确的代码仓.
+   *
+   * 幂等保护: 已有同一 (requirementId, assigneePersonId, status=pending|in_progress)
+   *           的 todo 时直接返回该 todo, 不重复派.
+   */
+  async dispatchTodo(companyId: string, id: string, opts: { dispatchedByPersonId: string }) {
+    const req = await this.assertRequirementInCompany(companyId, id)
+    if (!req.assigneePersonId) {
+      throw new ConflictException(`Requirement ${id} has no assignee; set assigneePersonId first`)
+    }
+    if (req.status === 'done' || req.status === 'cancelled') {
+      throw new ConflictException(`Requirement ${id} is ${req.status}; cannot dispatch new work`)
+    }
+    await this.assertPerson(opts.dispatchedByPersonId)
+    await this.assertPerson(req.assigneePersonId)
+
+    // 幂等: 检查已有 pending/in_progress 同需求 todo
+    const existing = await this.store.findTodos(req.assigneePersonId).catch(() => [])
+    const dup = existing.find(t =>
+      (t as any).requirementId === req.id &&
+      (t.status === 'pending' || t.status === 'in_progress' || t.status === 'waiting_for_subtasks'),
+    )
+    if (dup) {
+      this.logger.log(`[Requirement] dispatch: dedup hit todo=${dup.id} for requirement=${req.id}`)
+      return { todoId: dup.id, deduplicated: true }
+    }
+
+    const todo = await this.store.createTodo({
+      personId: req.assigneePersonId,
+      title: req.title,
+      description: req.description ?? undefined,
+      priority: 50,
+      status: 'pending',
+      sourceType: 'REQUIREMENT',
+      sourceId: req.id,
+      sourcePersonId: opts.dispatchedByPersonId,
+      projectId: req.projectId ?? null,
+      requirementId: req.id,
+      codeRepoId: req.codeRepoId ?? null,
+      interruptable: true,
+      dueAt: null,
+    })
+    this.logger.log(
+      `[Requirement] dispatched todo=${todo.id} for requirement=${req.id} ` +
+      `assignee=${req.assigneePersonId} project=${req.projectId ?? '(standalone)'} ` +
+      `repo=${req.codeRepoId ?? '-'}`,
+    )
+    return { todoId: todo.id, deduplicated: false }
+  }
+
   // ─── helpers ──────────────────────────────────────────────────────────────
 
   private async assertCompany(companyId: string) {

@@ -842,6 +842,10 @@ export class ExecutorService {
       sourceType: 'SELF',
       sourceId: todo.id,
       sourcePersonId: todo.sourcePersonId,
+      // M5.3: 自分裂的子任务继承父任务的项目/需求/代码仓
+      projectId: todo.projectId,
+      requirementId: (todo as any).requirementId ?? null,
+      codeRepoId: (todo as any).codeRepoId ?? null,
       interruptable: true,
       dueAt: null,
     })
@@ -906,6 +910,9 @@ export class ExecutorService {
       chatId: todo.chatId,
       sessionId: todo.sessionId,
       projectId: todo.projectId,
+      // M5.3: 继承需求 + 代码仓上下文 (子任务在同一个仓里干活)
+      requirementId: (todo as any).requirementId ?? null,
+      codeRepoId: (todo as any).codeRepoId ?? null,
       // M1 委派树
       parentTodoId: todo.id,
       delegatedByPersonId: person.id,
