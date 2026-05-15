@@ -189,6 +189,7 @@ export class PrismaStore extends IStore {
     personId: string; title: string; description?: string; priority: number;
     status: string; sourceType: string; sourceId?: string; sourcePersonId?: string | null;
     chatId?: string | null; sessionId?: string | null; projectId?: string | null;
+    requirementId?: string | null; codeRepoId?: string | null;
     parentTodoId?: string | null; delegatedByPersonId?: string | null;
     waitingForTodoIds?: string; blockedReason?: string | null; blockedDetail?: string | null;
     interruptable: boolean; dueAt?: Date | null; waitingChatId?: string | null

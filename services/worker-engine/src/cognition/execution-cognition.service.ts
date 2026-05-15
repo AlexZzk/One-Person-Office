@@ -77,11 +77,41 @@ export interface WorkspaceContext {
   /**
    * 当前项目的工作副本绝对路径：{workersBasePath}/{projectName}
    *
-   * AI 写文件必须落在此目录下；越界由 file-write handler 强制拒绝（M0.2）。
+   * M5.3 Phase 4 之前 AI 写文件落在这里; Phase 4 起优先用 codeRepoWorkspacePath,
+   * 这里保留为 fallback (老 todo 无 codeRepoId 时仍可工作).
    */
   projectWorkspacePath?: string
-  /** 共享 bare repo 路径：{sharedWorkspacePath}/share/{projectName}（用于 PR 流程引用） */
+  /** 共享 bare repo 路径：{sharedWorkspacePath}/share/{projectName}（旧路径, 兼容用） */
   projectBareRepoPath?: string
+
+  // ── M5.3 Phase 4: 任务真正干活的代码仓 (优先级高于 projectId) ──
+  /** 任务关联的代码仓 ID */
+  codeRepoId?: string
+  /** 代码仓名称 (slug-friendly) */
+  codeRepoName?: string
+  /** 代码仓描述 (供 prompt 注入) */
+  codeRepoDescription?: string
+  /** 代码仓 kind: "standard" | "project" | "archive" */
+  codeRepoKind?: string
+  /**
+   * 代码仓的工作副本绝对路径：{workersBasePath}/{codeRepoName}
+   *
+   * Phase 4 起这是 AI 写文件的目标位置, file-write 沙箱锁定到此目录.
+   * codeRepoId 缺失时回退到 projectWorkspacePath (老路径).
+   */
+  codeRepoWorkspacePath?: string
+  /** 共享 bare repo 路径 (从 CodeRepo.bareRepoPath 字段读出, 通常是 share/repos/{name}/) */
+  codeRepoBareRepoPath?: string
+
+  // ── M5.3 Phase 4: 任务关联的需求 (业务上下文, 供 prompt 注入) ──
+  /** 任务关联的需求 ID */
+  requirementId?: string
+  /** 需求标题 (一句话) */
+  requirementTitle?: string
+  /** 需求详细描述 (markdown, 用作 prompt 上下文) */
+  requirementDescription?: string
+  /** 需求当前状态: planning / developing / reviewing / testing / done / cancelled */
+  requirementStatus?: string
 }
 
 @Injectable()
@@ -404,45 +434,83 @@ export class ExecutionCognitionService {
       lines.push(`Your branch name: ${ws.branch}`)
       lines.push('')
 
-      if (ws.projectId && ws.projectWorkspacePath) {
-        // M0.1: 任务关联了项目 — 给出明确的工作目录,不再让 AI 自选项目
-        lines.push('━━━ Current Task Project (BOUND) ━━━')
-        lines.push(`Project: "${ws.projectName}" (ID: ${ws.projectId})`)
-        if (ws.projectDescription) lines.push(`Project description: ${ws.projectDescription}`)
-        lines.push(`Your project workspace path: ${ws.projectWorkspacePath}`)
-        lines.push(`Project shared bare repo: ${ws.projectBareRepoPath}`)
+      // M5.3 Phase 4: 写文件的根目录优先 codeRepoWorkspacePath, 没解析到 codeRepo 才回退老路径
+      const writeRoot = ws.codeRepoWorkspacePath ?? ws.projectWorkspacePath
+      if (writeRoot) {
+        lines.push('━━━ Current Task Context (BOUND) ━━━')
+
+        // 需求 (业务上下文)
+        if (ws.requirementId) {
+          lines.push(`Requirement: "${ws.requirementTitle}" (ID: ${ws.requirementId}, status: ${ws.requirementStatus})`)
+          if (ws.requirementDescription) {
+            lines.push('Requirement details:')
+            for (const line of ws.requirementDescription.split('\n').slice(0, 30)) lines.push(`  ${line}`)
+          }
+          lines.push('')
+        }
+
+        // 项目 (业务归属)
+        if (ws.projectId && ws.projectName) {
+          lines.push(`Project: "${ws.projectName}" (ID: ${ws.projectId})`)
+          if (ws.projectDescription) lines.push(`Project description: ${ws.projectDescription}`)
+        } else if (ws.requirementId) {
+          lines.push('Project: (standalone — this requirement is not tied to a specific project)')
+        }
+
+        // 代码仓 (干活在哪)
+        if (ws.codeRepoId && ws.codeRepoName) {
+          lines.push(`Code repo: "${ws.codeRepoName}" (ID: ${ws.codeRepoId}, kind: ${ws.codeRepoKind})`)
+          if (ws.codeRepoDescription) lines.push(`Repo description: ${ws.codeRepoDescription}`)
+          lines.push(`Your workspace copy: ${ws.codeRepoWorkspacePath}`)
+          lines.push(`Shared bare repo: ${ws.codeRepoBareRepoPath}`)
+        } else {
+          // 老路径回退
+          lines.push(`Your project workspace path: ${ws.projectWorkspacePath}`)
+          lines.push(`Project shared bare repo: ${ws.projectBareRepoPath}`)
+        }
         lines.push('')
-        lines.push('IMPORTANT: This task is BOUND to the project above. You MUST work inside')
-        lines.push(`  ${ws.projectWorkspacePath}/`)
-        lines.push('Do NOT pick a different project. Do NOT write outside this directory.')
+        lines.push('IMPORTANT: This task is BOUND to the context above. You MUST work inside')
+        lines.push(`  ${writeRoot}/`)
+        lines.push('Do NOT pick a different repo. Do NOT write outside this directory.')
         lines.push('')
-        lines.push('━━━ WORKFLOW — Read or Write files within this project ━━━')
+        lines.push('━━━ WORKFLOW — Read or Write files within this repo ━━━')
         lines.push('')
-        lines.push('READ existing project files (M0.5: 走 git 工作副本,而非旧的 /documents API):')
-        lines.push(`  • 列出文件: <execution>{"action":"use_tool","toolId":"http-request","input":{"url":"${ws.companyServiceUrl}/companies/${ws.companyId}/projects/${ws.projectId}/files?personId=${person.id}","method":"GET"}}</execution>`)
-        lines.push(`  • 读单个文件: <execution>{"action":"use_tool","toolId":"http-request","input":{"url":"${ws.companyServiceUrl}/companies/${ws.companyId}/projects/${ws.projectId}/file?personId=${person.id}&path=README.md","method":"GET"}}</execution>`)
-        lines.push('  ✓ list 返回 { entries: [{name, type, path, size, modifiedAt}] };read 返回 { path, content }')
-        lines.push('  ✗ 不要用 shell-runner 读文件 — 用上面的 HTTP API。')
+
+        // 读文件 API 路径目前仍是 /projects/:pid/files (Phase 4 暂未切, 兼容)
+        if (ws.projectId) {
+          lines.push('READ existing files (走 git 工作副本):')
+          lines.push(`  • 列文件: <execution>{"action":"use_tool","toolId":"http-request","input":{"url":"${ws.companyServiceUrl}/companies/${ws.companyId}/projects/${ws.projectId}/files?personId=${person.id}","method":"GET"}}</execution>`)
+          lines.push(`  • 读单文件: <execution>{"action":"use_tool","toolId":"http-request","input":{"url":"${ws.companyServiceUrl}/companies/${ws.companyId}/projects/${ws.projectId}/file?personId=${person.id}&path=README.md","method":"GET"}}</execution>`)
+          lines.push('  ✓ list 返回 { entries: [{name, type, path, size, modifiedAt}] };read 返回 { path, content }')
+          lines.push('  ✗ 不要用 shell-runner 读文件 — 用上面的 HTTP API。')
+          lines.push('')
+        }
+
+        lines.push('WRITE files (your repo workspace has already been cloned for you):')
+        lines.push(`  Your repo workspace is READY at: ${writeRoot}`)
+        lines.push('  (worker engine 在任务开始前自动 clone 共享 bare repo 到你的工作副本;')
+        lines.push('   你不需要再调任何 "ensure-local" / clone API.)')
         lines.push('')
-        lines.push('WRITE files (your project workspace has already been cloned for you):')
-        lines.push(`  Your project workspace is READY at: ${ws.projectWorkspacePath}`)
-        lines.push('  (M0.3: the worker engine auto-clones the project before this task runs;')
-        lines.push('   you do NOT need to call any "ensure-local" / clone API yourself.)')
-        lines.push('')
-        lines.push(`  STEP 1 — Write files via the file-write tool to ${ws.projectWorkspacePath}/<filename>:`)
-        lines.push(`    <execution>{"action":"use_tool","toolId":"file-write","input":{"filePath":"${ws.projectWorkspacePath}/<filename>","content":"<full file content>"}}</execution>`)
+        lines.push(`  STEP 1 — Write files via the file-write tool to ${writeRoot}/<filename>:`)
+        lines.push(`    <execution>{"action":"use_tool","toolId":"file-write","input":{"filePath":"${writeRoot}/<filename>","content":"<full file content>"}}</execution>`)
         lines.push('    • One file-write call per file. Include the COMPLETE file content.')
-        lines.push('    • file-write rejects any path outside your project workspace path (M0.2 sandbox).')
-        lines.push('  STEP 2 — Submit changes via workspace-pr (this performs git add/commit/push and creates PR record):')
-        lines.push('    <execution>{"action":"use_tool","toolId":"workspace-pr","input":{"commitMessage":"<short commit msg>","summary":"<what changed and why>"}}</execution>')
-        lines.push('  STEP 3 — Complete with 1-3 sentence natural-language summary:')
-        lines.push('    <execution>{"action":"complete","result":"<short summary of what you wrote and submitted>"}</execution>')
+        lines.push('    • file-write rejects any path outside your repo workspace (沙箱).')
+        if (ws.projectId) {
+          lines.push('  STEP 2 — Submit changes via workspace-pr (执行 git add/commit/push 并建 PR 记录):')
+          lines.push('    <execution>{"action":"use_tool","toolId":"workspace-pr","input":{"commitMessage":"<short commit msg>","summary":"<what changed and why>"}}</execution>')
+          lines.push('  STEP 3 — Complete with 1-3 sentence natural-language summary:')
+          lines.push('    <execution>{"action":"complete","result":"<short summary of what you wrote and submitted>"}</execution>')
+        } else {
+          // 没有项目归属 (standalone requirement): PR 流程当前仍依赖 projectId, 跳 STEP 2
+          lines.push('  STEP 2 — Complete with 1-3 sentence summary (this requirement is standalone, no PR submission):')
+          lines.push('    <execution>{"action":"complete","result":"<short summary of what you wrote>"}</execution>')
+        }
         lines.push('')
         lines.push('CRITICAL RULES:')
-        lines.push(`  ✗ NEVER write files outside ${ws.projectWorkspacePath}/`)
+        lines.push(`  ✗ NEVER write files outside ${writeRoot}/`)
         lines.push('  ✗ NEVER use shell-runner to write files — always use file-write.')
         lines.push('  ✗ NEVER output "complete" if any STEP result starts with TOOL_FAILED.')
-        lines.push('  ✓ The project workspace is already bound by this task — do NOT pick another project.')
+        lines.push('  ✓ The repo workspace is already bound by this task — do NOT pick another repo.')
       } else {
         // M0.1: 任务无项目（闲聊 / 提醒 / 咨询类） — 不给文件操作指引,避免误用
         lines.push('━━━ This task is NOT bound to a project ━━━')

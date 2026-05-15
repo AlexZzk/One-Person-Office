@@ -250,6 +250,7 @@ export class FileStore extends IStore {
     personId: string; title: string; description?: string; priority: number;
     status: string; sourceType: string; sourceId?: string; sourcePersonId?: string | null;
     chatId?: string | null; sessionId?: string | null; projectId?: string | null;
+    requirementId?: string | null; codeRepoId?: string | null;
     parentTodoId?: string | null; delegatedByPersonId?: string | null;
     waitingForTodoIds?: string; blockedReason?: string | null; blockedDetail?: string | null;
     interruptable: boolean; dueAt?: Date | null; waitingChatId?: string | null
@@ -257,6 +258,7 @@ export class FileStore extends IStore {
     const todo = {
       id: this.id(), description: null, sourceId: null, sourcePersonId: null, dueAt: null,
       chatId: null, sessionId: null, projectId: null,
+      requirementId: null, codeRepoId: null,
       parentTodoId: null, delegatedByPersonId: null, waitingForTodoIds: '[]',
       blockedReason: null, blockedDetail: null,
       startedAt: null, completedAt: null, waitingChatId: null, ...data, createdAt: this.now(),
@@ -340,6 +342,22 @@ export class FileStore extends IStore {
     const p = projects[id]
     if (!p) return null
     return { id: p.id, name: p.name, description: p.description ?? null, companyId: p.companyId }
+  }
+
+  /** M5.3 Phase 4: CodeRepo / ProjectRepo / Requirement 只读 (FileStore 走旧 JSON 不支持新表, 直接返回空). */
+  async findCodeRepo(id: string) {
+    const all = (this.data as any).codeRepos ?? {}
+    return all[id] ?? null
+  }
+
+  async findProjectRepos(projectId: string) {
+    const all = (this.data as any).projectRepos ?? {}
+    return Object.values(all).filter((r: any) => r?.projectId === projectId) as any
+  }
+
+  async findRequirement(id: string) {
+    const all = (this.data as any).requirements ?? {}
+    return all[id] ?? null
   }
 
   // ── CompanyMember ──────────────────────────────────────────────────────────

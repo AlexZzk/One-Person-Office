@@ -112,12 +112,12 @@ export class ExecutorService {
     const resumedWithReply = await this.loadResumedReply(person.id, todo)
 
     // ── 加载 workspace 上下文（给编码任务提供 workspace 路径、API 端点等）
-    // M0.1: 由 todo.projectId 驱动定位项目；无项目则只给基础工作空间
+    // M5.3 Phase 4: 优先 codeRepoId → requirementId → projectId 解析
     const workspace = await this.loadWorkspaceContext(person, todo)
 
-    // M0.3: 任务有 project 绑定时,执行前自动 clone 副本（幂等）。
-    // 失败 → defer 当前 todo,通知委派方,避免后续 file-write 在不存在/非 git 的目录上踩坑
-    if (workspace?.projectId) {
+    // 任务有代码仓 / 项目绑定时,执行前自动 clone 副本 (幂等).
+    // 失败 → defer 当前 todo, 通知委派方
+    if (workspace?.codeRepoId || workspace?.projectId) {
       const cloneOk = await this.ensureProjectClone(workspace, person, todo)
       if (!cloneOk) return
     }
@@ -534,22 +534,24 @@ export class ExecutorService {
     result: string,
     workspace?: WorkspaceContext,
   ): Promise<void> {
-    // M0.8: 项目任务完成前若检测到 git 工作区有变更，自动补一次 workspace-pr 提交，避免“写了文件但没 commit/PR”
-    if (workspace?.projectWorkspacePath && workspace.projectId) {
+    // M0.8 / M5.3 Phase 4: 任务完成前若 git 工作区有变更, 自动补一次 workspace-pr
+    const autoCommitPath = workspace?.codeRepoWorkspacePath ?? workspace?.projectWorkspacePath
+    if (autoCommitPath && workspace && (workspace.codeRepoId || workspace.projectId)) {
       try {
-        const { stdout } = await execAsync(`git -C "${workspace.projectWorkspacePath}" status --porcelain`)
+        const { stdout } = await execAsync(`git -C "${autoCommitPath}" status --porcelain`)
         if (stdout.trim()) {
           const autoSummary = this.sanitizeResult(result)
           const autoCommitMsg = `Auto submit: ${todo.title}`.slice(0, 180)
           const prOutput = await this.toolService.executeTool('workspace-pr', {
             personId: person.id,
             input: {
-              workspacePath: workspace.projectWorkspacePath,
+              workspacePath: autoCommitPath,
               branch: workspace.branch,
               commitMessage: autoCommitMsg,
               summary: autoSummary,
               companyId: workspace.companyId,
-              projectId: workspace.projectId,
+              ...(workspace.codeRepoId ? { codeRepoId: workspace.codeRepoId } : {}),
+              ...(workspace.projectId ? { projectId: workspace.projectId } : {}),
               personId: person.id,
               taskId: todo.id,
               targetBranch: 'main',
@@ -751,6 +753,7 @@ export class ExecutorService {
     }
 
     // M0.2: 沙箱注入(file-write 专属;其他工具不受影响)
+    // M5.3 Phase 4: 优先 codeRepoWorkspacePath; 退而 projectWorkspacePath; 最后 _local fallback
     let input: Record<string, unknown> = { ...(action.input ?? {}) }
     if (action.toolId === 'file-write') {
       // 不允许 LLM 自己设置 _workspaceRoot;一律由执行器覆盖
@@ -758,7 +761,10 @@ export class ExecutorService {
       const fallbackLocalRoot = workspace?.workersBasePath
         ? `${workspace.workersBasePath}/_local/${this.toSlug(todo.title || 'task')}`
         : null
-      const writeRoot = workspace?.projectWorkspacePath ?? fallbackLocalRoot
+      const writeRoot =
+        workspace?.codeRepoWorkspacePath
+        ?? workspace?.projectWorkspacePath
+        ?? fallbackLocalRoot
       if (!writeRoot) {
         this.logger.warn(`[Executor] use_tool BLOCKED file-write without workspace root person=${person.name}`)
         return 'TOOL_FAILED: file-write requires a workspace root, but no company workspace is available for this person.'
@@ -766,16 +772,18 @@ export class ExecutorService {
       input._workspaceRoot = writeRoot
     }
 
-    // M0.7: workspace-pr 关键参数由执行器注入，避免 LLM 漏填导致 PR 在页面不可检索
+    // M0.7 / M5.3 Phase 4: workspace-pr 关键参数由执行器注入
     if (action.toolId === 'workspace-pr' && workspace) {
-      input.workspacePath = workspace.projectWorkspacePath ?? input.workspacePath
+      input.workspacePath =
+        workspace.codeRepoWorkspacePath
+        ?? workspace.projectWorkspacePath
+        ?? input.workspacePath
       input.companyId = workspace.companyId
+      if (workspace.codeRepoId) input.codeRepoId = workspace.codeRepoId
       if (workspace.projectId) input.projectId = workspace.projectId
       input.personId = person.id
-      if (!input.targetBranch) input.targetBranch = 'main'
-      // 若模型未显式给 branch，默认使用当前 person 分支（与 clone 工作流一致）
+      if (!input.targetBranch) input.targetBranch = workspace.codeRepoBareRepoPath ? 'main' : 'main'
       if (!input.branch && workspace.branch) input.branch = workspace.branch
-      // 让 company 侧 PR 记录可追踪到 todo（便于页面按任务过滤）
       if (!input.taskId && todo.id) input.taskId = todo.id
     }
 
@@ -834,6 +842,10 @@ export class ExecutorService {
       sourceType: 'SELF',
       sourceId: todo.id,
       sourcePersonId: todo.sourcePersonId,
+      // M5.3: 自分裂的子任务继承父任务的项目/需求/代码仓
+      projectId: todo.projectId,
+      requirementId: (todo as any).requirementId ?? null,
+      codeRepoId: (todo as any).codeRepoId ?? null,
       interruptable: true,
       dueAt: null,
     })
@@ -898,6 +910,9 @@ export class ExecutorService {
       chatId: todo.chatId,
       sessionId: todo.sessionId,
       projectId: todo.projectId,
+      // M5.3: 继承需求 + 代码仓上下文 (子任务在同一个仓里干活)
+      requirementId: (todo as any).requirementId ?? null,
+      codeRepoId: (todo as any).codeRepoId ?? null,
       // M1 委派树
       parentTodoId: todo.id,
       delegatedByPersonId: person.id,
@@ -1415,46 +1430,88 @@ export class ExecutorService {
   /**
    * 加载 Person 的 workspace 上下文。
    *
-   * M0.1: 由 todo.projectId 驱动定位当前任务在哪个项目工作。
+   * 由 todo 上的 codeRepoId / requirementId / projectId 解析当前任务工作目录。
    *
-   * 流程：
-   *   1. todo.projectId 有值 → 反查项目 → 用项目所属公司作为上下文 + 注入 projectName/projectWorkspacePath
-   *   2. todo.projectId 为空 → 取 Person 的第一家公司（兼容旧任务）；只给基础 workersBasePath，不给项目路径
-   *   3. Person 不属于任何公司 → 返回 undefined
+   * M5.3 Phase 4: 主键已切到 codeRepoId, 解析优先级:
+   *   1. todo.codeRepoId 直接给出 → 用该仓
+   *   2. todo.requirementId → 反查 Requirement → 用其 codeRepoId (或其 project 的主仓)
+   *   3. todo.projectId (老路径) → 项目的 ProjectRepo 里挑第一个 kind='project' 仓
+   *   4. 都没有 → 取 Person 第一家公司, 试着按任务文本匹配项目 (M0.6)
+   *
+   * 一旦定位到 codeRepo, 工作目录走 share/repos/{repoName}/ + worker/{personId}/{repoName}/.
+   * 兼容老路径: codeRepo 解析不到时仍走旧的 share/{projectName}/.
    */
   private async loadWorkspaceContext(person: DbPersonWithRelations, todo: DbTodo): Promise<WorkspaceContext | undefined> {
     try {
       let companyId: string | null = null
-      let project: { id: string; name: string; description?: string | null } | null = null
+      let project: { id: string; name: string; description?: string | null; companyId?: string } | null = null
+      let codeRepo: import('../storage/types').DbCodeRepo | null = null
+      let requirement: import('../storage/types').DbRequirement | null = null
 
-      // 1. 优先用 todo.projectId 解析项目（直接走 store，与 company-service 共享底层数据）
-      if (todo.projectId) {
-        const found = await this.store.findProject(todo.projectId).catch(() => null)
-        if (found) {
-          project = found
-          companyId = found.companyId
-          // 校验 person 是该公司成员（M0.1 防跨公司污染）
-          const membership = await this.store.findPersonCompanies(person.id).catch(() => [])
-          const isMember = membership.some(m => m.companyId === companyId)
-          if (!isMember) {
-            this.logger.warn(`[Executor] person ${person.id} is not a member of project ${todo.projectId}'s company ${companyId}`)
-            return undefined
+      // 1. 优先 todo.codeRepoId
+      if ((todo as any).codeRepoId) {
+        codeRepo = await this.store.findCodeRepo((todo as any).codeRepoId).catch(() => null)
+        if (codeRepo) companyId = codeRepo.companyId
+      }
+
+      // 2. todo.requirementId
+      if ((todo as any).requirementId) {
+        requirement = await this.store.findRequirement((todo as any).requirementId).catch(() => null)
+        if (requirement) {
+          companyId ??= requirement.companyId
+          // 需求自带 codeRepoId 优先于 project's main repo
+          if (!codeRepo && requirement.codeRepoId) {
+            codeRepo = await this.store.findCodeRepo(requirement.codeRepoId).catch(() => null)
           }
-        } else {
-          this.logger.warn(`[Executor] todo.projectId=${todo.projectId} but project not found`)
+          if (!project && requirement.projectId) {
+            project = await this.store.findProject(requirement.projectId).catch(() => null)
+          }
         }
       }
 
-      // 2. 无 projectId 时回退到 Person 第一家公司（兼容闲聊/提醒类任务）
+      // 3. todo.projectId (老路径, 也用来给 codeRepo 兜底)
+      if (todo.projectId && !project) {
+        project = await this.store.findProject(todo.projectId).catch(() => null)
+        if (project?.companyId) companyId ??= project.companyId
+      }
+
+      // 4. 还没 codeRepo 但有 project → 找项目的 main repo
+      if (!codeRepo && project) {
+        const links = await this.store.findProjectRepos(project.id).catch(() => [])
+        for (const l of links) {
+          const r = await this.store.findCodeRepo(l.codeRepoId).catch(() => null)
+          if (r && r.kind === 'project') { codeRepo = r; break }
+        }
+      }
+
+      // 5. 校验 person 是该公司成员
+      if (companyId) {
+        const membership = await this.store.findPersonCompanies(person.id).catch(() => [])
+        const isMember = membership.some(m => m.companyId === companyId)
+        if (!isMember) {
+          this.logger.warn(`[Executor] person ${person.id} is not a member of company ${companyId}`)
+          return undefined
+        }
+      }
+
+      // 6. 仍无 companyId → 取 Person 第一家公司 (闲聊 / 提醒任务)
       if (!companyId) {
         const memberships = await this.store.findPersonCompanies(person.id)
         if (memberships.length === 0) return undefined
         companyId = memberships[0].companyId
 
-        // M0.6: 若任务未绑定 projectId,尝试从标题/描述里按项目名自动匹配（同公司内）
-        project = await this.tryAutoBindProjectByTaskText(companyId, todo.title, todo.description ?? null)
-        if (project) {
-          this.logger.log(`[Executor] auto-bound project by task text: ${project.name} (${project.id})`)
+        // M0.6: 按任务文本匹配项目
+        if (!project) {
+          project = await this.tryAutoBindProjectByTaskText(companyId, todo.title, todo.description ?? null)
+          if (project) {
+            this.logger.log(`[Executor] auto-bound project by task text: ${project.name} (${project.id})`)
+            // 自动匹配到项目后再补 codeRepo
+            const links = await this.store.findProjectRepos(project.id).catch(() => [])
+            for (const l of links) {
+              const r = await this.store.findCodeRepo(l.codeRepoId).catch(() => null)
+              if (r && r.kind === 'project') { codeRepo = r; break }
+            }
+          }
         }
       }
 
@@ -1475,7 +1532,7 @@ export class ExecutorService {
         companyServiceUrl,
       }
 
-      // 3. 当前任务有项目 → 注入项目工作目录（这是 AI 写文件的目标位置）
+      // 项目上下文 (供 prompt 描述 + 老路径兼容)
       if (project) {
         const safeName = this.sanitizeProjectName(project.name)
         ctx.projectId = project.id
@@ -1483,6 +1540,24 @@ export class ExecutorService {
         ctx.projectDescription = project.description ?? undefined
         ctx.projectWorkspacePath = `${workersBasePath}/${safeName}`
         ctx.projectBareRepoPath = `${workspaceRoot.replace(/\/$/, '')}/share/${safeName}`
+      }
+
+      // M5.3 Phase 4: 代码仓上下文 (主键, 写文件 / PR 都走这里)
+      if (codeRepo) {
+        ctx.codeRepoId = codeRepo.id
+        ctx.codeRepoName = codeRepo.name
+        ctx.codeRepoDescription = codeRepo.description ?? undefined
+        ctx.codeRepoKind = codeRepo.kind
+        ctx.codeRepoWorkspacePath = `${workersBasePath}/${codeRepo.name}`
+        ctx.codeRepoBareRepoPath = codeRepo.bareRepoPath
+      }
+
+      // 需求上下文 (业务说明, 不影响路径)
+      if (requirement) {
+        ctx.requirementId = requirement.id
+        ctx.requirementTitle = requirement.title
+        ctx.requirementDescription = requirement.description ?? undefined
+        ctx.requirementStatus = requirement.status
       }
 
       return ctx
@@ -1538,27 +1613,35 @@ export class ExecutorService {
     person: DbPersonWithRelations,
     todo: DbTodo,
   ): Promise<boolean> {
-    if (!workspace.projectId) return true
+    // M5.3 Phase 4: 若有 codeRepoId 优先 clone 代码仓; 否则回退老 project clone
+    if (!workspace.codeRepoId && !workspace.projectId) return true
     const url = `${workspace.companyServiceUrl}/companies/${workspace.companyId}/workspace/clone`
+    const body = workspace.codeRepoId
+      ? { codeRepoId: workspace.codeRepoId, personId: person.id }
+      : { projectId: workspace.projectId, personId: person.id }
+    const label = workspace.codeRepoId
+      ? `codeRepo=${workspace.codeRepoName}`
+      : `project=${workspace.projectName}`
+    const targetPath = workspace.codeRepoWorkspacePath ?? workspace.projectWorkspacePath
     try {
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId: workspace.projectId, personId: person.id }),
+        body: JSON.stringify(body),
       })
       if (!res.ok) {
         const errText = await res.text().catch(() => '')
         const reason = `clone API returned ${res.status}: ${errText.slice(0, 300)}`
-        this.logger.warn(`[Executor] ensureProjectClone FAILED person=${person.name} project=${workspace.projectName}: ${reason}`)
-        await this.deferTodoWithReason(person, todo, `Failed to prepare project workspace: ${reason}`)
+        this.logger.warn(`[Executor] ensureProjectClone FAILED person=${person.name} ${label}: ${reason}`)
+        await this.deferTodoWithReason(person, todo, `Failed to prepare workspace: ${reason}`)
         return false
       }
-      this.logger.log(`[Executor] ensureProjectClone OK person=${person.name} project=${workspace.projectName} → ${workspace.projectWorkspacePath}`)
+      this.logger.log(`[Executor] ensureProjectClone OK person=${person.name} ${label} → ${targetPath}`)
       return true
     } catch (err: any) {
       const reason = `clone API unreachable: ${err?.message ?? err}`
-      this.logger.warn(`[Executor] ensureProjectClone FAILED person=${person.name} project=${workspace.projectName}: ${reason}`)
-      await this.deferTodoWithReason(person, todo, `Failed to prepare project workspace: ${reason}`)
+      this.logger.warn(`[Executor] ensureProjectClone FAILED person=${person.name} ${label}: ${reason}`)
+      await this.deferTodoWithReason(person, todo, `Failed to prepare workspace: ${reason}`)
       return false
     }
   }

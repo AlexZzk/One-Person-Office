@@ -86,6 +86,9 @@ export abstract class IStore {
     chatId?: string | null
     sessionId?: string | null
     projectId?: string | null
+    // M5.3: 需求 + 代码仓 (任务真正在哪干活)
+    requirementId?: string | null
+    codeRepoId?: string | null
     // M1: 委派树
     parentTodoId?: string | null
     delegatedByPersonId?: string | null
@@ -124,6 +127,11 @@ export abstract class IStore {
 
   /** M0.1: 按 ID 直接反查项目（含 companyId）。worker-engine 解析 todo.projectId 用 */
   abstract findProject(id: string): Promise<{ id: string; name: string; description: string | null; companyId: string } | null>
+
+  // ── M5.3 Phase 4: CodeRepo / ProjectRepo / Requirement (worker-engine 只读) ──
+  abstract findCodeRepo(id: string): Promise<import('./types').DbCodeRepo | null>
+  abstract findProjectRepos(projectId: string): Promise<import('./types').DbProjectRepoLink[]>
+  abstract findRequirement(id: string): Promise<import('./types').DbRequirement | null>
 
   // ── CompanyMember ──────────────────────────────────────────────────────────
   abstract addMember(input: AddMemberInput): Promise<DbCompanyMember>

@@ -183,6 +183,7 @@ export class PrismaStore extends IStore {
     personId: string; title: string; description?: string; priority: number;
     status: string; sourceType: string; sourceId?: string; sourcePersonId?: string | null;
     chatId?: string | null; sessionId?: string | null; projectId?: string | null;
+    requirementId?: string | null; codeRepoId?: string | null;
     parentTodoId?: string | null; delegatedByPersonId?: string | null;
     waitingForTodoIds?: string; blockedReason?: string | null; blockedDetail?: string | null;
     interruptable: boolean; dueAt?: Date | null; waitingChatId?: string | null
@@ -262,6 +263,20 @@ export class PrismaStore extends IStore {
     const p = await this.db.project.findUnique({ where: { id } }) as any
     if (!p) return null
     return { id: p.id, name: p.name, description: p.description ?? null, companyId: p.companyId }
+  }
+
+  // ── M5.3 Phase 4: CodeRepo / ProjectRepo / Requirement (只读) ──────────────
+
+  async findCodeRepo(id: string) {
+    return this.db.codeRepo.findUnique({ where: { id } }) as any
+  }
+
+  async findProjectRepos(projectId: string) {
+    return this.db.projectRepo.findMany({ where: { projectId } }) as any
+  }
+
+  async findRequirement(id: string) {
+    return this.db.requirement.findUnique({ where: { id } }) as any
   }
 
   // ── CompanyMember ──────────────────────────────────────────────────────────

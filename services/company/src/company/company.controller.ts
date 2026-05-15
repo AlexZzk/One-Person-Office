@@ -163,20 +163,24 @@ export class CompanyController {
   }
 
   /**
-   * 确保 Person 的工作空间已 clone（git clone bare repo → workers/<personId>/<projectName>/）
+   * 确保 Person 的工作空间已 clone（git clone bare repo → worker/<personId>/<name>/）
    * POST /companies/:id/workspace/clone
    *
-   * M0.3: 单一 clone 入口。原 POST .../workspace/ensure-local（cp -r 版）已删除。
-   * worker-engine 在执行有 project 的 todo 前会自动调用本接口确保副本就绪。
+   * M5.3 Phase 4: body 接受 { codeRepoId } 或 { projectId } (任一); codeRepoId 优先.
+   *   - codeRepoId: 走 share/repos/{repoName}/, clone 到 worker/{pid}/{repoName}/
+   *   - projectId : 走老路径 share/{projectName}/, clone 到 worker/{pid}/{projectName}/
+   * worker-engine 执行 todo 前会自动调用本接口.
    */
   @Post(':id/workspace/clone')
   @HttpCode(200)
-  ensurePersonWorkspaceClone(
+  async ensurePersonWorkspaceClone(
     @Param('id') id: string,
-    @Body() body: { projectId: string; personId: string },
+    @Body() body: { projectId?: string; codeRepoId?: string; personId: string },
   ) {
-    return this.companyService.ensurePersonWorkspaceClone(id, body.projectId, body.personId)
-      .then(workspacePath => ({ workspacePath }))
+    const workspacePath = body.codeRepoId
+      ? await this.companyService.ensurePersonCodeRepoClone(id, body.codeRepoId, body.personId)
+      : await this.companyService.ensurePersonWorkspaceClone(id, body.projectId!, body.personId)
+    return { workspacePath }
   }
 
   /**
