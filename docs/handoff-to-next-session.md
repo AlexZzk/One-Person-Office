@@ -191,8 +191,9 @@ M0.5 删除了 3 张表（`ProjectDocument / PersonalProjectCopy / PersonalDocum
 
 CEO 确认的模型: `CodeRepo` 公司级仓池 + `Project↔CodeRepo` M:N + 新建 `Requirement` 表 + UI 创建 standalone requirement + PM 点归档自动打 tag。
 
-- ✅ **Phase 1 (本次)**: 设计文档 `docs/architecture/m5-project-repo-design.md` + Prisma schema (CodeRepo / ProjectRepo / Requirement + Project/Todo 扩展) + company-service IStore CRUD 骨架与最小 file/prisma 实现。
-- ⏳ Phase 2: CodeRepo CRUD API + 现有 Project → CodeRepo 数据迁移脚本。
+- ✅ **Phase 1**: 设计文档 `docs/architecture/m5-project-repo-design.md` + Prisma schema (CodeRepo / ProjectRepo / Requirement + Project/Todo 扩展) + company-service IStore CRUD 骨架与最小 file/prisma 实现。
+- ✅ **Phase 2 后端**: CodeRepo CRUD HTTP API (`POST/GET/PATCH/DELETE /companies/:id/code-repos`，支持 `source.type='empty' | 'git-url'` 两种基线)；ProjectRepo M:N 关联 API；createProject 自动配套 `kind='archive'` 的 CodeRepo (存非代码归档物，role='archive')；archive 仓系统专属不可手动 attach/detach。
+- ⏳ Phase 2 前端: Web UI 公司"代码 / 资源仓"tab + 项目详情"关联仓"卡片 + 创建仓向导。
 - ⏳ Phase 3: Requirement CRUD + Web UI (项目内 + standalone 入口)。
 - ⏳ Phase 4: worker-engine WorkspaceContext 主键切到 codeRepoId, file-write / workspace-pr / clone 重新指向 share/repos/{name}/。
 - ⏳ Phase 5: 项目归档自动打 tag + manifest 聚合。

@@ -552,7 +552,7 @@ export interface CreateCodeRepoInput {
   companyId: string
   name: string
   description?: string
-  kind?: 'standard' | 'project'
+  kind?: 'standard' | 'project' | 'archive'
   bareRepoPath: string
   defaultBranch?: string
   createdByPersonId: string

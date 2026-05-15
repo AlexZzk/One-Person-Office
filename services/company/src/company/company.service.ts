@@ -518,7 +518,7 @@ export class CompanyService {
     }
 
     const project = await this.store.createProject({ companyId, name: dto.name, description: dto.description, createdByPersonId: dto.createdByPersonId })
-    // 创建项目时，在 share/{projectName}/ 下 git init --bare
+    // 创建项目时，在 share/{projectName}/ 下 git init --bare (老路径,Phase 4 之前保留)
     const root = await this.getCompanyWorkspaceRoot(companyId)
     if (root) {
       const bareRepoPath = this.deriveBareRepoPath(root, project.name)
@@ -537,7 +537,245 @@ export class CompanyService {
         this.logger.warn(`[Workspace] failed to init bare repo ${bareRepoPath}: ${err.message}`)
       }
     }
+
+    // M5.3 Phase 2: 自动为 Project 配套一个 archive 类型的 CodeRepo,
+    // 用来存非代码归档物 (需求文档 / 合同 / 验收报告等)。
+    // 失败静默,主流程已建好 Project,不能因为 archive 仓挂掉就回滚。
+    void this.autoCreateProjectArchiveRepo(project.id, companyId, project.name, dto.createdByPersonId)
+      .catch(err => this.logger.warn(`[M5.3] autoCreateProjectArchiveRepo failed for project=${project.id}: ${err?.message ?? err}`))
+
     return this.toProjectDto(project, 0)
+  }
+
+  /**
+   * M5.3 Phase 2: 给新项目自动创建归档仓 (kind='archive')。
+   *
+   * 命名: `{projectSlug}-archive` (slug = sanitizeName(project.name))
+   * 路径: `{workspaceRoot}/share/repos/{repoName}/`
+   * 关联: ProjectRepo 自动创建,role='archive'
+   *
+   * 失败容忍: 重复 name / git init 失败 / 关联失败都 warn 后跳过。
+   */
+  private async autoCreateProjectArchiveRepo(
+    projectId: string,
+    companyId: string,
+    projectName: string,
+    createdByPersonId: string,
+  ): Promise<void> {
+    const slug = this.sanitizeName(projectName)
+    const archiveRepoName = `${slug}-archive`
+    const root = await this.getCompanyWorkspaceRoot(companyId)
+    if (!root) {
+      this.logger.warn(`[M5.3] no workspace root for company=${companyId}; skip archive repo`)
+      return
+    }
+    const reposDir = joinPath(root, 'share', 'repos')
+    const bareRepoPath = joinPath(reposDir, archiveRepoName)
+
+    try {
+      await mkdir(reposDir, { recursive: true })
+      const exists = await this.isValidBareRepo(bareRepoPath)
+      if (!exists) {
+        await mkdir(bareRepoPath, { recursive: true })
+        await this.execGit(`git init --bare "${bareRepoPath}"`)
+      }
+      const repo = await this.store.createCodeRepo({
+        companyId, name: archiveRepoName,
+        description: `Auto-created archive repo for project "${projectName}". Stores requirement docs, contracts, design files, test reports, etc.`,
+        kind: 'archive', bareRepoPath, defaultBranch: 'main',
+        createdByPersonId,
+      })
+      await this.store.addProjectRepo(projectId, repo.id, 'archive')
+      this.logger.log(`[M5.3] auto-created archive repo "${archiveRepoName}" for project=${projectId}`)
+    } catch (err: any) {
+      // 重名 / unique 冲突也走这里,不影响主流程
+      this.logger.warn(`[M5.3] failed to auto-create archive repo "${archiveRepoName}": ${err?.message ?? err}`)
+    }
+  }
+
+  // ─── M5.3: CodeRepo CRUD ────────────────────────────────────────────────
+
+  async createCodeRepo(companyId: string, dto: import('./dto/code-repo.dto').CreateCodeRepoDto) {
+    await this.assertExists(companyId)
+    await this.assertPersonExists(dto.createdByPersonId)
+
+    // M5.2 与 createProject 一致: AI 创建仓也需 canCreateProject 权限 (复用同一权限位,因为仓和项目是同维度的创建动作)
+    const creator = await this.store.findPerson(dto.createdByPersonId)
+    if (creator && creator.cognitiveType !== 'HUMAN' && !(creator as any).canCreateProject) {
+      throw new ConflictException(
+        `Person "${creator.name}" is not authorized to create code repos. ` +
+        `Ask CEO to enable canCreateProject for this person.`,
+      )
+    }
+
+    const root = await this.getCompanyWorkspaceRoot(companyId)
+    if (!root) {
+      throw new ConflictException(`Company ${companyId} has no workspace root configured; cannot create code repo`)
+    }
+    const reposDir = joinPath(root, 'share', 'repos')
+    const safeName = this.sanitizeName(dto.name)
+    if (safeName !== dto.name) {
+      throw new ConflictException(`Repo name "${dto.name}" contains illegal chars after sanitize: ${safeName}`)
+    }
+    const bareRepoPath = joinPath(reposDir, safeName)
+
+    // 物理初始化 bare repo
+    await mkdir(reposDir, { recursive: true })
+    const source = dto.source ?? { type: 'empty' as const }
+
+    try {
+      const alreadyValid = await this.isValidBareRepo(bareRepoPath)
+      if (alreadyValid) {
+        // 目录已存在且是合法 bare → 仅幂等创建 DB 记录 (例如:迁移老数据后再调 createCodeRepo 不冲突)
+        this.logger.log(`[CodeRepo] bare repo already exists at ${bareRepoPath}, reuse`)
+      } else if (source.type === 'empty') {
+        await mkdir(bareRepoPath, { recursive: true })
+        await this.execGit(`git init --bare "${bareRepoPath}"`)
+        this.logger.log(`[CodeRepo] git init --bare: ${bareRepoPath}`)
+      } else if (source.type === 'git-url') {
+        const url = (source as any).url as string
+        if (!url || typeof url !== 'string') {
+          throw new ConflictException(`source.url is required for source.type='git-url'`)
+        }
+        // git clone --mirror 把远程仓 mirror 到 bare 形态;支持 https+token / ssh
+        // 注意: URL 已含凭据时不要落日志
+        const safeLogUrl = url.replace(/(:\/\/)[^@]+@/, '$1<redacted>@')
+        this.logger.log(`[CodeRepo] git clone --mirror ${safeLogUrl} → ${bareRepoPath}`)
+        await this.execGit(`git clone --mirror "${url}" "${bareRepoPath}"`)
+      } else {
+        throw new ConflictException(`Unsupported source.type: ${(source as any)?.type}`)
+      }
+    } catch (err: any) {
+      // 物理初始化失败 → 清理可能残留的空目录,抛出原因
+      this.logger.warn(`[CodeRepo] init failed for ${bareRepoPath}: ${err?.message}`)
+      throw new ConflictException(`Failed to initialize repo: ${err?.message}`)
+    }
+
+    const repo = await this.store.createCodeRepo({
+      companyId,
+      name: dto.name,
+      description: dto.description,
+      kind: dto.kind ?? 'project',
+      bareRepoPath,
+      defaultBranch: dto.defaultBranch ?? 'main',
+      createdByPersonId: dto.createdByPersonId,
+    })
+    return this.toCodeRepoDto(repo)
+  }
+
+  async listCodeRepos(companyId: string, filter?: { kind?: string; status?: string }) {
+    await this.assertExists(companyId)
+    const rows = await this.store.findCodeReposByCompany(companyId, filter)
+    return rows.map(r => this.toCodeRepoDto(r))
+  }
+
+  async getCodeRepo(companyId: string, repoId: string) {
+    await this.assertExists(companyId)
+    const repo = await this.assertCodeRepoBelongsToCompany(companyId, repoId)
+    return this.toCodeRepoDto(repo)
+  }
+
+  async updateCodeRepo(companyId: string, repoId: string, dto: import('./dto/code-repo.dto').UpdateCodeRepoDto) {
+    await this.assertExists(companyId)
+    await this.assertCodeRepoBelongsToCompany(companyId, repoId)
+    const updated = await this.store.updateCodeRepo(repoId, {
+      ...(dto.name !== undefined && { name: dto.name }),
+      ...(dto.description !== undefined && { description: dto.description }),
+      ...(dto.kind !== undefined && { kind: dto.kind }),
+      ...(dto.defaultBranch !== undefined && { defaultBranch: dto.defaultBranch }),
+      ...(dto.status !== undefined && { status: dto.status }),
+    })
+    return this.toCodeRepoDto(updated)
+  }
+
+  async deleteCodeRepo(companyId: string, repoId: string) {
+    await this.assertExists(companyId)
+    await this.assertCodeRepoBelongsToCompany(companyId, repoId)
+    // 删除前确保不再有 active 的 ProjectRepo 关联
+    const links = await this.store.findProjectsByCodeRepo(repoId)
+    if (links.length > 0) {
+      throw new ConflictException(
+        `CodeRepo ${repoId} is still linked to ${links.length} project(s). Unlink first.`,
+      )
+    }
+    await this.store.deleteCodeRepo(repoId)
+  }
+
+  // ─── M5.3: ProjectRepo (Project ↔ CodeRepo M:N 关联) ────────────────────
+
+  async addProjectRepo(companyId: string, projectId: string, dto: import('./dto/code-repo.dto').AddProjectRepoDto) {
+    await this.assertExists(companyId)
+    await this.assertProjectBelongsToCompany(companyId, projectId)
+    const repo = await this.assertCodeRepoBelongsToCompany(companyId, dto.codeRepoId)
+    if (repo.kind === 'archive') {
+      throw new ConflictException(
+        `Archive repos are project-private and managed by the system; cannot manually attach`,
+      )
+    }
+    const link = await this.store.addProjectRepo(projectId, dto.codeRepoId, dto.role ?? null)
+    return {
+      projectId: link.projectId,
+      codeRepoId: link.codeRepoId,
+      role: link.role,
+      addedAt: link.addedAt instanceof Date ? link.addedAt.toISOString() : link.addedAt,
+    }
+  }
+
+  async removeProjectRepo(companyId: string, projectId: string, codeRepoId: string) {
+    await this.assertExists(companyId)
+    await this.assertProjectBelongsToCompany(companyId, projectId)
+    const repo = await this.assertCodeRepoBelongsToCompany(companyId, codeRepoId)
+    if (repo.kind === 'archive') {
+      throw new ConflictException(`Archive repos cannot be unlinked from their owning project`)
+    }
+    await this.store.removeProjectRepo(projectId, codeRepoId)
+  }
+
+  async listProjectRepos(companyId: string, projectId: string) {
+    await this.assertExists(companyId)
+    await this.assertProjectBelongsToCompany(companyId, projectId)
+    const links = await this.store.findProjectRepos(projectId)
+    // 联表 CodeRepo 信息,UI 显示用
+    const out: any[] = []
+    for (const l of links) {
+      const repo = await this.store.findCodeRepo(l.codeRepoId).catch(() => null)
+      if (!repo) continue
+      out.push({
+        projectId: l.projectId,
+        codeRepoId: l.codeRepoId,
+        role: l.role,
+        addedAt: l.addedAt instanceof Date ? l.addedAt.toISOString() : l.addedAt,
+        repo: this.toCodeRepoDto(repo),
+      })
+    }
+    return out
+  }
+
+  // ─── M5.3 helpers ───────────────────────────────────────────────────────
+
+  private async assertCodeRepoBelongsToCompany(companyId: string, codeRepoId: string) {
+    const repo = await this.store.findCodeRepo(codeRepoId)
+    if (!repo) throw new NotFoundException(`CodeRepo ${codeRepoId} not found`)
+    if (repo.companyId !== companyId) {
+      throw new ConflictException(`CodeRepo ${codeRepoId} does not belong to company ${companyId}`)
+    }
+    return repo
+  }
+
+  private toCodeRepoDto(r: any) {
+    return {
+      id: r.id,
+      companyId: r.companyId,
+      name: r.name,
+      description: r.description,
+      kind: r.kind,
+      bareRepoPath: r.bareRepoPath,
+      defaultBranch: r.defaultBranch,
+      status: r.status,
+      createdByPersonId: r.createdByPersonId,
+      createdAt: r.createdAt instanceof Date ? r.createdAt.toISOString() : r.createdAt,
+      updatedAt: r.updatedAt instanceof Date ? r.updatedAt.toISOString() : r.updatedAt,
+    }
   }
 
   async listProjects(companyId: string, status?: string) {

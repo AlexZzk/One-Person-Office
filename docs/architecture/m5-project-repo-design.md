@@ -4,6 +4,11 @@
 > 起源：CEO 指出现状的 `Project ≈ 1 个 git 仓` 隐含约定与真实软件公司流程冲突 ——
 > 一个 SaaS 平台开发，会同时涉及前端仓、后端仓、UI 设计仓、小程序仓等。
 > 项目经理在项目级管理多个需求，每个需求对应一个或多个具体代码仓的开发动作。
+>
+> **泛化说明**：虽然实体名叫 `CodeRepo`（保留短名），但本质是"任何受版控的内容集合"。
+> 软件公司：前端代码 / 后端代码 / UI 设计稿 / 小程序源码。
+> 非软件公司：文档集 / 合同集 / 设计稿集 — 都可挂在 CodeRepo 下（git 本身能管任何文件，二进制走 git-lfs）。
+> UI 标签使用"代码 / 资源仓"，避免误导。
 
 ## 一、目标模型
 
@@ -28,7 +33,11 @@ model CodeRepo {
   companyId     String
   name          String   // slug-friendly, 唯一 within company (e.g. "saas-frontend-template", "myapp-backend")
   description   String?
-  /** "standard" = 公司标准库（可被多项目复用）; "project" = 项目专属一次性仓 */
+  /**
+   * "standard" = 公司标准库（可被多项目复用）
+   * "project"  = 项目专属业务仓（前端 / 后端 / UI 等开发资源）
+   * "archive"  = 项目专属归档仓（Project 创建时自动配套,存需求文档 / 合同 / 验收报告等非代码归档物）
+   */
   kind          String   @default("project")
   bareRepoPath  String   // 绝对路径: {workspaceRoot}/share/repos/{name}/
   /** 主分支名,默认 "main" */
@@ -130,28 +139,49 @@ model TodoItem {
 
 不再嵌套 projectName。理由：CodeRepo 是公司级资产，可被多项目复用，没必要按项目维度复制 N 份工作副本——`saas-frontend-template` 这一个仓在每个 worker 下只有一份 clone，分支区分项目（例如 `project/myapp-saas/login-page` 分支）。
 
-### 2.3 项目专属 vs 公司标准库
+### 2.3 项目专属 vs 公司标准库 vs 项目归档
 
 - `CodeRepo.kind = 'standard'`：公司标准库，UI 上特殊标记，新项目"添加仓"时优先列出
-- `CodeRepo.kind = 'project'`：项目专属，第一次为某 Project 创建时自动归在该项目下，但后续可加入其他项目
+- `CodeRepo.kind = 'project'`：项目专属业务仓，第一次为某 Project 创建时自动归在该项目下，但后续可加入其他项目（M:N 关系不限制）
+- `CodeRepo.kind = 'archive'`：项目归档仓 — Project 创建时**自动配套** 1 个，命名 `{projectSlug}-archive`，专门存非代码归档物：需求文档、设计稿、合同、SOW、测试报告、验收报告等。仅与该 Project 一对一关联（`ProjectRepo.role='archive'`），不可被其他 Project 复用，删项目时一起删/归档
+
+### 2.4 CodeRepo 基线来源（创建仓时填）
+
+创建 CodeRepo 时支持几种基线来源，用 `CreateCodeRepoInput.source` 区分：
+
+| source.type | 说明 | 实现 |
+|---|---|---|
+| `empty` | 空仓（默认） | `git init --bare {bareRepoPath}` |
+| `git-url` | 从已有远程 git 仓克隆作为基线 | `git clone --mirror <url> {bareRepoPath}`；支持公开仓直接 clone，私有仓需在 URL 里带 token（如 `https://x-token-auth:TOKEN@host/repo.git`） |
+| `zip-upload` | 上传 zip / tarball（Phase 2.5+） | 暂不实现 |
+| `server-path` | 服务端本地路径导入（Phase 2.5+） | 暂不实现 |
+
+> M5.3 Phase 2 只做 `empty` + `git-url` 两种，覆盖 80% 场景。后两种 Phase 2.5 之后补。
 
 ## 三、流程对照
 
 ### 3.1 完整项目流（PM 主导）
 
-1. **立项**：CEO/PM 在 Web UI 点"新建项目"→ 选 PM → 填 name/description → 创建 Project（无任何 Repo 关联）
-2. **架构**：PM 把项目"交给"架构师 → 架构师在 Chat / Requirement 里给出"需要前端 + 后端两个仓"的结论
+1. **立项**：CEO/PM 在 Web UI 点"新建项目"→ 选 PM → 填 name/description → 创建 Project
+   - 系统**自动配套** 1 个 `{projectSlug}-archive` 类型 `archive` 的 CodeRepo（用来归档需求文档 / 合同 / 验收报告等非代码内容）
+   - 此外项目此时还没有业务代码仓
+2. **架构**：PM 把项目"交给"架构师 → 架构师在 Chat / Requirement 里给出仓需求的结论
+   - 软件公司：可能"需要前端 + 后端两个仓"
+   - 非软件公司：可能"一个仓存设计稿 + 文档就够了"
+   - 内容仓数量与角色完全由架构师/PM 按业务现实判定
 3. **仓准备**：PM 在 Project 详情页 → "添加仓"按钮：
-   - 选已有 CodeRepo（标准库或公司其他项目用过的）→ 创建 ProjectRepo 关联
-   - 或者创建新 CodeRepo（自动 git init --bare 在 `share/repos/<name>/`），并关联
+   - 选已有 CodeRepo（标准库或公司其他项目用过的）→ 创建 ProjectRepo 关联（role 标"frontend"/"design"等）
+   - 或者创建新 CodeRepo（基线来源选 `empty` 或 `git-url`，自动 init/clone 到 `share/repos/<name>/`），并关联
 4. **需求分配**：PM 在 Project 详情 → "新建需求"，每个需求选目标 CodeRepo + assignee + description → 写到 `Requirement` 表 → 同时为 assignee 创建一条 `Todo`（`requirementId` + `codeRepoId` 都填上）
 5. **开发**：assignee（AI 或人）拿到 Todo → executor 用 `codeRepoId` 解析工作目录 → file-write / workspace-pr 都基于 CodeRepo
 6. **测试 / Review**：现有 PR 流不变，PR 绑 `codeRepoId`（替换原 `projectId`）
 7. **归档**：PM 点"归档项目"：
    - 校验所有 Requirement 都是 `done` / `cancelled`（不是则发 chat 系统消息提醒，与 M3.4 同款）
-   - 对每个关联的 `CodeRepo` 在该 repo 的 `defaultBranch` HEAD 上打 tag `project/<projectSlug>/<YYYY-MM-DD>`
+   - 对**每个关联的 CodeRepo**（包括 archive 仓）在该 repo 的 `defaultBranch` HEAD 上打 tag `project/<projectSlug>/<YYYY-MM-DD>`
+     - archive 仓的 tag 是关键：把项目级文档 / 合同 / 验收报告"凝固"在归档时间点
    - 写一份 `archive_manifest`（重用 M3.4 的 delivery manifest 思路，但维度是项目+多仓而非单 PR）
-   - Project.status='archived' + Project.archiveTagName 落库
+   - Project.status='archived' + Project.archiveTagName + Project.archivedAt 落库
+   - 后续追加需求：在该 tag 之上 checkout 新分支即可（保持基线可追溯）
 
 ### 3.2 独立需求流（standalone）
 
@@ -252,13 +282,28 @@ AI 也可调用 `POST /companies/:id/requirements`（如果 person 有 `canCreat
 - worker / company 删去 projectId 兜底
 - 老数据全转完成后再做
 
-## 七、本次 Phase 1 实施清单
+## 七、Phase 1 实施清单 ✅
 
 - ✅ docs/architecture/m5-project-repo-design.md（本文件）
-- Prisma schema: CodeRepo / ProjectRepo / Requirement 新模型 + Project / TodoItem 扩展字段
-- 3 服务 storage/types.ts: 新增 DbCodeRepo / DbProjectRepo / DbRequirement 类型
-- 3 服务 IStore: 新增 CRUD abstract 方法骨架
-- 3 服务 file.store / prisma.store: 最小可编译实现（CRUD 实际 OK，但未接入业务路径）
-- roadmap / handoff 更新 M5.3 Phase 1 已完成
+- ✅ Prisma schema: CodeRepo / ProjectRepo / Requirement 新模型 + Project / TodoItem 扩展字段
+- ✅ company-service storage/types.ts: 新增 DbCodeRepo / DbProjectRepo / DbRequirement 类型 + CreateCodeRepoInput / CreateRequirementInput
+- ✅ company-service IStore: 新增 14 个 CRUD abstract 方法骨架
+- ✅ company-service file.store / prisma.store: 最小可编译实现（CRUD 实际 OK，但未接入业务路径）
+- ✅ person + worker-engine: types 同步加 DbProject 扩展字段（IStore 不动，将来通过 HTTP 读 company-service）
 
 业务层切换留给 Phase 2+，本次不动 workspace-pr / file-write / cognition。
+
+## 八、Phase 2 实施清单（本次）
+
+- CodeRepo CRUD HTTP API (`POST/GET/PATCH/DELETE /companies/:id/code-repos`)
+- 创建 CodeRepo 支持两种基线来源：`empty`（git init --bare）/ `git-url`（git clone --mirror）
+- ProjectRepo CRUD HTTP API
+  (`POST/DELETE /companies/:id/projects/:pid/repos`, `GET /companies/:id/projects/:pid/repos`)
+- `company.service.createProject` 自动配套一个 `kind='archive'` 的 CodeRepo
+  (name = `{projectSlug}-archive`, ProjectRepo.role = `archive`)
+- Web UI: CompanyDetailView "代码 / 资源仓" tab — 列出公司 CodeRepo + 标签区分 standard/project/archive
+- Web UI: 项目详情下方"关联仓"列表 + "添加仓"按钮
+- 现有 Project 数据迁移脚本：扫现有 Project 自动生成同名 CodeRepo(kind=project) + 1 个 archive 仓
+  (Phase 2 暂不强制迁移文件系统目录，沿用老 share/{projectName}/，仅做 schema 关联；Phase 4 切 worker-engine 时再正式迁移目录布局)
+
+Phase 3+ 继续按 §六 路线推进。
