@@ -375,6 +375,21 @@ export function removeProjectRepo(companyId: string, projectId: string, codeRepo
   return client.delete(`/companies/${companyId}/projects/${projectId}/repos/${codeRepoId}`).then((r) => r.data)
 }
 
+export interface MigrateProjectReposResult {
+  companyId: string
+  scanned: number
+  mainCreated: number
+  archiveCreated: number
+  skipped: number
+  errors: Array<{ projectId: string; projectName: string; phase: 'main' | 'archive'; reason: string }>
+}
+
+export function migrateProjectRepos(companyId: string) {
+  return client
+    .post<MigrateProjectReposResult>(`/companies/${companyId}/migrate-project-repos`)
+    .then((r) => r.data)
+}
+
 export function createProject(companyId: string, dto: CreateProjectDTO) {
   return client.post<ProjectDTO>(`/companies/${companyId}/projects`, dto).then((r) => r.data)
 }

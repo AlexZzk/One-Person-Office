@@ -188,14 +188,15 @@
 
 - ✅ **M5.1 SOUL 工作台重构**：marked 渲染 + TOC + 渲染/原始切换 + 导入实时预览（commit `9fbf833`）。
 - ✅ **M5.2 AI 自主创建项目**：`Person.canCreateProject` 权限位 + company-service 校验 + worker-engine prompt 模板（commit `9fbf833`）。
-- 🔄 **M5.3 Project↔CodeRepo↔Requirement 重构（Phase 1+2 后端完成）**：
+- 🔄 **M5.3 Project↔CodeRepo↔Requirement 重构（Phase 1+2 已完成）**：
   - Phase 1 ✅ — 设计文档 [`m5-project-repo-design.md`](./architecture/m5-project-repo-design.md) + Prisma schema (CodeRepo / ProjectRepo / Requirement + Project / TodoItem 扩展) + company-service IStore CRUD 骨架。
-  - Phase 2 后端 ✅ — CodeRepo CRUD API (`empty` / `git-url` 两种基线源)；ProjectRepo M:N 关联 API；createProject 自动配套 `kind='archive'` 仓 (存非代码归档物：需求文档 / 合同 / 验收报告)；archive 仓不可手动 attach/detach (系统专属)。
-  - Phase 2 前端 ⏳ — Web UI: 公司"代码 / 资源仓"tab + 项目详情"关联仓"卡片 + 创建仓向导。
-  - Phase 3 ⏳ — Requirement CRUD + Web UI (含 standalone 入口)。
+  - Phase 2 后端 ✅ — CodeRepo CRUD API (`empty` / `git-url` 两种基线源)；ProjectRepo M:N 关联 API；createProject 自动配套 `kind='archive'` 仓 (存非代码归档物：需求文档 / 合同 / 验收报告)；archive 仓不可手动 attach/detach (系统专属)；`POST /companies/:id/migrate-project-repos` 老项目一键补全主仓 + 归档仓 (幂等)。
+  - Phase 2 前端 ✅ — Web UI: 公司"代码 / 资源仓"tab + 创建仓向导 + 项目详情"关联仓"卡片（添加 / 解除 / 系统标识 archive）+ "迁移老项目"按钮。
+  - Phase 3 ⏳ — Requirement CRUD + Web UI (含 standalone 入口) + Todo 创建路径加 requirementId/codeRepoId。
   - Phase 4 ⏳ — worker-engine WorkspaceContext 切主键到 codeRepoId。
   - Phase 5 ⏳ — 归档自动 tag + 跨仓 manifest。
   - Phase 6 ⏳ — 清理 projectId 双轨。
+- ✅ **M5.4 SOUL 页结构化重设计**（commit `3644ebd`）— SoulMarkdownView 按 SOUL Markdown 实际段落 (身份卡 / 核心心智模型 / 决策启发式 / 表达DNA / 使用说明) 切结构卡片可视化编辑；删 PersonsView info tab 与 SOUL tab 的 4 字段重复；导入 dialog 去 JSON 选项。
 
 ---
 

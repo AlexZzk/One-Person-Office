@@ -751,6 +751,108 @@ export class CompanyService {
     return out
   }
 
+  /**
+   * M5.3 Phase 2 补漏: 把还没 ProjectRepo 关联的老项目自动配套
+   *   - 主仓 (kind='project'): 指向老路径 `{root}/share/{projectName}/` (Phase 4 之前不动文件系统目录)
+   *   - 归档仓 (kind='archive'): 在 `{root}/share/repos/{slug}-archive/` 新建
+   *
+   * 幂等: 已有同 kind 的 ProjectRepo 关联则跳过. 不抛异常, 单项失败 warn 后继续.
+   */
+  async migrateProjectRepoLinks(companyId: string) {
+    await this.assertExists(companyId)
+    const projects = await this.store.findProjects(companyId)
+    const root = await this.getCompanyWorkspaceRoot(companyId)
+    if (!root) {
+      throw new ConflictException(
+        `Company ${companyId} has no workspace root configured; cannot migrate project repos. ` +
+        `Configure sharedWorkspacePath first.`,
+      )
+    }
+
+    const summary = {
+      companyId,
+      scanned: projects.length,
+      mainCreated: 0,
+      archiveCreated: 0,
+      skipped: 0,
+      errors: [] as Array<{ projectId: string; projectName: string; phase: 'main' | 'archive'; reason: string }>,
+    }
+
+    for (const project of projects) {
+      const links = await this.store.findProjectRepos(project.id)
+      let hasMain = false
+      let hasArchive = false
+      for (const l of links) {
+        const repo = await this.store.findCodeRepo(l.codeRepoId).catch(() => null)
+        if (!repo) continue
+        if (repo.kind === 'project') hasMain = true
+        if (repo.kind === 'archive') hasArchive = true
+      }
+
+      // ── 主仓 ──
+      if (!hasMain) {
+        try {
+          const slug = this.sanitizeName(project.name)
+          const bareRepoPath = this.deriveBareRepoPath(root, project.name)
+          // 老路径仓在 createProject 早就 init 过; 若文件系统已不存在则补一次 git init --bare
+          const valid = await this.isValidBareRepo(bareRepoPath)
+          if (!valid) {
+            await mkdir(bareRepoPath, { recursive: true })
+            await this.execGit(`git init --bare "${bareRepoPath}"`)
+          }
+          const repo = await this.store.createCodeRepo({
+            companyId, name: slug,
+            description: `Auto-migrated from legacy Project "${project.name}"`,
+            kind: 'project', bareRepoPath, defaultBranch: 'main',
+            createdByPersonId: project.createdByPersonId,
+          })
+          await this.store.addProjectRepo(project.id, repo.id, null)
+          summary.mainCreated += 1
+        } catch (err: any) {
+          // 多半是 name unique 冲突 (公司里已存在同 slug 的仓): 试着复用已有同名 repo 建关联
+          const msg = err?.message ?? String(err)
+          const existing = await this.store.findCodeReposByCompany(companyId).then(rows =>
+            rows.find(r => r.name === this.sanitizeName(project.name) && r.kind === 'project'),
+          ).catch(() => null)
+          if (existing) {
+            try {
+              await this.store.addProjectRepo(project.id, existing.id, null)
+              summary.mainCreated += 1
+              continue
+            } catch (linkErr: any) {
+              summary.errors.push({ projectId: project.id, projectName: project.name, phase: 'main', reason: linkErr?.message ?? String(linkErr) })
+              continue
+            }
+          }
+          summary.errors.push({ projectId: project.id, projectName: project.name, phase: 'main', reason: msg })
+        }
+      }
+
+      // ── 归档仓 (复用现成 helper) ──
+      if (!hasArchive) {
+        try {
+          await this.autoCreateProjectArchiveRepo(project.id, companyId, project.name, project.createdByPersonId)
+          // helper 失败静默, 检查是否真的建上了
+          const after = await this.store.findProjectRepos(project.id)
+          const got = await Promise.all(after.map(l => this.store.findCodeRepo(l.codeRepoId).catch(() => null)))
+          if (got.some(r => r?.kind === 'archive')) summary.archiveCreated += 1
+          else summary.errors.push({ projectId: project.id, projectName: project.name, phase: 'archive', reason: 'autoCreateProjectArchiveRepo silently failed' })
+        } catch (err: any) {
+          summary.errors.push({ projectId: project.id, projectName: project.name, phase: 'archive', reason: err?.message ?? String(err) })
+        }
+      }
+
+      if (hasMain && hasArchive) summary.skipped += 1
+    }
+
+    this.logger.log(
+      `[M5.3 migrate] company=${companyId} scanned=${summary.scanned} ` +
+      `mainCreated=${summary.mainCreated} archiveCreated=${summary.archiveCreated} ` +
+      `skipped=${summary.skipped} errors=${summary.errors.length}`,
+    )
+    return summary
+  }
+
   // ─── M5.3 helpers ───────────────────────────────────────────────────────
 
   private async assertCodeRepoBelongsToCompany(companyId: string, codeRepoId: string) {

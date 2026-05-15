@@ -273,7 +273,15 @@
                 <strong>归档仓</strong> = 项目创建时自动配套，存非代码归档物（需求 / 合同 / 验收报告等）。
               </p>
             </div>
-            <el-button type="primary" size="small" :icon="Plus" @click="openCreateRepo">新建仓</el-button>
+            <div class="repos-header-actions">
+              <el-button
+                size="small"
+                :loading="migratingRepos"
+                @click="handleMigrateProjectRepos"
+                title="给历史 Project 自动配套主仓 + 归档仓 (幂等)"
+              >迁移老项目</el-button>
+              <el-button type="primary" size="small" :icon="Plus" @click="openCreateRepo">新建仓</el-button>
+            </div>
           </div>
 
           <div v-if="loadingCodeRepos" style="padding: 24px 0">
@@ -541,7 +549,36 @@
     <!-- 项目文件弹窗 (M0.5: git 单轨制,操作的是 owner 的 worker 副本) -->
     <el-dialog v-model="showProjectDetail" :title="activeProject?.name" width="780px" :close-on-click-modal="false" top="5vh">
       <div v-if="activeProject">
-        <div style="display:flex; gap:8px; margin-bottom:16px; align-items:center">
+        <!-- M5.3 Phase 2 补漏: 关联仓卡片 -->
+        <div class="project-repos-card">
+          <div class="project-repos-head">
+            <span class="project-repos-title">关联仓 ({{ projectRepoLinks.length }})</span>
+            <el-button size="small" type="primary" plain :disabled="!attachableRepos.length"
+              @click="showAttachRepo = true">关联已有仓</el-button>
+          </div>
+          <div v-if="loadingProjectRepos" class="project-repos-loading">
+            <el-skeleton :rows="2" animated />
+          </div>
+          <div v-else-if="!projectRepoLinks.length" class="project-repos-empty">
+            尚无关联仓。新建项目时会自动配套归档仓；老项目可在「代码 / 资源仓」tab 用「迁移老项目」一键补全。
+          </div>
+          <div v-else class="project-repo-rows">
+            <div v-for="link in projectRepoLinks" :key="link.codeRepoId" class="project-repo-row">
+              <div class="prr-info">
+                <span class="prr-name">{{ link.repo.name }}</span>
+                <el-tag size="small" :type="repoKindType(link.repo.kind)">{{ repoKindLabel(link.repo.kind) }}</el-tag>
+                <el-tag v-if="link.role" size="small" effect="plain">{{ link.role }}</el-tag>
+                <code class="prr-path">{{ link.repo.bareRepoPath }}</code>
+              </div>
+              <div class="prr-actions">
+                <el-tag v-if="link.repo.kind === 'archive'" size="small" effect="plain" type="info">系统专属</el-tag>
+                <el-button v-else size="small" text type="danger" @click="handleDetachRepo(link)">解除</el-button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex; gap:8px; margin: 16px 0; align-items:center">
           <span style="font-size:13px; color:var(--color-text-secondary)">
             项目文件 (我的工作副本 · {{ docViewerPersonName }})
           </span>
@@ -564,6 +601,31 @@
           </div>
         </div>
       </div>
+    </el-dialog>
+
+    <!-- 关联已有仓 dialog -->
+    <el-dialog v-model="showAttachRepo" title="关联已有代码仓" width="480px" append-to-body>
+      <el-form label-position="top">
+        <el-form-item label="选择仓">
+          <el-select v-model="attachRepoForm.codeRepoId" filterable style="width:100%" placeholder="选一个公司池里的代码仓">
+            <el-option
+              v-for="r in attachableRepos"
+              :key="r.id"
+              :label="`${r.name}  (${repoKindLabel(r.kind)})`"
+              :value="r.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="角色 (可选)">
+          <el-input v-model="attachRepoForm.role" placeholder="例如: frontend / backend / ui-design (自由文本)" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="showAttachRepo = false">取消</el-button>
+        <el-button type="primary" :loading="attaching" :disabled="!attachRepoForm.codeRepoId" @click="handleAttachRepo">
+          关联
+        </el-button>
+      </template>
     </el-dialog>
 
     <!-- 新增/编辑文件弹窗 -->
@@ -635,8 +697,8 @@ import type { CompanyDashboardDTO, CompanySkillSummary, CompanySkillDetail } fro
 import { updateTodoStatus } from '@/api/persons'
 import { getProjectArchiveDetail, searchArchive } from '@/api/companies'
 import type { ArchiveDetailDTO, ArchiveSearchHit } from '@/api/companies'
-import { listCodeRepos, createCodeRepo, deleteCodeRepo } from '@/api/companies'
-import type { CodeRepoDTO } from '@/api/companies'
+import { listCodeRepos, createCodeRepo, deleteCodeRepo, listProjectRepos, addProjectRepo, removeProjectRepo, migrateProjectRepos } from '@/api/companies'
+import type { CodeRepoDTO, ProjectRepoLinkDTO } from '@/api/companies'
 import type { CompanyMemberDTO, ProjectDTO, ProjectFileEntryDTO } from '@claw/shared'
 
 const route         = useRoute()
@@ -755,6 +817,20 @@ const createRepoForm   = ref({
   defaultBranch: 'main',
   sourceType: 'empty' as 'empty' | 'git-url',
   gitUrl: '',
+})
+const migratingRepos    = ref(false)
+
+// M5.3 Phase 2 补漏: 项目详情里的关联仓
+const projectRepoLinks   = ref<ProjectRepoLinkDTO[]>([])
+const loadingProjectRepos = ref(false)
+const showAttachRepo     = ref(false)
+const attaching          = ref(false)
+const attachRepoForm     = ref<{ codeRepoId: string; role: string }>({ codeRepoId: '', role: '' })
+
+// 已关联过的仓在下拉里排除
+const attachableRepos = computed(() => {
+  const linked = new Set(projectRepoLinks.value.map(l => l.codeRepoId))
+  return codeRepos.value.filter(r => !linked.has(r.id) && r.kind !== 'archive')
 })
 
 const showCreateProject  = ref(false)
@@ -958,7 +1034,97 @@ async function handleCreateProject() {
 async function openProject(proj: ProjectDTO) {
   activeProject.value = proj
   showProjectDetail.value = true
-  await reloadProjectFiles()
+  // 并行: 文件列表 + 关联仓
+  await Promise.all([reloadProjectFiles(), loadProjectRepoLinks()])
+  // 顺带把公司池里的全部仓预热, 关联 dialog 才有可选项
+  if (!codeRepos.value.length) loadCodeRepos()
+}
+
+async function loadProjectRepoLinks() {
+  if (!activeProject.value || !company.value) {
+    projectRepoLinks.value = []
+    return
+  }
+  loadingProjectRepos.value = true
+  try {
+    projectRepoLinks.value = await listProjectRepos(company.value.id, activeProject.value.id)
+  } catch (err: any) {
+    projectRepoLinks.value = []
+    ElMessage.error(err?.response?.data?.message ?? '加载关联仓失败')
+  } finally {
+    loadingProjectRepos.value = false
+  }
+}
+
+async function handleAttachRepo() {
+  if (!activeProject.value || !company.value || !attachRepoForm.value.codeRepoId) return
+  attaching.value = true
+  try {
+    await addProjectRepo(company.value.id, activeProject.value.id, {
+      codeRepoId: attachRepoForm.value.codeRepoId,
+      role: attachRepoForm.value.role.trim() || undefined,
+    })
+    showAttachRepo.value = false
+    attachRepoForm.value = { codeRepoId: '', role: '' }
+    await loadProjectRepoLinks()
+    ElMessage.success('已关联')
+  } catch (err: any) {
+    ElMessage.error(err?.response?.data?.message ?? '关联失败')
+  } finally {
+    attaching.value = false
+  }
+}
+
+async function handleDetachRepo(link: ProjectRepoLinkDTO) {
+  if (!activeProject.value || !company.value) return
+  if (link.repo.kind === 'archive') {
+    ElMessage.warning('归档仓是项目专属, 无法手动解除')
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      `确认解除项目 "${activeProject.value.name}" 与仓 "${link.repo.name}" 的关联？仓本身不会被删除。`,
+      '解除关联',
+      { type: 'warning', confirmButtonText: '解除', cancelButtonText: '取消' },
+    )
+  } catch { return }
+  try {
+    await removeProjectRepo(company.value.id, activeProject.value.id, link.codeRepoId)
+    await loadProjectRepoLinks()
+    ElMessage.success('已解除关联')
+  } catch (err: any) {
+    ElMessage.error(err?.response?.data?.message ?? '解除关联失败')
+  }
+}
+
+async function handleMigrateProjectRepos() {
+  if (!company.value) return
+  try {
+    await ElMessageBox.confirm(
+      '将扫描公司里所有项目, 为没有主仓 / 归档仓的项目自动配套. 已配套的会跳过 (幂等). 继续？',
+      '迁移老项目',
+      { type: 'info', confirmButtonText: '开始迁移', cancelButtonText: '取消' },
+    )
+  } catch { return }
+  migratingRepos.value = true
+  try {
+    const result = await migrateProjectRepos(company.value.id)
+    const msg = `扫描 ${result.scanned} 个项目: 主仓建/补 ${result.mainCreated}, 归档仓建/补 ${result.archiveCreated}, 已完整跳过 ${result.skipped}, 失败 ${result.errors.length}`
+    if (result.errors.length) {
+      ElMessageBox.alert(
+        `${msg}\n\n失败项:\n${result.errors.map(e => `· ${e.projectName} [${e.phase}]: ${e.reason}`).join('\n')}`,
+        '迁移完成 (部分失败)',
+        { type: 'warning' },
+      )
+    } else {
+      ElMessage.success(msg)
+    }
+    await loadCodeRepos()
+  } catch (err: any) {
+    ElMessage.error(err?.response?.data?.message ?? '迁移失败')
+  } finally {
+    migratingRepos.value = false
+  }
 }
 
 async function reloadProjectFiles() {
@@ -1714,4 +1880,67 @@ watch(activeMainTab, (tab) => {
   font-size: 11px;
 }
 .repo-actions { flex-shrink: 0; }
+
+.repos-header-actions { display: flex; gap: 8px; align-items: center; }
+
+/* M5.3 Phase 2 补漏: 项目详情关联仓卡片 */
+.project-repos-card {
+  border: 1px solid var(--color-border-light);
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin-bottom: 8px;
+  background: var(--color-bg-secondary);
+}
+.project-repos-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.project-repos-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+.project-repos-loading { padding: 4px 0; }
+.project-repos-empty {
+  padding: 8px 0;
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+  line-height: 1.6;
+}
+.project-repo-rows { display: flex; flex-direction: column; gap: 6px; }
+.project-repo-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 10px;
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border-light);
+  border-radius: 6px;
+  gap: 8px;
+}
+.prr-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.prr-name {
+  font-weight: 600;
+  color: var(--color-text-primary);
+  font-size: 13px;
+}
+.prr-path {
+  font-family: 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+  background: var(--color-bg-secondary);
+  padding: 1px 5px;
+  border-radius: 3px;
+  word-break: break-all;
+}
+.prr-actions { flex-shrink: 0; }
 </style>
