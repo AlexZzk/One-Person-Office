@@ -310,6 +310,71 @@ export function searchArchive(companyId: string, q: string, limit = 30) {
   ).then((r) => r.data)
 }
 
+// ─── M5.3 Phase 2: CodeRepo (代码 / 资源仓) ────────────────────────────
+
+export type CodeRepoKind = 'standard' | 'project' | 'archive'
+export type CodeRepoStatus = 'active' | 'archived'
+
+export interface CodeRepoDTO {
+  id: string
+  companyId: string
+  name: string
+  description: string | null
+  kind: CodeRepoKind
+  bareRepoPath: string
+  defaultBranch: string
+  status: CodeRepoStatus
+  createdByPersonId: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CreateCodeRepoBody {
+  name: string
+  description?: string
+  /** API 只接受 standard / project; archive 是系统专属由 createProject 自动创建 */
+  kind?: 'standard' | 'project'
+  defaultBranch?: string
+  createdByPersonId: string
+  source?: { type: 'empty' } | { type: 'git-url'; url: string }
+}
+
+export function listCodeRepos(companyId: string, params?: { kind?: CodeRepoKind; status?: CodeRepoStatus }) {
+  return client.get<CodeRepoDTO[]>(`/companies/${companyId}/code-repos`, { params }).then((r) => r.data)
+}
+
+export function createCodeRepo(companyId: string, body: CreateCodeRepoBody) {
+  return client.post<CodeRepoDTO>(`/companies/${companyId}/code-repos`, body).then((r) => r.data)
+}
+
+export function updateCodeRepo(companyId: string, repoId: string, patch: Partial<{ name: string; description: string | null; kind: 'standard' | 'project'; defaultBranch: string; status: CodeRepoStatus }>) {
+  return client.patch<CodeRepoDTO>(`/companies/${companyId}/code-repos/${repoId}`, patch).then((r) => r.data)
+}
+
+export function deleteCodeRepo(companyId: string, repoId: string) {
+  return client.delete(`/companies/${companyId}/code-repos/${repoId}`).then((r) => r.data)
+}
+
+export interface ProjectRepoLinkDTO {
+  projectId: string
+  codeRepoId: string
+  role: string | null
+  addedAt: string
+  repo: CodeRepoDTO
+}
+
+export function listProjectRepos(companyId: string, projectId: string) {
+  return client.get<ProjectRepoLinkDTO[]>(`/companies/${companyId}/projects/${projectId}/repos`).then((r) => r.data)
+}
+
+export function addProjectRepo(companyId: string, projectId: string, body: { codeRepoId: string; role?: string }) {
+  return client.post<ProjectRepoLinkDTO>(`/companies/${companyId}/projects/${projectId}/repos`, body).then((r) => r.data)
+}
+
+export function removeProjectRepo(companyId: string, projectId: string, codeRepoId: string) {
+  return client.delete(`/companies/${companyId}/projects/${projectId}/repos/${codeRepoId}`).then((r) => r.data)
+}
+
 export function createProject(companyId: string, dto: CreateProjectDTO) {
   return client.post<ProjectDTO>(`/companies/${companyId}/projects`, dto).then((r) => r.data)
 }

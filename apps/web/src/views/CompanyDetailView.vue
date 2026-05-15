@@ -314,6 +314,89 @@
           </div>
         </el-dialog>
 
+        <!-- ── M5.3 代码 / 资源仓 tab ───────────────────────────────────── -->
+        <div v-else-if="activeMainTab === 'repos'">
+          <div class="section-header" style="margin-top: 16px">
+            <div>
+              <h3 class="section-title">代码 / 资源仓</h3>
+              <p class="section-hint">
+                公司级仓库池。可被多个项目复用。
+                <strong>标准库</strong> = 跨项目复用的基线；<strong>项目仓</strong> = 业务代码；
+                <strong>归档仓</strong> = 项目创建时自动配套，存非代码归档物（需求 / 合同 / 验收报告等）。
+              </p>
+            </div>
+            <el-button type="primary" size="small" :icon="Plus" @click="openCreateRepo">新建仓</el-button>
+          </div>
+
+          <div v-if="loadingCodeRepos" style="padding: 24px 0">
+            <el-skeleton :rows="3" animated />
+          </div>
+          <div v-else-if="!codeRepos.length" class="empty-members">
+            <el-empty description="暂无仓，点击「新建仓」创建第一个" :image-size="60" />
+          </div>
+          <div v-else class="repo-list">
+            <div v-for="r in codeRepos" :key="r.id" class="repo-row">
+              <div class="repo-info">
+                <div class="repo-name-line">
+                  <span class="repo-name">{{ r.name }}</span>
+                  <el-tag size="small" :type="repoKindType(r.kind)">{{ repoKindLabel(r.kind) }}</el-tag>
+                  <el-tag size="small" :type="r.status === 'active' ? 'success' : 'info'">
+                    {{ r.status === 'active' ? '活跃' : '已归档' }}
+                  </el-tag>
+                </div>
+                <div v-if="r.description" class="repo-desc">{{ r.description }}</div>
+                <div class="repo-meta">
+                  <code class="repo-path">{{ r.bareRepoPath }}</code>
+                  · 默认分支 <code>{{ r.defaultBranch }}</code>
+                </div>
+              </div>
+              <div class="repo-actions">
+                <el-button v-if="r.kind !== 'archive'" size="small" text type="danger" @click="handleDeleteRepo(r)">删除</el-button>
+                <el-tag v-else size="small" effect="plain" type="info">系统专属</el-tag>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 创建仓 dialog -->
+        <el-dialog v-model="showCreateRepo" title="新建仓" width="540px" :close-on-click-modal="false">
+          <el-form label-position="top" ref="createRepoFormRef" :model="createRepoForm">
+            <el-form-item label="名称 (slug, 字母数字 . _ -)" required>
+              <el-input v-model="createRepoForm.name" placeholder="例：myapp-frontend" />
+            </el-form-item>
+            <el-form-item label="描述">
+              <el-input v-model="createRepoForm.description" type="textarea" :rows="2" placeholder="一句话说用途" />
+            </el-form-item>
+            <el-form-item label="类型">
+              <el-radio-group v-model="createRepoForm.kind">
+                <el-radio-button label="project">项目仓</el-radio-button>
+                <el-radio-button label="standard">标准库</el-radio-button>
+              </el-radio-group>
+              <div class="form-help-text">标准库可被多个项目复用；项目仓也允许复用但通常用于一次性场景。</div>
+            </el-form-item>
+            <el-form-item label="默认分支">
+              <el-input v-model="createRepoForm.defaultBranch" placeholder="main" />
+            </el-form-item>
+            <el-form-item label="基线来源">
+              <el-radio-group v-model="createRepoForm.sourceType">
+                <el-radio-button label="empty">空仓 (git init)</el-radio-button>
+                <el-radio-button label="git-url">从 git URL 克隆</el-radio-button>
+              </el-radio-group>
+            </el-form-item>
+            <el-form-item v-if="createRepoForm.sourceType === 'git-url'" label="远程 URL">
+              <el-input v-model="createRepoForm.gitUrl" placeholder="https://github.com/user/repo.git" />
+              <div class="form-help-text">
+                公开仓直接克隆；私有仓在 URL 中带 token，例如：<br />
+                <code>https://oauth2:&lt;token&gt;@github.com/org/repo.git</code>
+              </div>
+            </el-form-item>
+          </el-form>
+          <template #footer>
+            <el-button @click="showCreateRepo = false">取消</el-button>
+            <el-button type="primary" :loading="creatingRepo" @click="handleCreateRepo">创建</el-button>
+          </template>
+        </el-dialog>
+
         <!-- ── Skill 包 tab (M2.5) ──────────────────────────────────────── -->
         <div v-else-if="activeMainTab === 'skills'">
           <div class="skills-header">
@@ -552,6 +635,8 @@ import type { CompanyDashboardDTO, CompanySkillSummary, CompanySkillDetail } fro
 import { updateTodoStatus } from '@/api/persons'
 import { getProjectArchiveDetail, searchArchive } from '@/api/companies'
 import type { ArchiveDetailDTO, ArchiveSearchHit } from '@/api/companies'
+import { listCodeRepos, createCodeRepo, deleteCodeRepo } from '@/api/companies'
+import type { CodeRepoDTO } from '@/api/companies'
 import type { CompanyMemberDTO, ProjectDTO, ProjectFileEntryDTO } from '@claw/shared'
 
 const route         = useRoute()
@@ -638,12 +723,13 @@ async function handleSaveReviewPolicy() {
 }
 
 // ── Workspace / Project state ────────────────────────────────────────────────
-type MainTabKey = 'dashboard' | 'members' | 'workspace' | 'skills'
+type MainTabKey = 'dashboard' | 'members' | 'workspace' | 'repos' | 'skills'
 const activeMainTab   = ref<MainTabKey>('dashboard')
 const mainTabs: { key: MainTabKey; label: string }[] = [
   { key: 'dashboard', label: '看板' },
   { key: 'members', label: '成员' },
   { key: 'workspace', label: '工作空间' },
+  { key: 'repos', label: '代码 / 资源仓' },
   { key: 'skills', label: 'Skill 包' },
 ]
 const projects             = ref<ProjectDTO[]>([])
@@ -656,6 +742,21 @@ const archiveSearchHits    = ref<ArchiveSearchHit[]>([])
 const showArchiveDetail    = ref(false)
 const loadingArchiveDetail = ref(false)
 const archiveDetail        = ref<ArchiveDetailDTO | null>(null)
+
+// ── M5.3 Phase 2: 代码 / 资源仓 ────────────────────────────────────────
+const codeRepos        = ref<CodeRepoDTO[]>([])
+const loadingCodeRepos = ref(false)
+const showCreateRepo   = ref(false)
+const creatingRepo     = ref(false)
+const createRepoForm   = ref({
+  name: '',
+  description: '',
+  kind: 'project' as 'standard' | 'project',
+  defaultBranch: 'main',
+  sourceType: 'empty' as 'empty' | 'git-url',
+  gitUrl: '',
+})
+
 const showCreateProject  = ref(false)
 const creatingProject    = ref(false)
 const newProjectForm  = ref({ name: '', description: '' })
@@ -985,8 +1086,91 @@ async function handleAddDoc() {
 watch(activeMainTab, (tab) => {
   if (tab === 'workspace') loadProjects()
   if (tab === 'dashboard') loadDashboard(false)
+  if (tab === 'repos') loadCodeRepos()
   // 'skills' handled by the M2.5 watch added at bottom
 })
+
+// ── M5.3 Phase 2 handlers ────────────────────────────────────────────
+async function loadCodeRepos() {
+  if (!company.value) return
+  loadingCodeRepos.value = true
+  try {
+    codeRepos.value = await listCodeRepos(company.value.id)
+  } catch (err: any) {
+    ElMessage.error(err?.response?.data?.message ?? err?.message ?? '加载仓列表失败')
+  } finally {
+    loadingCodeRepos.value = false
+  }
+}
+
+function openCreateRepo() {
+  createRepoForm.value = {
+    name: '', description: '', kind: 'project',
+    defaultBranch: 'main', sourceType: 'empty', gitUrl: '',
+  }
+  showCreateRepo.value = true
+}
+
+async function handleCreateRepo() {
+  if (!company.value) return
+  const f = createRepoForm.value
+  if (!f.name.trim()) {
+    ElMessage.warning('请填写仓名'); return
+  }
+  if (f.sourceType === 'git-url' && !f.gitUrl.trim()) {
+    ElMessage.warning('选了 git URL 方式,请填写 URL'); return
+  }
+  const personId = identityStore.personId
+  if (!personId) {
+    ElMessage.error('未识别当前操作人 (identityStore.personId 为空)'); return
+  }
+  creatingRepo.value = true
+  try {
+    const created = await createCodeRepo(company.value.id, {
+      name: f.name.trim(),
+      description: f.description.trim() || undefined,
+      kind: f.kind,
+      defaultBranch: f.defaultBranch.trim() || undefined,
+      createdByPersonId: personId,
+      source: f.sourceType === 'empty'
+        ? { type: 'empty' }
+        : { type: 'git-url', url: f.gitUrl.trim() },
+    })
+    codeRepos.value.unshift(created)
+    ElMessage.success('仓已创建')
+    showCreateRepo.value = false
+  } catch (err: any) {
+    ElMessage.error(err?.response?.data?.message ?? err?.message ?? '创建仓失败')
+  } finally {
+    creatingRepo.value = false
+  }
+}
+
+async function handleDeleteRepo(r: CodeRepoDTO) {
+  if (!company.value) return
+  await ElMessageBox.confirm(
+    `确认删除仓「${r.name}」？\n注意：物理 bare repo (${r.bareRepoPath}) 不会被删除，只解除 DB 记录。需要彻底清掉文件请运维手动处理。`,
+    '删除仓',
+    { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' },
+  )
+  try {
+    await deleteCodeRepo(company.value.id, r.id)
+    codeRepos.value = codeRepos.value.filter((x) => x.id !== r.id)
+    ElMessage.success('已删除')
+  } catch (err: any) {
+    ElMessage.error(err?.response?.data?.message ?? err?.message ?? '删除失败')
+  }
+}
+
+const REPO_KIND_LABEL: Record<string, string> = {
+  standard: '标准库', project: '项目仓', archive: '归档仓',
+}
+function repoKindLabel(k: string) { return REPO_KIND_LABEL[k] ?? k }
+function repoKindType(k: string): 'success' | 'primary' | 'info' | 'warning' {
+  if (k === 'standard') return 'success'
+  if (k === 'archive')  return 'info'
+  return 'primary'
+}
 
 // ── M2 Dashboard ────────────────────────────────────────────────────────────
 const dashboardData          = ref<CompanyDashboardDTO | null>(null)
@@ -1496,4 +1680,38 @@ watch(activeMainTab, (tab) => {
   padding: 2px 6px;
   border-radius: 3px;
 }
+
+/* M5.3 Phase 2: 代码 / 资源仓 列表 */
+.section-hint {
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+  margin: 4px 0 0;
+  line-height: 1.5;
+}
+.section-hint strong { color: var(--color-text-secondary); }
+.repo-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.repo-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 12px;
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border-light);
+  border-radius: 8px;
+  transition: border-color 0.15s;
+}
+.repo-row:hover { border-color: var(--el-color-primary); }
+.repo-info { flex: 1; min-width: 0; }
+.repo-name-line { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
+.repo-name { font-weight: 600; color: var(--color-text-primary); }
+.repo-desc { font-size: 13px; color: var(--color-text-secondary); margin: 4px 0; }
+.repo-meta { font-size: 11px; color: var(--color-text-tertiary); }
+.repo-path, .repo-meta code {
+  font-family: 'SF Mono', Menlo, Consolas, monospace;
+  background: var(--color-bg-secondary);
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 11px;
+}
+.repo-actions { flex-shrink: 0; }
 </style>
