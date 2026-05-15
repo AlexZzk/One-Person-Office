@@ -193,7 +193,7 @@
   - Phase 2 后端 ✅ — CodeRepo CRUD API (`empty` / `git-url` 两种基线源)；ProjectRepo M:N 关联 API；createProject 自动配套 `kind='archive'` 仓 (存非代码归档物：需求文档 / 合同 / 验收报告)；archive 仓不可手动 attach/detach (系统专属)。
   - Phase 2 前端 ✅ — Web UI: 公司"代码 / 资源仓"tab + 创建仓向导 + 项目详情"关联仓"卡片（添加 / 解除 / archive 系统标识）。
   - Phase 3 ✅ — Requirement CRUD（`RequirementService` + `RequirementController`，状态流转 done 自动盖 completedAt；DTO 校验 projectId / codeRepoId 与公司绑定，codeRepo 必须 linked to project）；Web UI 公司"需求"tab + 项目详情内需求列表 + 创建/编辑/删除 dialog（含状态、归属项目、关联仓、负责人）。Todo passthrough 留到 Phase 4 接 worker-engine 时一起做。
-  - Phase 4 ⏳ — worker-engine WorkspaceContext 切主键到 codeRepoId。
+  - Phase 4 ✅ — worker-engine `WorkspaceContext` 加 codeRepoId / codeRepoName / codeRepoWorkspacePath / codeRepoBareRepoPath + requirementId / Title / Description / Status；`loadWorkspaceContext` 解析优先级 codeRepoId → requirementId → projectId；`file-write` 沙箱根、`workspace-pr` 工作目录、`ensureProjectClone` 全部优先走 codeRepoWorkspacePath / share/repos/。company-service `POST /workspace/clone` 接受 `codeRepoId` 替代 `projectId`。prompts 改说"代码仓 / 需求"，standalone Requirement（无 projectId）跳过 PR 步骤。老 projectId 路径作 fallback 保留。
   - Phase 5 ⏳ — 归档自动 tag + 跨仓 manifest。
   - Phase 6 ⏳ — 清理 projectId 双轨。
 - ✅ **M5.4 SOUL 页结构化重设计**（commit `3644ebd`）— SoulMarkdownView 按 SOUL Markdown 实际段落 (身份卡 / 核心心智模型 / 决策启发式 / 表达DNA / 使用说明) 切结构卡片可视化编辑；删 PersonsView info tab 与 SOUL tab 的 4 字段重复；导入 dialog 去 JSON 选项。

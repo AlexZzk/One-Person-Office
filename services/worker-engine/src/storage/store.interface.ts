@@ -125,6 +125,11 @@ export abstract class IStore {
   /** M0.1: 按 ID 直接反查项目（含 companyId）。worker-engine 解析 todo.projectId 用 */
   abstract findProject(id: string): Promise<{ id: string; name: string; description: string | null; companyId: string } | null>
 
+  // ── M5.3 Phase 4: CodeRepo / ProjectRepo / Requirement (worker-engine 只读) ──
+  abstract findCodeRepo(id: string): Promise<import('./types').DbCodeRepo | null>
+  abstract findProjectRepos(projectId: string): Promise<import('./types').DbProjectRepoLink[]>
+  abstract findRequirement(id: string): Promise<import('./types').DbRequirement | null>
+
   // ── CompanyMember ──────────────────────────────────────────────────────────
   abstract addMember(input: AddMemberInput): Promise<DbCompanyMember>
   abstract updateMember(id: string, data: { role?: string; title?: string; workspacePath?: string }): Promise<DbCompanyMember>

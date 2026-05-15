@@ -117,6 +117,9 @@ export type DbTodo = {
   chatId: string | null
   sessionId: string | null
   projectId: string | null
+  // M5.3: 需求 + 代码仓关联 (任务真正在哪个 codeRepo 干活由这两个字段决定)
+  requirementId?: string | null
+  codeRepoId?: string | null
   // M1: 委派树关联
   parentTodoId: string | null
   delegatedByPersonId: string | null
@@ -489,4 +492,36 @@ export interface CreateEpisodicMemoryInput {
   summary: string
   embedding?: number[]     // vector (optional; stored via raw SQL if provided)
   importance?: number      // 0-1, default 0.5
+}
+
+// ─── M5.3 Phase 4: CodeRepo / Requirement (worker-engine 只读视图) ─────────────
+
+export type DbCodeRepo = {
+  id: string
+  companyId: string
+  name: string
+  description: string | null
+  kind: string                  // "standard" | "project" | "archive"
+  bareRepoPath: string          // 绝对路径, 已由 company-service 写入
+  defaultBranch: string
+  status: string
+  createdByPersonId: string
+}
+
+export type DbProjectRepoLink = {
+  id: string
+  projectId: string
+  codeRepoId: string
+  role: string | null
+}
+
+export type DbRequirement = {
+  id: string
+  companyId: string
+  projectId: string | null
+  codeRepoId: string | null
+  title: string
+  description: string | null
+  status: string
+  assigneePersonId: string | null
 }

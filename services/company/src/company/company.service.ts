@@ -1412,6 +1412,37 @@ export class CompanyService {
   }
 
   /**
+   * M5.3 Phase 4: 按 CodeRepo 维度 clone 工作副本.
+   *   bareRepo = CodeRepo.bareRepoPath (绝对路径, 由 createCodeRepo 写入)
+   *   cloneTarget = worker/{personId}/{codeRepoName}/
+   */
+  async ensurePersonCodeRepoClone(companyId: string, codeRepoId: string, personId: string): Promise<string> {
+    const root = await this.getCompanyWorkspaceRoot(companyId)
+    if (!root) throw new NotFoundException('Company workspace root is not configured')
+
+    const repo = await this.store.findCodeRepo(codeRepoId)
+    if (!repo) throw new NotFoundException(`CodeRepo ${codeRepoId} not found`)
+    if (repo.companyId !== companyId) {
+      throw new NotFoundException(`CodeRepo ${codeRepoId} does not belong to company ${companyId}`)
+    }
+
+    const cloneTarget = joinPath(deriveMemberPath(root, personId), repo.name)
+    if (existsSync(cloneTarget)) return cloneTarget
+
+    const validBare = await this.isValidBareRepo(repo.bareRepoPath)
+    if (!validBare) {
+      this.logger.warn(`[Workspace] bare repo missing or invalid for codeRepo ${codeRepoId}, (re)initialising: ${repo.bareRepoPath}`)
+      await mkdir(repo.bareRepoPath, { recursive: true })
+      await this.execGit(`git init --bare "${repo.bareRepoPath}"`)
+    }
+
+    await mkdir(deriveMemberPath(root, personId), { recursive: true })
+    await this.execGit(`git clone "${repo.bareRepoPath}" "${cloneTarget}"`)
+    this.logger.log(`[Workspace] cloned codeRepo "${repo.name}" → ${cloneTarget}`)
+    return cloneTarget
+  }
+
+  /**
    * M0.4: 通过 `git merge-tree` 检测两条分支合并时是否有内容冲突,返回冲突文件列表。
    *
    * - 走 `git merge-tree --write-tree --merge-base=<base> <a> <b>`(git 2.38+ 三参数模式)

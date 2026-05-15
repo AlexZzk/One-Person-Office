@@ -264,6 +264,20 @@ export class PrismaStore extends IStore {
     return { id: p.id, name: p.name, description: p.description ?? null, companyId: p.companyId }
   }
 
+  // ── M5.3 Phase 4: CodeRepo / ProjectRepo / Requirement (只读) ──────────────
+
+  async findCodeRepo(id: string) {
+    return this.db.codeRepo.findUnique({ where: { id } }) as any
+  }
+
+  async findProjectRepos(projectId: string) {
+    return this.db.projectRepo.findMany({ where: { projectId } }) as any
+  }
+
+  async findRequirement(id: string) {
+    return this.db.requirement.findUnique({ where: { id } }) as any
+  }
+
   // ── CompanyMember ──────────────────────────────────────────────────────────
 
   async addMember(input: AddMemberInput): Promise<DbCompanyMember> {

@@ -342,6 +342,22 @@ export class FileStore extends IStore {
     return { id: p.id, name: p.name, description: p.description ?? null, companyId: p.companyId }
   }
 
+  /** M5.3 Phase 4: CodeRepo / ProjectRepo / Requirement 只读 (FileStore 走旧 JSON 不支持新表, 直接返回空). */
+  async findCodeRepo(id: string) {
+    const all = (this.data as any).codeRepos ?? {}
+    return all[id] ?? null
+  }
+
+  async findProjectRepos(projectId: string) {
+    const all = (this.data as any).projectRepos ?? {}
+    return Object.values(all).filter((r: any) => r?.projectId === projectId) as any
+  }
+
+  async findRequirement(id: string) {
+    const all = (this.data as any).requirements ?? {}
+    return all[id] ?? null
+  }
+
   // ── CompanyMember ──────────────────────────────────────────────────────────
 
   async addMember(input: AddMemberInput): Promise<DbCompanyMember> {
