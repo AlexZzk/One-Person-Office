@@ -416,16 +416,6 @@ export class CompanyController {
     return this.companyService.removeProjectRepo(id, projectId, codeRepoId)
   }
 
-  /**
-   * POST /companies/:id/migrate-project-repos
-   * M5.3 Phase 2 补漏: 给老项目自动配套主仓 (kind=project) + 归档仓 (kind=archive).
-   * 幂等; 已有同 kind 关联的项目跳过.
-   */
-  @Post(':id/migrate-project-repos')
-  migrateProjectRepoLinks(@Param('id') id: string) {
-    return this.companyService.migrateProjectRepoLinks(id)
-  }
-
   /** PATCH /companies/:id/projects/:projectId */
   @Patch(':id/projects/:projectId')
   updateProject(@Param('id') id: string, @Param('projectId') projectId: string, @Body() dto: UpdateProjectDto) {

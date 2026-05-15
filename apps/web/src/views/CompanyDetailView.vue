@@ -273,15 +273,7 @@
                 <strong>归档仓</strong> = 项目创建时自动配套，存非代码归档物（需求 / 合同 / 验收报告等）。
               </p>
             </div>
-            <div class="repos-header-actions">
-              <el-button
-                size="small"
-                :loading="migratingRepos"
-                @click="handleMigrateProjectRepos"
-                title="给历史 Project 自动配套主仓 + 归档仓 (幂等)"
-              >迁移老项目</el-button>
-              <el-button type="primary" size="small" :icon="Plus" @click="openCreateRepo">新建仓</el-button>
-            </div>
+            <el-button type="primary" size="small" :icon="Plus" @click="openCreateRepo">新建仓</el-button>
           </div>
 
           <div v-if="loadingCodeRepos" style="padding: 24px 0">
@@ -309,6 +301,75 @@
               <div class="repo-actions">
                 <el-button v-if="r.kind !== 'archive'" size="small" text type="danger" @click="handleDeleteRepo(r)">删除</el-button>
                 <el-tag v-else size="small" effect="plain" type="info">系统专属</el-tag>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ── M5.3 Phase 3 需求 tab ──────────────────────────────────────── -->
+        <div v-else-if="activeMainTab === 'requirements'">
+          <div class="section-header" style="margin-top: 16px">
+            <div>
+              <h3 class="section-title">需求</h3>
+              <p class="section-hint">
+                跨项目视图。需求是工作的最小业务单元；可归属某个项目，也可作为 standalone（无项目）。
+                按状态分组，可关联到具体代码仓和负责人。
+              </p>
+            </div>
+            <el-button type="primary" size="small" :icon="Plus" @click="openCreateRequirement(null)">
+              新建需求
+            </el-button>
+          </div>
+
+          <div class="req-filters">
+            <el-select v-model="reqFilter.status" placeholder="状态：全部" clearable size="small" style="width: 140px"
+              @change="loadRequirements">
+              <el-option v-for="s in REQUIREMENT_STATUSES" :key="s" :value="s" :label="REQUIREMENT_STATUS_META[s].label" />
+            </el-select>
+            <el-select v-model="reqFilter.projectId" placeholder="项目：全部" clearable size="small" style="width: 200px"
+              @change="loadRequirements">
+              <el-option value="null" label="（仅 standalone）" />
+              <el-option v-for="p in projects" :key="p.id" :value="p.id" :label="p.name" />
+            </el-select>
+            <el-select v-model="reqFilter.assigneePersonId" placeholder="负责人：全部" clearable size="small" filterable
+              style="width: 180px" @change="loadRequirements">
+              <el-option v-for="m in company?.members ?? []" :key="m.personId" :value="m.personId" :label="m.person.name" />
+            </el-select>
+          </div>
+
+          <div v-if="loadingRequirements" style="padding: 24px 0">
+            <el-skeleton :rows="3" animated />
+          </div>
+          <div v-else-if="!requirements.length" class="empty-members">
+            <el-empty description="暂无需求，点击「新建需求」创建第一个" :image-size="60" />
+          </div>
+          <div v-else class="req-groups">
+            <div v-for="grp in requirementGroups" :key="grp.status" class="req-group">
+              <div class="req-group-head">
+                <el-tag size="small" :type="REQUIREMENT_STATUS_META[grp.status].type">
+                  {{ REQUIREMENT_STATUS_META[grp.status].label }}
+                </el-tag>
+                <span class="req-group-count">{{ grp.items.length }}</span>
+              </div>
+              <div class="req-rows">
+                <div v-for="r in grp.items" :key="r.id" class="req-row" @click="openEditRequirement(r)">
+                  <div class="req-row-main">
+                    <span class="req-title">{{ r.title }}</span>
+                    <span v-if="r.projectId" class="req-project">
+                      · {{ projectNameOf(r.projectId) }}
+                    </span>
+                    <el-tag v-else size="small" effect="plain" type="info" class="req-standalone-tag">standalone</el-tag>
+                  </div>
+                  <div class="req-row-meta">
+                    <el-tag v-if="r.codeRepoId" size="small" effect="plain">
+                      仓 · {{ codeRepoNameOf(r.codeRepoId) }}
+                    </el-tag>
+                    <el-tag v-if="r.assigneePersonId" size="small" effect="plain">
+                      负责 · {{ personNameOf(r.assigneePersonId) }}
+                    </el-tag>
+                    <span class="req-time">{{ formatTime(r.updatedAt) }}</span>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -578,6 +639,35 @@
           </div>
         </div>
 
+        <!-- M5.3 Phase 3: 项目内需求列表 -->
+        <div class="project-reqs-card">
+          <div class="project-reqs-head">
+            <span class="project-reqs-title">需求 ({{ projectRequirements.length }})</span>
+            <el-button size="small" type="primary" plain :icon="Plus"
+              @click="openCreateRequirement(activeProject!.id)">新建需求</el-button>
+          </div>
+          <div v-if="loadingProjectRequirements" class="project-reqs-loading">
+            <el-skeleton :rows="2" animated />
+          </div>
+          <div v-else-if="!projectRequirements.length" class="project-reqs-empty">
+            暂无需求。点击「新建需求」添加，或在公司"需求" tab 把 standalone 需求移入本项目。
+          </div>
+          <div v-else class="project-req-rows">
+            <div v-for="r in projectRequirements" :key="r.id" class="project-req-row" @click="openEditRequirement(r)">
+              <div class="prr-main">
+                <el-tag size="small" :type="REQUIREMENT_STATUS_META[r.status].type">
+                  {{ REQUIREMENT_STATUS_META[r.status].label }}
+                </el-tag>
+                <span class="prr-title">{{ r.title }}</span>
+              </div>
+              <div class="prr-meta">
+                <span v-if="r.codeRepoId" class="prr-meta-item">仓 · {{ codeRepoNameOf(r.codeRepoId) }}</span>
+                <span v-if="r.assigneePersonId" class="prr-meta-item">负责 · {{ personNameOf(r.assigneePersonId) }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div style="display:flex; gap:8px; margin: 16px 0; align-items:center">
           <span style="font-size:13px; color:var(--color-text-secondary)">
             项目文件 (我的工作副本 · {{ docViewerPersonName }})
@@ -625,6 +715,71 @@
         <el-button type="primary" :loading="attaching" :disabled="!attachRepoForm.codeRepoId" @click="handleAttachRepo">
           关联
         </el-button>
+      </template>
+    </el-dialog>
+
+    <!-- M5.3 Phase 3: 新建 / 编辑需求 dialog -->
+    <el-dialog
+      v-model="showRequirementDialog"
+      :title="editingRequirement ? '编辑需求' : '新建需求'"
+      width="640px"
+      :close-on-click-modal="false"
+      append-to-body
+    >
+      <el-form label-position="top">
+        <el-form-item label="标题" required>
+          <el-input v-model="requirementForm.title" placeholder="一句话描述这个需求做什么" />
+        </el-form-item>
+        <el-form-item label="详细描述">
+          <el-input
+            v-model="requirementForm.description"
+            type="textarea"
+            :rows="5"
+            placeholder="背景 / 验收标准 / 实现思路 — 支持 markdown"
+          />
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-radio-group v-model="requirementForm.status">
+            <el-radio-button v-for="s in REQUIREMENT_STATUSES" :key="s" :label="s">
+              {{ REQUIREMENT_STATUS_META[s].label }}
+            </el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="归属项目">
+          <el-select v-model="requirementForm.projectId" placeholder="不选 = standalone (跨项目)" clearable
+            filterable style="width:100%">
+            <el-option v-for="p in projects" :key="p.id" :value="p.id" :label="p.name" />
+          </el-select>
+          <div class="form-help-text">选项目后，关联仓限定为该项目的关联仓。</div>
+        </el-form-item>
+        <el-form-item label="关联代码仓 (可选)">
+          <el-select v-model="requirementForm.codeRepoId" placeholder="选一个仓" clearable filterable style="width:100%">
+            <el-option
+              v-for="r in requirementFormAvailableRepos"
+              :key="r.id"
+              :value="r.id"
+              :label="`${r.name}  (${repoKindLabel(r.kind)})`"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="负责人 (可选)">
+          <el-select v-model="requirementForm.assigneePersonId" placeholder="指派给公司成员" clearable filterable
+            style="width:100%">
+            <el-option v-for="m in company?.members ?? []" :key="m.personId" :value="m.personId"
+              :label="m.person.name" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <div style="display:flex; justify-content:space-between; width:100%">
+          <el-button v-if="editingRequirement" type="danger" text @click="handleDeleteRequirement">删除</el-button>
+          <span v-else />
+          <div>
+            <el-button @click="showRequirementDialog = false">取消</el-button>
+            <el-button type="primary" :loading="savingRequirement" :disabled="!requirementForm.title.trim()"
+              @click="handleSaveRequirement">{{ editingRequirement ? '保存' : '创建' }}</el-button>
+          </div>
+        </div>
       </template>
     </el-dialog>
 
@@ -697,8 +852,13 @@ import type { CompanyDashboardDTO, CompanySkillSummary, CompanySkillDetail } fro
 import { updateTodoStatus } from '@/api/persons'
 import { getProjectArchiveDetail, searchArchive } from '@/api/companies'
 import type { ArchiveDetailDTO, ArchiveSearchHit } from '@/api/companies'
-import { listCodeRepos, createCodeRepo, deleteCodeRepo, listProjectRepos, addProjectRepo, removeProjectRepo, migrateProjectRepos } from '@/api/companies'
+import { listCodeRepos, createCodeRepo, deleteCodeRepo, listProjectRepos, addProjectRepo, removeProjectRepo } from '@/api/companies'
 import type { CodeRepoDTO, ProjectRepoLinkDTO } from '@/api/companies'
+import {
+  createRequirement, listRequirements, updateRequirement, deleteRequirement,
+  REQUIREMENT_STATUSES, REQUIREMENT_STATUS_META,
+} from '@/api/requirements'
+import type { RequirementDTO, RequirementStatus } from '@/api/requirements'
 import type { CompanyMemberDTO, ProjectDTO, ProjectFileEntryDTO } from '@claw/shared'
 
 const route         = useRoute()
@@ -785,13 +945,14 @@ async function handleSaveReviewPolicy() {
 }
 
 // ── Workspace / Project state ────────────────────────────────────────────────
-type MainTabKey = 'dashboard' | 'members' | 'workspace' | 'repos' | 'skills'
+type MainTabKey = 'dashboard' | 'members' | 'workspace' | 'repos' | 'requirements' | 'skills'
 const activeMainTab   = ref<MainTabKey>('dashboard')
 const mainTabs: { key: MainTabKey; label: string }[] = [
   { key: 'dashboard', label: '看板' },
   { key: 'members', label: '成员' },
   { key: 'workspace', label: '工作空间' },
   { key: 'repos', label: '代码 / 资源仓' },
+  { key: 'requirements', label: '需求' },
   { key: 'skills', label: 'Skill 包' },
 ]
 const projects             = ref<ProjectDTO[]>([])
@@ -818,9 +979,8 @@ const createRepoForm   = ref({
   sourceType: 'empty' as 'empty' | 'git-url',
   gitUrl: '',
 })
-const migratingRepos    = ref(false)
 
-// M5.3 Phase 2 补漏: 项目详情里的关联仓
+// M5.3 Phase 2: 项目详情里的关联仓
 const projectRepoLinks   = ref<ProjectRepoLinkDTO[]>([])
 const loadingProjectRepos = ref(false)
 const showAttachRepo     = ref(false)
@@ -831,6 +991,50 @@ const attachRepoForm     = ref<{ codeRepoId: string; role: string }>({ codeRepoI
 const attachableRepos = computed(() => {
   const linked = new Set(projectRepoLinks.value.map(l => l.codeRepoId))
   return codeRepos.value.filter(r => !linked.has(r.id) && r.kind !== 'archive')
+})
+
+// ── M5.3 Phase 3: 需求 ─────────────────────────────────────────────────
+const requirements = ref<RequirementDTO[]>([])
+const loadingRequirements = ref(false)
+const reqFilter = ref<{ status?: RequirementStatus; projectId?: string; assigneePersonId?: string }>({})
+
+// 项目详情里的需求 (按 projectId 过滤)
+const projectRequirements = ref<RequirementDTO[]>([])
+const loadingProjectRequirements = ref(false)
+
+const showRequirementDialog = ref(false)
+const savingRequirement = ref(false)
+const editingRequirement = ref<RequirementDTO | null>(null)
+const requirementForm = ref<{
+  title: string
+  description: string
+  status: RequirementStatus
+  projectId: string | null
+  codeRepoId: string | null
+  assigneePersonId: string | null
+}>({
+  title: '', description: '', status: 'planning',
+  projectId: null, codeRepoId: null, assigneePersonId: null,
+})
+
+// 公司级 tab 的分组排序
+const requirementGroups = computed(() => {
+  const buckets: Record<RequirementStatus, RequirementDTO[]> = {
+    planning: [], developing: [], reviewing: [], testing: [], done: [], cancelled: [],
+  }
+  for (const r of requirements.value) buckets[r.status].push(r)
+  return (REQUIREMENT_STATUSES as readonly RequirementStatus[])
+    .map(s => ({ status: s, items: buckets[s] }))
+    .filter(g => g.items.length > 0)
+})
+
+// 新建/编辑 dialog 里, codeRepo 下拉的可选: 选了 projectId 就限定为该项目的关联仓; 否则公司全池
+const requirementFormProjectRepos = ref<ProjectRepoLinkDTO[]>([])
+const requirementFormAvailableRepos = computed<CodeRepoDTO[]>(() => {
+  if (requirementForm.value.projectId) {
+    return requirementFormProjectRepos.value.map(l => l.repo)
+  }
+  return codeRepos.value
 })
 
 const showCreateProject  = ref(false)
@@ -1034,8 +1238,8 @@ async function handleCreateProject() {
 async function openProject(proj: ProjectDTO) {
   activeProject.value = proj
   showProjectDetail.value = true
-  // 并行: 文件列表 + 关联仓
-  await Promise.all([reloadProjectFiles(), loadProjectRepoLinks()])
+  // 并行: 文件列表 + 关联仓 + 项目内需求
+  await Promise.all([reloadProjectFiles(), loadProjectRepoLinks(), loadProjectRequirements()])
   // 顺带把公司池里的全部仓预热, 关联 dialog 才有可选项
   if (!codeRepos.value.length) loadCodeRepos()
 }
@@ -1097,34 +1301,179 @@ async function handleDetachRepo(link: ProjectRepoLinkDTO) {
   }
 }
 
-async function handleMigrateProjectRepos() {
+// ── M5.3 Phase 3: 需求 handlers ─────────────────────────────────────────
+
+async function loadRequirements() {
   if (!company.value) return
+  loadingRequirements.value = true
+  try {
+    const filter: Record<string, string> = {}
+    if (reqFilter.value.status) filter.status = reqFilter.value.status
+    if (reqFilter.value.projectId) filter.projectId = reqFilter.value.projectId
+    if (reqFilter.value.assigneePersonId) filter.assigneePersonId = reqFilter.value.assigneePersonId
+    requirements.value = await listRequirements(company.value.id, filter as any)
+  } catch (err: any) {
+    requirements.value = []
+    ElMessage.error(err?.response?.data?.message ?? '加载需求失败')
+  } finally {
+    loadingRequirements.value = false
+  }
+}
+
+async function loadProjectRequirements() {
+  if (!activeProject.value || !company.value) {
+    projectRequirements.value = []
+    return
+  }
+  loadingProjectRequirements.value = true
+  try {
+    projectRequirements.value = await listRequirements(company.value.id, {
+      projectId: activeProject.value.id,
+    })
+  } catch (err: any) {
+    projectRequirements.value = []
+    ElMessage.error(err?.response?.data?.message ?? '加载项目需求失败')
+  } finally {
+    loadingProjectRequirements.value = false
+  }
+}
+
+function openCreateRequirement(forProjectId: string | null) {
+  editingRequirement.value = null
+  requirementForm.value = {
+    title: '',
+    description: '',
+    status: 'planning',
+    projectId: forProjectId,
+    codeRepoId: null,
+    assigneePersonId: null,
+  }
+  refreshRequirementFormProjectRepos()
+  showRequirementDialog.value = true
+}
+
+function openEditRequirement(r: RequirementDTO) {
+  editingRequirement.value = r
+  requirementForm.value = {
+    title: r.title,
+    description: r.description ?? '',
+    status: r.status,
+    projectId: r.projectId,
+    codeRepoId: r.codeRepoId,
+    assigneePersonId: r.assigneePersonId,
+  }
+  refreshRequirementFormProjectRepos()
+  showRequirementDialog.value = true
+}
+
+watch(() => requirementForm.value.projectId, () => {
+  refreshRequirementFormProjectRepos()
+  // 切换项目后, 若当前选的 codeRepo 不在新项目的关联仓里, 清掉
+  const allowed = requirementFormAvailableRepos.value.map(r => r.id)
+  if (requirementForm.value.codeRepoId && !allowed.includes(requirementForm.value.codeRepoId)) {
+    requirementForm.value.codeRepoId = null
+  }
+})
+
+async function refreshRequirementFormProjectRepos() {
+  if (!requirementForm.value.projectId || !company.value) {
+    requirementFormProjectRepos.value = []
+    return
+  }
+  try {
+    requirementFormProjectRepos.value = await listProjectRepos(company.value.id, requirementForm.value.projectId)
+  } catch {
+    requirementFormProjectRepos.value = []
+  }
+}
+
+async function handleSaveRequirement() {
+  if (!company.value || !requirementForm.value.title.trim()) return
+  const personId = identityStore.personId
+  if (!personId && !editingRequirement.value) {
+    ElMessage.warning('请先在身份切换里选一个公司成员, 再创建需求')
+    return
+  }
+  savingRequirement.value = true
+  try {
+    if (editingRequirement.value) {
+      const r = await updateRequirement(company.value.id, editingRequirement.value.id, {
+        title: requirementForm.value.title.trim(),
+        description: requirementForm.value.description || undefined,
+        status: requirementForm.value.status,
+        projectId: requirementForm.value.projectId,
+        codeRepoId: requirementForm.value.codeRepoId,
+        assigneePersonId: requirementForm.value.assigneePersonId,
+      })
+      ElMessage.success('需求已保存')
+      replaceInList(r)
+    } else {
+      const r = await createRequirement(company.value.id, {
+        title: requirementForm.value.title.trim(),
+        description: requirementForm.value.description || undefined,
+        status: requirementForm.value.status,
+        projectId: requirementForm.value.projectId ?? undefined,
+        codeRepoId: requirementForm.value.codeRepoId ?? undefined,
+        assigneePersonId: requirementForm.value.assigneePersonId ?? undefined,
+        createdByPersonId: personId!,
+      })
+      ElMessage.success('需求已创建')
+      requirements.value.unshift(r)
+      if (activeProject.value && r.projectId === activeProject.value.id) {
+        projectRequirements.value.unshift(r)
+      }
+    }
+    showRequirementDialog.value = false
+  } catch (err: any) {
+    ElMessage.error(err?.response?.data?.message ?? '保存需求失败')
+  } finally {
+    savingRequirement.value = false
+  }
+}
+
+function replaceInList(updated: RequirementDTO) {
+  const swap = (list: RequirementDTO[]) => {
+    const idx = list.findIndex(r => r.id === updated.id)
+    if (idx >= 0) list.splice(idx, 1, updated)
+  }
+  swap(requirements.value)
+  swap(projectRequirements.value)
+  // 项目变更后需要重 filter 列表
+  if (activeProject.value && projectRequirements.value.find(r => r.id === updated.id) && updated.projectId !== activeProject.value.id) {
+    projectRequirements.value = projectRequirements.value.filter(r => r.id !== updated.id)
+  }
+}
+
+async function handleDeleteRequirement() {
+  if (!editingRequirement.value || !company.value) return
   try {
     await ElMessageBox.confirm(
-      '将扫描公司里所有项目, 为没有主仓 / 归档仓的项目自动配套. 已配套的会跳过 (幂等). 继续？',
-      '迁移老项目',
-      { type: 'info', confirmButtonText: '开始迁移', cancelButtonText: '取消' },
+      `确认删除需求 "${editingRequirement.value.title}"？删除后不可恢复。`,
+      '删除需求',
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
     )
   } catch { return }
-  migratingRepos.value = true
   try {
-    const result = await migrateProjectRepos(company.value.id)
-    const msg = `扫描 ${result.scanned} 个项目: 主仓建/补 ${result.mainCreated}, 归档仓建/补 ${result.archiveCreated}, 已完整跳过 ${result.skipped}, 失败 ${result.errors.length}`
-    if (result.errors.length) {
-      ElMessageBox.alert(
-        `${msg}\n\n失败项:\n${result.errors.map(e => `· ${e.projectName} [${e.phase}]: ${e.reason}`).join('\n')}`,
-        '迁移完成 (部分失败)',
-        { type: 'warning' },
-      )
-    } else {
-      ElMessage.success(msg)
-    }
-    await loadCodeRepos()
+    await deleteRequirement(company.value.id, editingRequirement.value.id)
+    const id = editingRequirement.value.id
+    requirements.value = requirements.value.filter(r => r.id !== id)
+    projectRequirements.value = projectRequirements.value.filter(r => r.id !== id)
+    showRequirementDialog.value = false
+    ElMessage.success('需求已删除')
   } catch (err: any) {
-    ElMessage.error(err?.response?.data?.message ?? '迁移失败')
-  } finally {
-    migratingRepos.value = false
+    ElMessage.error(err?.response?.data?.message ?? '删除需求失败')
   }
+}
+
+// ── name lookup helpers ─────────────────────────────────────────────────
+function projectNameOf(projectId: string): string {
+  return projects.value.find(p => p.id === projectId)?.name ?? `(项目 ${projectId.slice(0, 6)})`
+}
+function codeRepoNameOf(codeRepoId: string): string {
+  return codeRepos.value.find(r => r.id === codeRepoId)?.name ?? `(仓 ${codeRepoId.slice(0, 6)})`
+}
+function personNameOf(personId: string): string {
+  return company.value?.members?.find(m => m.personId === personId)?.person?.name ?? `(人 ${personId.slice(0, 6)})`
 }
 
 async function reloadProjectFiles() {
@@ -1253,6 +1602,12 @@ watch(activeMainTab, (tab) => {
   if (tab === 'workspace') loadProjects()
   if (tab === 'dashboard') loadDashboard(false)
   if (tab === 'repos') loadCodeRepos()
+  if (tab === 'requirements') {
+    // 需求 tab 需要 projects + codeRepos 的名字映射, 顺手预热
+    if (!projects.value.length) loadProjects()
+    if (!codeRepos.value.length) loadCodeRepos()
+    loadRequirements()
+  }
   // 'skills' handled by the M2.5 watch added at bottom
 })
 
@@ -1881,9 +2236,7 @@ watch(activeMainTab, (tab) => {
 }
 .repo-actions { flex-shrink: 0; }
 
-.repos-header-actions { display: flex; gap: 8px; align-items: center; }
-
-/* M5.3 Phase 2 补漏: 项目详情关联仓卡片 */
+/* M5.3 Phase 2: 项目详情关联仓卡片 */
 .project-repos-card {
   border: 1px solid var(--color-border-light);
   border-radius: 8px;
@@ -1943,4 +2296,135 @@ watch(activeMainTab, (tab) => {
   word-break: break-all;
 }
 .prr-actions { flex-shrink: 0; }
+
+/* M5.3 Phase 3: 需求 (公司级 tab + 项目内卡片) */
+.req-filters {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0 16px;
+  flex-wrap: wrap;
+}
+.req-groups { display: flex; flex-direction: column; gap: 14px; }
+.req-group {
+  border: 1px solid var(--color-border-light);
+  border-radius: 8px;
+  background: var(--color-bg-elevated);
+  overflow: hidden;
+}
+.req-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--color-bg-secondary);
+  border-bottom: 1px solid var(--color-border-light);
+  font-size: 13px;
+}
+.req-group-count {
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+}
+.req-rows { display: flex; flex-direction: column; }
+.req-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  border-top: 1px solid var(--color-border-light);
+  cursor: pointer;
+  transition: background 0.1s;
+  gap: 12px;
+}
+.req-row:first-child { border-top: none; }
+.req-row:hover { background: var(--color-bg-secondary); }
+.req-row-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+.req-title {
+  font-weight: 500;
+  color: var(--color-text-primary);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.req-project {
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+}
+.req-standalone-tag { margin-left: 4px; }
+.req-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+}
+.req-time { font-size: 11px; color: var(--color-text-tertiary); }
+
+/* 项目详情里的需求卡片 */
+.project-reqs-card {
+  border: 1px solid var(--color-border-light);
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin-top: 8px;
+  background: var(--color-bg-secondary);
+}
+.project-reqs-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.project-reqs-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+.project-reqs-loading { padding: 4px 0; }
+.project-reqs-empty {
+  padding: 8px 0;
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+  line-height: 1.6;
+}
+.project-req-rows { display: flex; flex-direction: column; gap: 6px; }
+.project-req-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 10px;
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border-light);
+  border-radius: 6px;
+  gap: 8px;
+  cursor: pointer;
+  transition: border-color 0.1s;
+}
+.project-req-row:hover { border-color: var(--el-color-primary); }
+.prr-main { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
+.prr-title {
+  font-size: 13px;
+  color: var(--color-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prr-meta {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+}
+.prr-meta-item { white-space: nowrap; }
+
+.form-help-text { font-size: 11px; color: var(--color-text-tertiary); margin-top: 4px; line-height: 1.5; }
 </style>
