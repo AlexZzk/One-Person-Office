@@ -262,58 +262,6 @@
           </div>
         </div>
 
-        <!-- M4.3: 归档详情 dialog -->
-        <el-dialog
-          v-model="showArchiveDetail"
-          :title="archiveDetail?.project?.name ? `${archiveDetail.project.name} · 档案` : '项目档案'"
-          width="780px"
-          top="5vh"
-        >
-          <div v-if="loadingArchiveDetail">
-            <el-skeleton :rows="6" animated />
-          </div>
-          <div v-else-if="archiveDetail" class="archive-detail">
-            <p class="archive-section-title">基本信息</p>
-            <div class="archive-meta-row">
-              <span>状态：</span>
-              <el-tag size="small" :type="archiveDetail.project.status === 'active' ? 'success' : 'info'">
-                {{ archiveDetail.project.status === 'active' ? '进行中' : '已归档' }}
-              </el-tag>
-            </div>
-            <div v-if="archiveDetail.project.description" class="archive-meta-row">
-              <span>描述：</span>{{ archiveDetail.project.description }}
-            </div>
-
-            <p class="archive-section-title">聊天 ({{ archiveDetail.chats.length }})</p>
-            <div v-if="!archiveDetail.chats.length" class="archive-empty">无聊天记录</div>
-            <div v-else>
-              <div v-for="c in archiveDetail.chats" :key="c.id" class="archive-row">
-                <span class="archive-row-name">{{ c.name || `(${c.type})` }}</span>
-                <span class="archive-row-meta">{{ c.messageCount }} 条消息 · {{ formatTime(c.updatedAt) }}</span>
-              </div>
-            </div>
-
-            <p class="archive-section-title">PR ({{ archiveDetail.pushRequests.length }})</p>
-            <div v-if="!archiveDetail.pushRequests.length" class="archive-empty">无 PR 记录</div>
-            <div v-else>
-              <div v-for="pr in archiveDetail.pushRequests" :key="pr.id" class="archive-row">
-                <el-tag size="small" :type="prStatusType(pr.status)">{{ prStatusLabel(pr.status) }}</el-tag>
-                <span class="archive-row-name">{{ pr.summary }}</span>
-                <span class="archive-row-meta">{{ pr.sourceBranch }} → {{ pr.targetRef }}</span>
-              </div>
-            </div>
-
-            <p class="archive-section-title">交付物清单 ({{ archiveDetail.deliveryManifests.filter(m => m.exists).length }} / {{ archiveDetail.deliveryManifests.length }})</p>
-            <div v-if="!archiveDetail.deliveryManifests.length" class="archive-empty">尚无 merged PR 的交付清单</div>
-            <div v-else>
-              <div v-for="m in archiveDetail.deliveryManifests" :key="m.pushRequestId" class="archive-row">
-                <el-tag size="small" :type="m.exists ? 'success' : 'warning'">{{ m.exists ? '已生成' : '缺失' }}</el-tag>
-                <code class="archive-manifest-path">{{ m.path }}</code>
-              </div>
-            </div>
-          </div>
-        </el-dialog>
-
         <!-- ── M5.3 代码 / 资源仓 tab ───────────────────────────────────── -->
         <div v-else-if="activeMainTab === 'repos'">
           <div class="section-header" style="margin-top: 16px">
@@ -358,45 +306,6 @@
           </div>
         </div>
 
-        <!-- 创建仓 dialog -->
-        <el-dialog v-model="showCreateRepo" title="新建仓" width="540px" :close-on-click-modal="false">
-          <el-form label-position="top" ref="createRepoFormRef" :model="createRepoForm">
-            <el-form-item label="名称 (slug, 字母数字 . _ -)" required>
-              <el-input v-model="createRepoForm.name" placeholder="例：myapp-frontend" />
-            </el-form-item>
-            <el-form-item label="描述">
-              <el-input v-model="createRepoForm.description" type="textarea" :rows="2" placeholder="一句话说用途" />
-            </el-form-item>
-            <el-form-item label="类型">
-              <el-radio-group v-model="createRepoForm.kind">
-                <el-radio-button label="project">项目仓</el-radio-button>
-                <el-radio-button label="standard">标准库</el-radio-button>
-              </el-radio-group>
-              <div class="form-help-text">标准库可被多个项目复用；项目仓也允许复用但通常用于一次性场景。</div>
-            </el-form-item>
-            <el-form-item label="默认分支">
-              <el-input v-model="createRepoForm.defaultBranch" placeholder="main" />
-            </el-form-item>
-            <el-form-item label="基线来源">
-              <el-radio-group v-model="createRepoForm.sourceType">
-                <el-radio-button label="empty">空仓 (git init)</el-radio-button>
-                <el-radio-button label="git-url">从 git URL 克隆</el-radio-button>
-              </el-radio-group>
-            </el-form-item>
-            <el-form-item v-if="createRepoForm.sourceType === 'git-url'" label="远程 URL">
-              <el-input v-model="createRepoForm.gitUrl" placeholder="https://github.com/user/repo.git" />
-              <div class="form-help-text">
-                公开仓直接克隆；私有仓在 URL 中带 token，例如：<br />
-                <code>https://oauth2:&lt;token&gt;@github.com/org/repo.git</code>
-              </div>
-            </el-form-item>
-          </el-form>
-          <template #footer>
-            <el-button @click="showCreateRepo = false">取消</el-button>
-            <el-button type="primary" :loading="creatingRepo" @click="handleCreateRepo">创建</el-button>
-          </template>
-        </el-dialog>
-
         <!-- ── Skill 包 tab (M2.5) ──────────────────────────────────────── -->
         <div v-else-if="activeMainTab === 'skills'">
           <div class="skills-header">
@@ -427,6 +336,97 @@
         </div>
       </main>
     </div>
+
+    <!-- M4.3: 归档详情 dialog -->
+    <el-dialog
+      v-model="showArchiveDetail"
+      :title="archiveDetail?.project?.name ? `${archiveDetail.project.name} · 档案` : '项目档案'"
+      width="780px"
+      top="5vh"
+    >
+      <div v-if="loadingArchiveDetail">
+        <el-skeleton :rows="6" animated />
+      </div>
+      <div v-else-if="archiveDetail" class="archive-detail">
+        <p class="archive-section-title">基本信息</p>
+        <div class="archive-meta-row">
+          <span>状态：</span>
+          <el-tag size="small" :type="archiveDetail.project.status === 'active' ? 'success' : 'info'">
+            {{ archiveDetail.project.status === 'active' ? '进行中' : '已归档' }}
+          </el-tag>
+        </div>
+        <div v-if="archiveDetail.project.description" class="archive-meta-row">
+          <span>描述：</span>{{ archiveDetail.project.description }}
+        </div>
+
+        <p class="archive-section-title">聊天 ({{ archiveDetail.chats.length }})</p>
+        <div v-if="!archiveDetail.chats.length" class="archive-empty">无聊天记录</div>
+        <div v-else>
+          <div v-for="c in archiveDetail.chats" :key="c.id" class="archive-row">
+            <span class="archive-row-name">{{ c.name || `(${c.type})` }}</span>
+            <span class="archive-row-meta">{{ c.messageCount }} 条消息 · {{ formatTime(c.updatedAt) }}</span>
+          </div>
+        </div>
+
+        <p class="archive-section-title">PR ({{ archiveDetail.pushRequests.length }})</p>
+        <div v-if="!archiveDetail.pushRequests.length" class="archive-empty">无 PR 记录</div>
+        <div v-else>
+          <div v-for="pr in archiveDetail.pushRequests" :key="pr.id" class="archive-row">
+            <el-tag size="small" :type="prStatusType(pr.status)">{{ prStatusLabel(pr.status) }}</el-tag>
+            <span class="archive-row-name">{{ pr.summary }}</span>
+            <span class="archive-row-meta">{{ pr.sourceBranch }} → {{ pr.targetRef }}</span>
+          </div>
+        </div>
+
+        <p class="archive-section-title">交付物清单 ({{ archiveDetail.deliveryManifests.filter(m => m.exists).length }} / {{ archiveDetail.deliveryManifests.length }})</p>
+        <div v-if="!archiveDetail.deliveryManifests.length" class="archive-empty">尚无 merged PR 的交付清单</div>
+        <div v-else>
+          <div v-for="m in archiveDetail.deliveryManifests" :key="m.pushRequestId" class="archive-row">
+            <el-tag size="small" :type="m.exists ? 'success' : 'warning'">{{ m.exists ? '已生成' : '缺失' }}</el-tag>
+            <code class="archive-manifest-path">{{ m.path }}</code>
+          </div>
+        </div>
+      </div>
+    </el-dialog>
+
+    <!-- M5.3: 新建仓 dialog -->
+    <el-dialog v-model="showCreateRepo" title="新建仓" width="540px" :close-on-click-modal="false">
+      <el-form label-position="top" ref="createRepoFormRef" :model="createRepoForm">
+        <el-form-item label="名称 (slug, 字母数字 . _ -)" required>
+          <el-input v-model="createRepoForm.name" placeholder="例：myapp-frontend" />
+        </el-form-item>
+        <el-form-item label="描述">
+          <el-input v-model="createRepoForm.description" type="textarea" :rows="2" placeholder="一句话说用途" />
+        </el-form-item>
+        <el-form-item label="类型">
+          <el-radio-group v-model="createRepoForm.kind">
+            <el-radio-button label="project">项目仓</el-radio-button>
+            <el-radio-button label="standard">标准库</el-radio-button>
+          </el-radio-group>
+          <div class="form-help-text">标准库可被多个项目复用；项目仓也允许复用但通常用于一次性场景。</div>
+        </el-form-item>
+        <el-form-item label="默认分支">
+          <el-input v-model="createRepoForm.defaultBranch" placeholder="main" />
+        </el-form-item>
+        <el-form-item label="基线来源">
+          <el-radio-group v-model="createRepoForm.sourceType">
+            <el-radio-button label="empty">空仓 (git init)</el-radio-button>
+            <el-radio-button label="git-url">从 git URL 克隆</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item v-if="createRepoForm.sourceType === 'git-url'" label="远程 URL">
+          <el-input v-model="createRepoForm.gitUrl" placeholder="https://github.com/user/repo.git" />
+          <div class="form-help-text">
+            公开仓直接克隆；私有仓在 URL 中带 token，例如：<br />
+            <code>https://oauth2:&lt;token&gt;@github.com/org/repo.git</code>
+          </div>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="showCreateRepo = false">取消</el-button>
+        <el-button type="primary" :loading="creatingRepo" @click="handleCreateRepo">创建</el-button>
+      </template>
+    </el-dialog>
 
     <!-- Skill 详情 dialog (M2.5) -->
     <el-dialog v-model="showSkillDetail" :title="selectedSkill?.name || ''" width="720px" top="6vh">
