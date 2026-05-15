@@ -342,7 +342,72 @@ export class CompanyService {
       summary: dto.summary,
     })
 
+    // M3.1: 按 review policy 给 AI 审核员自动派一条 PR_REVIEW Todo。
+    //   PR 作者本人即使在 reviewer 名单里也跳过(避免自审)。
+    //   人类 reviewer 不派 todo——他们走 Web UI 手动审阅。
+    //   失败静默,主流程已经成功创建 PR,不能因为派任务失败回滚 PR。
+    void this.fanoutPrReviewTodos(companyId, pr.id, dto.personId, dto.summary)
+      .catch(err => this.logger.warn(`[M3.1] fanoutPrReviewTodos failed pr=${pr.id}: ${err?.message ?? err}`))
+
     return this.toWorkspacePushRequestDto(pr)
+  }
+
+  /**
+   * M3.1: AI Reviewer 触发器
+   *
+   * 读取公司 review policy → 找出 cognitiveType=AI 的 reviewer Person(排除作者) →
+   * 给每位 AI reviewer 创建一条 PR_REVIEW Todo,sourceId=pushRequestId,projectId
+   * 继承自 PR(便于 Executor 在评审时也能定位项目工作副本拿 diff)。
+   *
+   * 设计选择:
+   *   - sourceType='PR_REVIEW' (新枚举值,见 @claw/shared/person.ts)
+   *   - sourcePersonId=PR 作者 (评审完成后通知作者复用现有 notifyCompletion 路径)
+   *   - priority=70 (高于一般任务,因为 PR 卡在 review 时其他人在等)
+   *   - 不绑定 chatId/sessionId:评审不属于聊天上下文,完成结果走 review API
+   */
+  private async fanoutPrReviewTodos(
+    companyId: string,
+    pushRequestId: string,
+    prAuthorPersonId: string,
+    summary: string,
+  ): Promise<void> {
+    const policy = await this.getWorkspaceReviewPolicyConfig(companyId).catch(() => null)
+    if (!policy) return
+    if (!Array.isArray(policy.reviewerPersonIds) || policy.reviewerPersonIds.length === 0) return
+
+    const pr = await this.store.findWorkspacePushRequest(pushRequestId).catch(() => null)
+    const projectId = (pr as any)?.projectId ?? null
+
+    const created: string[] = []
+    for (const reviewerId of policy.reviewerPersonIds) {
+      if (!reviewerId || reviewerId === prAuthorPersonId) continue
+      const reviewer = await this.store.findPerson(reviewerId).catch(() => null)
+      if (!reviewer) continue
+      if ((reviewer as any).cognitiveType !== 'AI') continue   // 人类 reviewer 走 Web UI
+      if ((reviewer as any).status !== 'ACTIVE') continue
+
+      try {
+        const t = await this.store.createTodo({
+          personId: reviewerId,
+          title: `Review PR: ${summary.slice(0, 80)}`,
+          description: `审核工作空间 PR (pushRequestId=${pushRequestId})。读 diff,按公司 review policy 判定 approved / changes_requested,然后调用 submit_review action 提交评审。`,
+          priority: 70,
+          status: 'pending',
+          sourceType: 'PR_REVIEW',
+          sourceId: pushRequestId,
+          sourcePersonId: prAuthorPersonId,
+          projectId,
+          interruptable: true,
+          dueAt: null,
+        } as any)
+        created.push(t.id)
+      } catch (err: any) {
+        this.logger.warn(`[M3.1] failed to create PR_REVIEW todo for reviewer=${reviewerId}: ${err?.message ?? err}`)
+      }
+    }
+    if (created.length > 0) {
+      this.logger.log(`[M3.1] fanned out ${created.length} PR_REVIEW todo(s) for pr=${pushRequestId}`)
+    }
   }
 
   async listWorkspacePushRequests(companyId: string, status?: 'open' | 'approved' | 'merged' | 'rejected') {
@@ -395,12 +460,31 @@ export class CompanyService {
       comment: dto.comment,
     })
 
+    // M3.1: 按 reviewPolicy.minReviewers 聚合判定 — 不再首条 approved 就直接 approve。
+    //   规则:
+    //     rejected           → 立即 rejected (terminal)
+    //     changes_requested  → 回到 open,等作者继续改 / 重新提交
+    //     approved           → 统计 distinct reviewer 的"最新"决定;
+    //                          approvedCount >= minReviewers 才升 approved,否则 open
+    let nextStatus: 'open' | 'approved' | 'rejected' = 'open'
+    if (dto.decision === 'rejected') {
+      nextStatus = 'rejected'
+    } else if (dto.decision === 'changes_requested') {
+      nextStatus = 'open'
+    } else if (dto.decision === 'approved') {
+      const policy = await this.getWorkspaceReviewPolicyConfig(companyId).catch(() => ({ minReviewers: 1 }))
+      const allReviews = await this.store.listWorkspaceReviews(pushRequestId)
+      // 每个 reviewer 只保留最新一条决定
+      const latestByReviewer = new Map<string, string>()
+      for (const r of allReviews) {
+        latestByReviewer.set(r.reviewerPersonId, r.decision)
+      }
+      const approvedCount = Array.from(latestByReviewer.values()).filter(d => d === 'approved').length
+      nextStatus = approvedCount >= Math.max(1, policy.minReviewers) ? 'approved' : 'open'
+    }
+
     const updated = await this.store.updateWorkspacePushRequest(pushRequestId, {
-      status: dto.decision === 'approved'
-        ? 'approved'
-        : dto.decision === 'changes_requested'
-          ? 'open'
-          : 'rejected',
+      status: nextStatus,
       reviewComment: dto.comment ?? null,
       reviewedByPersonId: dto.reviewerPersonId,
       reviewedAt: new Date(),
@@ -423,8 +507,18 @@ export class CompanyService {
   async createProject(companyId: string, dto: CreateProjectDto) {
     await this.assertExists(companyId)
     await this.assertPersonExists(dto.createdByPersonId)
+
+    // M5.2: AI 自主创建项目需 canCreateProject=true;人类无限制
+    const creator = await this.store.findPerson(dto.createdByPersonId)
+    if (creator && creator.cognitiveType !== 'HUMAN' && !(creator as any).canCreateProject) {
+      throw new ConflictException(
+        `Person "${creator.name}" is not authorized to create projects. ` +
+        `Ask CEO to enable canCreateProject for this person.`,
+      )
+    }
+
     const project = await this.store.createProject({ companyId, name: dto.name, description: dto.description, createdByPersonId: dto.createdByPersonId })
-    // 创建项目时，在 share/{projectName}/ 下 git init --bare
+    // 创建项目时，在 share/{projectName}/ 下 git init --bare (老路径,Phase 4 之前保留)
     const root = await this.getCompanyWorkspaceRoot(companyId)
     if (root) {
       const bareRepoPath = this.deriveBareRepoPath(root, project.name)
@@ -443,7 +537,245 @@ export class CompanyService {
         this.logger.warn(`[Workspace] failed to init bare repo ${bareRepoPath}: ${err.message}`)
       }
     }
+
+    // M5.3 Phase 2: 自动为 Project 配套一个 archive 类型的 CodeRepo,
+    // 用来存非代码归档物 (需求文档 / 合同 / 验收报告等)。
+    // 失败静默,主流程已建好 Project,不能因为 archive 仓挂掉就回滚。
+    void this.autoCreateProjectArchiveRepo(project.id, companyId, project.name, dto.createdByPersonId)
+      .catch(err => this.logger.warn(`[M5.3] autoCreateProjectArchiveRepo failed for project=${project.id}: ${err?.message ?? err}`))
+
     return this.toProjectDto(project, 0)
+  }
+
+  /**
+   * M5.3 Phase 2: 给新项目自动创建归档仓 (kind='archive')。
+   *
+   * 命名: `{projectSlug}-archive` (slug = sanitizeName(project.name))
+   * 路径: `{workspaceRoot}/share/repos/{repoName}/`
+   * 关联: ProjectRepo 自动创建,role='archive'
+   *
+   * 失败容忍: 重复 name / git init 失败 / 关联失败都 warn 后跳过。
+   */
+  private async autoCreateProjectArchiveRepo(
+    projectId: string,
+    companyId: string,
+    projectName: string,
+    createdByPersonId: string,
+  ): Promise<void> {
+    const slug = this.sanitizeName(projectName)
+    const archiveRepoName = `${slug}-archive`
+    const root = await this.getCompanyWorkspaceRoot(companyId)
+    if (!root) {
+      this.logger.warn(`[M5.3] no workspace root for company=${companyId}; skip archive repo`)
+      return
+    }
+    const reposDir = joinPath(root, 'share', 'repos')
+    const bareRepoPath = joinPath(reposDir, archiveRepoName)
+
+    try {
+      await mkdir(reposDir, { recursive: true })
+      const exists = await this.isValidBareRepo(bareRepoPath)
+      if (!exists) {
+        await mkdir(bareRepoPath, { recursive: true })
+        await this.execGit(`git init --bare "${bareRepoPath}"`)
+      }
+      const repo = await this.store.createCodeRepo({
+        companyId, name: archiveRepoName,
+        description: `Auto-created archive repo for project "${projectName}". Stores requirement docs, contracts, design files, test reports, etc.`,
+        kind: 'archive', bareRepoPath, defaultBranch: 'main',
+        createdByPersonId,
+      })
+      await this.store.addProjectRepo(projectId, repo.id, 'archive')
+      this.logger.log(`[M5.3] auto-created archive repo "${archiveRepoName}" for project=${projectId}`)
+    } catch (err: any) {
+      // 重名 / unique 冲突也走这里,不影响主流程
+      this.logger.warn(`[M5.3] failed to auto-create archive repo "${archiveRepoName}": ${err?.message ?? err}`)
+    }
+  }
+
+  // ─── M5.3: CodeRepo CRUD ────────────────────────────────────────────────
+
+  async createCodeRepo(companyId: string, dto: import('./dto/code-repo.dto').CreateCodeRepoDto) {
+    await this.assertExists(companyId)
+    await this.assertPersonExists(dto.createdByPersonId)
+
+    // M5.2 与 createProject 一致: AI 创建仓也需 canCreateProject 权限 (复用同一权限位,因为仓和项目是同维度的创建动作)
+    const creator = await this.store.findPerson(dto.createdByPersonId)
+    if (creator && creator.cognitiveType !== 'HUMAN' && !(creator as any).canCreateProject) {
+      throw new ConflictException(
+        `Person "${creator.name}" is not authorized to create code repos. ` +
+        `Ask CEO to enable canCreateProject for this person.`,
+      )
+    }
+
+    const root = await this.getCompanyWorkspaceRoot(companyId)
+    if (!root) {
+      throw new ConflictException(`Company ${companyId} has no workspace root configured; cannot create code repo`)
+    }
+    const reposDir = joinPath(root, 'share', 'repos')
+    const safeName = this.sanitizeName(dto.name)
+    if (safeName !== dto.name) {
+      throw new ConflictException(`Repo name "${dto.name}" contains illegal chars after sanitize: ${safeName}`)
+    }
+    const bareRepoPath = joinPath(reposDir, safeName)
+
+    // 物理初始化 bare repo
+    await mkdir(reposDir, { recursive: true })
+    const source = dto.source ?? { type: 'empty' as const }
+
+    try {
+      const alreadyValid = await this.isValidBareRepo(bareRepoPath)
+      if (alreadyValid) {
+        // 目录已存在且是合法 bare → 仅幂等创建 DB 记录 (例如:迁移老数据后再调 createCodeRepo 不冲突)
+        this.logger.log(`[CodeRepo] bare repo already exists at ${bareRepoPath}, reuse`)
+      } else if (source.type === 'empty') {
+        await mkdir(bareRepoPath, { recursive: true })
+        await this.execGit(`git init --bare "${bareRepoPath}"`)
+        this.logger.log(`[CodeRepo] git init --bare: ${bareRepoPath}`)
+      } else if (source.type === 'git-url') {
+        const url = (source as any).url as string
+        if (!url || typeof url !== 'string') {
+          throw new ConflictException(`source.url is required for source.type='git-url'`)
+        }
+        // git clone --mirror 把远程仓 mirror 到 bare 形态;支持 https+token / ssh
+        // 注意: URL 已含凭据时不要落日志
+        const safeLogUrl = url.replace(/(:\/\/)[^@]+@/, '$1<redacted>@')
+        this.logger.log(`[CodeRepo] git clone --mirror ${safeLogUrl} → ${bareRepoPath}`)
+        await this.execGit(`git clone --mirror "${url}" "${bareRepoPath}"`)
+      } else {
+        throw new ConflictException(`Unsupported source.type: ${(source as any)?.type}`)
+      }
+    } catch (err: any) {
+      // 物理初始化失败 → 清理可能残留的空目录,抛出原因
+      this.logger.warn(`[CodeRepo] init failed for ${bareRepoPath}: ${err?.message}`)
+      throw new ConflictException(`Failed to initialize repo: ${err?.message}`)
+    }
+
+    const repo = await this.store.createCodeRepo({
+      companyId,
+      name: dto.name,
+      description: dto.description,
+      kind: dto.kind ?? 'project',
+      bareRepoPath,
+      defaultBranch: dto.defaultBranch ?? 'main',
+      createdByPersonId: dto.createdByPersonId,
+    })
+    return this.toCodeRepoDto(repo)
+  }
+
+  async listCodeRepos(companyId: string, filter?: { kind?: string; status?: string }) {
+    await this.assertExists(companyId)
+    const rows = await this.store.findCodeReposByCompany(companyId, filter)
+    return rows.map(r => this.toCodeRepoDto(r))
+  }
+
+  async getCodeRepo(companyId: string, repoId: string) {
+    await this.assertExists(companyId)
+    const repo = await this.assertCodeRepoBelongsToCompany(companyId, repoId)
+    return this.toCodeRepoDto(repo)
+  }
+
+  async updateCodeRepo(companyId: string, repoId: string, dto: import('./dto/code-repo.dto').UpdateCodeRepoDto) {
+    await this.assertExists(companyId)
+    await this.assertCodeRepoBelongsToCompany(companyId, repoId)
+    const updated = await this.store.updateCodeRepo(repoId, {
+      ...(dto.name !== undefined && { name: dto.name }),
+      ...(dto.description !== undefined && { description: dto.description }),
+      ...(dto.kind !== undefined && { kind: dto.kind }),
+      ...(dto.defaultBranch !== undefined && { defaultBranch: dto.defaultBranch }),
+      ...(dto.status !== undefined && { status: dto.status }),
+    })
+    return this.toCodeRepoDto(updated)
+  }
+
+  async deleteCodeRepo(companyId: string, repoId: string) {
+    await this.assertExists(companyId)
+    await this.assertCodeRepoBelongsToCompany(companyId, repoId)
+    // 删除前确保不再有 active 的 ProjectRepo 关联
+    const links = await this.store.findProjectsByCodeRepo(repoId)
+    if (links.length > 0) {
+      throw new ConflictException(
+        `CodeRepo ${repoId} is still linked to ${links.length} project(s). Unlink first.`,
+      )
+    }
+    await this.store.deleteCodeRepo(repoId)
+  }
+
+  // ─── M5.3: ProjectRepo (Project ↔ CodeRepo M:N 关联) ────────────────────
+
+  async addProjectRepo(companyId: string, projectId: string, dto: import('./dto/code-repo.dto').AddProjectRepoDto) {
+    await this.assertExists(companyId)
+    await this.assertProjectBelongsToCompany(companyId, projectId)
+    const repo = await this.assertCodeRepoBelongsToCompany(companyId, dto.codeRepoId)
+    if (repo.kind === 'archive') {
+      throw new ConflictException(
+        `Archive repos are project-private and managed by the system; cannot manually attach`,
+      )
+    }
+    const link = await this.store.addProjectRepo(projectId, dto.codeRepoId, dto.role ?? null)
+    return {
+      projectId: link.projectId,
+      codeRepoId: link.codeRepoId,
+      role: link.role,
+      addedAt: link.addedAt instanceof Date ? link.addedAt.toISOString() : link.addedAt,
+    }
+  }
+
+  async removeProjectRepo(companyId: string, projectId: string, codeRepoId: string) {
+    await this.assertExists(companyId)
+    await this.assertProjectBelongsToCompany(companyId, projectId)
+    const repo = await this.assertCodeRepoBelongsToCompany(companyId, codeRepoId)
+    if (repo.kind === 'archive') {
+      throw new ConflictException(`Archive repos cannot be unlinked from their owning project`)
+    }
+    await this.store.removeProjectRepo(projectId, codeRepoId)
+  }
+
+  async listProjectRepos(companyId: string, projectId: string) {
+    await this.assertExists(companyId)
+    await this.assertProjectBelongsToCompany(companyId, projectId)
+    const links = await this.store.findProjectRepos(projectId)
+    // 联表 CodeRepo 信息,UI 显示用
+    const out: any[] = []
+    for (const l of links) {
+      const repo = await this.store.findCodeRepo(l.codeRepoId).catch(() => null)
+      if (!repo) continue
+      out.push({
+        projectId: l.projectId,
+        codeRepoId: l.codeRepoId,
+        role: l.role,
+        addedAt: l.addedAt instanceof Date ? l.addedAt.toISOString() : l.addedAt,
+        repo: this.toCodeRepoDto(repo),
+      })
+    }
+    return out
+  }
+
+  // ─── M5.3 helpers ───────────────────────────────────────────────────────
+
+  private async assertCodeRepoBelongsToCompany(companyId: string, codeRepoId: string) {
+    const repo = await this.store.findCodeRepo(codeRepoId)
+    if (!repo) throw new NotFoundException(`CodeRepo ${codeRepoId} not found`)
+    if (repo.companyId !== companyId) {
+      throw new ConflictException(`CodeRepo ${codeRepoId} does not belong to company ${companyId}`)
+    }
+    return repo
+  }
+
+  private toCodeRepoDto(r: any) {
+    return {
+      id: r.id,
+      companyId: r.companyId,
+      name: r.name,
+      description: r.description,
+      kind: r.kind,
+      bareRepoPath: r.bareRepoPath,
+      defaultBranch: r.defaultBranch,
+      status: r.status,
+      createdByPersonId: r.createdByPersonId,
+      createdAt: r.createdAt instanceof Date ? r.createdAt.toISOString() : r.createdAt,
+      updatedAt: r.updatedAt instanceof Date ? r.updatedAt.toISOString() : r.updatedAt,
+    }
   }
 
   async listProjects(companyId: string, status?: string) {
@@ -460,11 +792,179 @@ export class CompanyService {
     return this.toProjectDto(project, 0)
   }
 
+  /**
+   * M4.3: 项目归档详情聚合 — 给历史项目查看页一次取齐:
+   *   - 项目元信息
+   *   - 该项目下所有 chat (id/name/type/lastUpdated/messageCount)
+   *   - 该项目下所有 PR (含 merged 历史)
+   *   - merged PR 对应的 delivery manifest 文件路径
+   * 不强制 status=archived,active 项目也能用此聚合,只是命名上偏向归档场景。
+   */
+  async getProjectArchiveDetail(companyId: string, projectId: string) {
+    await this.assertExists(companyId)
+    const project = await this.assertProjectBelongsToCompany(companyId, projectId)
+
+    const [chats, allPrs] = await Promise.all([
+      this.store.findChatsByProjectId(projectId).catch(() => [] as any[]),
+      this.store.listAllWorkspacePushRequests({ companyId, projectId }).catch(() => [] as any[]),
+    ])
+
+    // 给每个 chat 附带消息数 + 上次活跃时间(已在 updatedAt)
+    const chatsEnriched = await Promise.all(
+      chats.map(async (c: any) => ({
+        id: c.id,
+        type: c.type,
+        name: c.name,
+        updatedAt: c.updatedAt,
+        messageCount: await this.store.countChatMessages(c.id).catch(() => 0),
+      })),
+    )
+
+    const pushRequests = await Promise.all(allPrs.map((pr: any) => this.toWorkspacePushRequestDto(pr)))
+
+    // delivery manifest 路径推导 (M3.4 写到 {root}/deliveries/{companyId}/pr-{id}.json)
+    const root = await this.getCompanyWorkspaceRoot(companyId)
+    const deliveryManifests: Array<{ pushRequestId: string; path: string; exists: boolean }> = []
+    for (const pr of pushRequests) {
+      if (pr.status !== 'merged') continue
+      if (!root) continue
+      const path = joinPath(root, 'deliveries', companyId, `pr-${pr.id}.json`)
+      deliveryManifests.push({ pushRequestId: pr.id, path, exists: existsSync(path) })
+    }
+
+    return {
+      project: this.toProjectDto(project, 0),
+      chats: chatsEnriched,
+      pushRequests,
+      deliveryManifests,
+    }
+  }
+
+  /**
+   * M4.4: 项目档案关键字搜索 (粗粒度 LIKE)。
+   *
+   * 范围: 公司下的 project 名/描述、project 下的 chat 名 / 最近消息文本片段。
+   * 不返回完整文本,只返高亮片段 + 类型 + 跳转目标 ID。
+   *
+   * 不接入: ReflectionRecord / EpisodicMemory (跨服务,留给 M5)。
+   */
+  async searchArchive(companyId: string, q: string, limit = 30) {
+    await this.assertExists(companyId)
+    const keyword = (q ?? '').trim()
+    if (!keyword) return { matches: [] }
+    const lc = keyword.toLowerCase()
+
+    const matches: Array<{ kind: 'project' | 'chat' | 'message'; id: string; projectId?: string; chatId?: string; title: string; snippet: string }> = []
+
+    // ── 项目 (name + description) ────────────────────────────────────────
+    const projects = await this.store.findProjects(companyId).catch(() => [] as any[])
+    for (const p of projects) {
+      const hayName = (p.name ?? '').toLowerCase()
+      const hayDesc = (p.description ?? '').toLowerCase()
+      if (hayName.includes(lc) || hayDesc.includes(lc)) {
+        matches.push({
+          kind: 'project',
+          id: p.id,
+          projectId: p.id,
+          title: p.name,
+          snippet: this.snippet(p.description ?? p.name, lc),
+        })
+      }
+      if (matches.length >= limit) break
+    }
+
+    // ── 项目下的 chat (chat name + 最近 100 条消息) ────────────────────────
+    if (matches.length < limit) {
+      for (const p of projects) {
+        const chats = await this.store.findChatsByProjectId(p.id).catch(() => [] as any[])
+        for (const c of chats) {
+          if ((c.name ?? '').toLowerCase().includes(lc)) {
+            matches.push({
+              kind: 'chat', id: c.id, projectId: p.id, chatId: c.id,
+              title: c.name ?? `(${c.type})`,
+              snippet: `Chat in project ${p.name}`,
+            })
+          }
+          if (matches.length >= limit) break
+          // 消息片段
+          const msgs = await this.store.findChatMessages(c.id, { limit: 100 }).catch(() => [])
+          for (const m of msgs) {
+            if ((m.content ?? '').toLowerCase().includes(lc)) {
+              matches.push({
+                kind: 'message', id: m.id, projectId: p.id, chatId: c.id,
+                title: `Message in ${c.name ?? c.type}`,
+                snippet: this.snippet(m.content, lc),
+              })
+              if (matches.length >= limit) break
+            }
+          }
+          if (matches.length >= limit) break
+        }
+        if (matches.length >= limit) break
+      }
+    }
+
+    return { matches: matches.slice(0, limit), keyword, totalSearched: projects.length }
+  }
+
+  /** 在文本中提取关键字附近的 80 字符片段 */
+  private snippet(text: string | null | undefined, lcKeyword: string): string {
+    if (!text) return ''
+    const idx = text.toLowerCase().indexOf(lcKeyword)
+    if (idx < 0) return text.slice(0, 80)
+    const start = Math.max(0, idx - 30)
+    const end = Math.min(text.length, idx + lcKeyword.length + 30)
+    return (start > 0 ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : '')
+  }
+
   async updateProject(companyId: string, projectId: string, dto: UpdateProjectDto) {
     await this.assertExists(companyId)
     await this.assertProjectBelongsToCompany(companyId, projectId)
+    const before = await this.store.findProject(projectId).catch(() => null)
     const updated = await this.store.updateProject(projectId, { name: dto.name, description: dto.description, status: dto.status })
+
+    // M3.3: 项目首次归档时触发跨需求反思。失败静默,不回滚业务变更。
+    if (dto.status === 'archived' && before?.status !== 'archived') {
+      void this.triggerProjectArchiveReflection(companyId, projectId)
+        .catch(err => this.logger.warn(`[M3.3] project archive reflect failed pid=${projectId}: ${err?.message ?? err}`))
+    }
+
     return this.toProjectDto(updated, 0)
+  }
+
+  /**
+   * M3.3: project archived 后,给该公司里所有 reflectionEnabled 的 AI 成员
+   *       发一条 'project' 级反思请求 (POST 到 person-service)。
+   *
+   * person-service 那边的 reflectionService 会收 sourceType='project',
+   * 自动汇总 project 下所有 chat 的对话作为材料,写 ReflectionRecord +
+   * EpisodicMemory (若 memoryEnabled)。
+   */
+  private async triggerProjectArchiveReflection(companyId: string, projectId: string): Promise<void> {
+    const personServiceUrl = (process.env.PERSON_SERVICE_URL ?? 'http://localhost:8082').replace(/\/+$/, '')
+    const company = await this.store.findCompany(companyId)
+    if (!company) return
+    const memberIds = (company.members ?? []).map((m: any) => m.personId)
+    if (!memberIds.length) return
+
+    for (const personId of memberIds) {
+      const person = await this.store.findPerson(personId).catch(() => null)
+      if (!person) continue
+      if ((person as any).cognitiveType !== 'AI') continue
+      if (!(person as any).reflectionEnabled) continue
+      try {
+        // 复用 person-service 的反思入口;为避免引入跨服务直接调用 reflectionService,
+        // 这里通过 HTTP 触发 (内部 API,不需要鉴权)
+        await fetch(`${personServiceUrl}/persons/${personId}/reflect`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sourceType: 'project', sourceId: projectId }),
+        })
+      } catch (err: any) {
+        this.logger.warn(`[M3.3] project reflect request failed person=${personId}: ${err?.message ?? err}`)
+      }
+    }
+    this.logger.log(`[M3.3] dispatched project-archive reflection for project=${projectId}, AI members=${memberIds.length}`)
   }
 
   async deleteProject(companyId: string, projectId: string) {
@@ -615,9 +1115,24 @@ export class CompanyService {
         mergedByPersonId: dto.mergedByPersonId,
         mergedAt: new Date(),
       })
+
+      // M3.4: 交付物清单 — 列出 sourceBranch 相对 targetRef 涉及的所有文件,
+      //   每个 path 记录 lastCommitSha / author / time / contentSha256;
+      //   写到 {root}/deliveries/{companyId}/pr-{id}.json,失败静默不影响 merge。
+      const deliveryManifestPath = await this.generateDeliveryManifest(
+        await this.getCompanyWorkspaceRoot(companyId),
+        companyId,
+        mergeProject.name,
+        pr,
+      ).catch(err => {
+        this.logger.warn(`[M3.4] delivery manifest gen failed pr=${pushRequestId}: ${err?.message ?? err}`)
+        return null
+      })
+
       return {
         ...(await this.toWorkspacePushRequestDto(merged)),
         mergedRef: merged.targetRef,
+        deliveryManifestPath: deliveryManifestPath ?? undefined,
       }
     }
 
@@ -755,6 +1270,97 @@ export class CompanyService {
   private async execGit(cmd: string): Promise<string> {
     const { stdout } = await execAsync(cmd)
     return stdout
+  }
+
+  /**
+   * M3.4: 生成交付物清单 (delivery manifest)。
+   *
+   * 内容: 列出 sourceBranch ↔ targetRef 之间变更的所有文件,
+   *       为每个文件采集 path / contentSha256 / lastCommitSha / lastAuthor / lastAuthorTime,
+   *       便于交付后核对 (谁交付了什么 / 是否被篡改)。
+   *
+   * 持久化: {workspaceRoot}/deliveries/{companyId}/pr-{prId}.json
+   * 失败容忍: 返回 null,merge 主流程不回滚。
+   */
+  private async generateDeliveryManifest(
+    workspaceRoot: string | null,
+    companyId: string,
+    projectName: string,
+    pr: import('../storage/types').DbWorkspacePushRequest,
+  ): Promise<string | null> {
+    if (!workspaceRoot) return null
+    const bareRepo = this.deriveBareRepoPath(workspaceRoot, projectName)
+    if (!existsSync(bareRepo)) return null
+
+    // 1) 取 base SHA (targetRef 在 fast-forward 之前的位置;merge 后 targetRef === sourceBranch,
+    //    所以以 targetRef@{1} 作为旧位置;不存在时用 git rev-list --max-parents=0 取根
+    let baseSha = ''
+    try {
+      baseSha = (await execAsync(`git -C "${bareRepo}" rev-parse "${pr.targetRef}@{1}"`)).stdout.trim()
+    } catch {
+      try {
+        const root = (await execAsync(`git -C "${bareRepo}" rev-list --max-parents=0 HEAD`)).stdout.trim().split('\n')[0]
+        baseSha = root ?? ''
+      } catch { /* leave empty */ }
+    }
+    const headSha = (await execAsync(`git -C "${bareRepo}" rev-parse "${pr.targetRef}"`).then(r => r.stdout.trim()).catch(() => ''))
+    if (!headSha) return null
+
+    // 2) 取变更文件列表
+    const range = baseSha ? `${baseSha}..${headSha}` : headSha
+    const diffCmd = baseSha
+      ? `git -C "${bareRepo}" diff --name-only ${baseSha} ${headSha}`
+      : `git -C "${bareRepo}" ls-tree -r --name-only ${headSha}`
+    const fileList = (await execAsync(diffCmd).then(r => r.stdout.trim()).catch(() => ''))
+      .split('\n')
+      .map(s => s.trim())
+      .filter(Boolean)
+
+    // 3) 为每个 path 采集元数据
+    const crypto = await import('node:crypto')
+    const files: Array<{ path: string; contentSha256: string; lastCommitSha?: string; lastAuthor?: string; lastAuthorTime?: string }> = []
+    for (const path of fileList) {
+      try {
+        const blob = (await execAsync(`git -C "${bareRepo}" cat-file blob "${headSha}:${path}"`, { maxBuffer: 32 * 1024 * 1024 })).stdout
+        const sha256 = crypto.createHash('sha256').update(blob).digest('hex')
+        const log = await execAsync(`git -C "${bareRepo}" log -1 --pretty=format:%H%n%an <%ae>%n%aI -- "${path}"`).then(r => r.stdout.trim()).catch(() => '')
+        const [lastCommitSha, lastAuthor, lastAuthorTime] = log.split('\n')
+        files.push({
+          path,
+          contentSha256: sha256,
+          lastCommitSha: lastCommitSha || undefined,
+          lastAuthor: lastAuthor || undefined,
+          lastAuthorTime: lastAuthorTime || undefined,
+        })
+      } catch (err: any) {
+        // 二进制太大 / 已删除文件等情况:仍记录 path,sha 标记为 N/A
+        files.push({ path, contentSha256: `error:${err?.message?.slice(0, 80) ?? 'unknown'}` })
+      }
+    }
+
+    const manifest = {
+      pushRequestId: pr.id,
+      companyId,
+      projectId: pr.projectId,
+      projectName,
+      sourceBranch: pr.sourceBranch,
+      targetRef: pr.targetRef,
+      baseSha: baseSha || null,
+      headSha,
+      mergedByPersonId: pr.mergedByPersonId,
+      mergedAt: pr.mergedAt instanceof Date ? pr.mergedAt.toISOString() : pr.mergedAt,
+      generatedAt: new Date().toISOString(),
+      fileCount: files.length,
+      files,
+    }
+
+    // 4) 写盘
+    const outDir = joinPath(workspaceRoot, 'deliveries', companyId)
+    await mkdir(outDir, { recursive: true })
+    const outPath = joinPath(outDir, `pr-${pr.id}.json`)
+    await writeFile(outPath, JSON.stringify(manifest, null, 2), 'utf-8')
+    this.logger.log(`[M3.4] delivery manifest written: ${outPath} (${files.length} files)`)
+    return outPath
   }
 
   /**

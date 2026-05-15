@@ -133,7 +133,7 @@ export class FileStore extends IStore {
       currentActivity: null, isOnline: false, lastSeenAt: null,
       locationX: null, locationY: null, locationRoomId: null,
       episodicMemoryNs: null, semanticMemoryNs: null,
-      memoryEnabled: false,
+      memoryEnabled: false, canCreateProject: false,
       reflectionEnabled: false,
       createdAt: now, updatedAt: now,
     }
@@ -240,6 +240,11 @@ export class FileStore extends IStore {
 
   async findTodoById(id: string): Promise<DbTodo | null> {
     return (this.data.todos[id] as DbTodo | undefined) ?? null
+  }
+
+  async findTodosByChatId(chatId: string): Promise<DbTodo[]> {
+    return Object.values(this.data.todos)
+      .filter((t: any) => t.chatId === chatId) as DbTodo[]
   }
 
   async createTodo(data: {
@@ -663,6 +668,12 @@ export class FileStore extends IStore {
     return Object.values(this.data.chatMessages).filter((m: any) => m.chatId === chatId && (sessionId === undefined || m.sessionId === sessionId)).length
   }
 
+  async findChatsByProjectId(projectId: string): Promise<DbChat[]> {
+    return Object.values(this.data.chats)
+      .filter((c: any) => c.projectId === projectId)
+      .sort((a: any, b: any) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()) as DbChat[]
+  }
+
   async touchChat(id: string): Promise<void> {
     if (this.data.chats[id]) { this.data.chats[id].updatedAt = this.now(); this.save() }
   }
@@ -1020,5 +1031,54 @@ export class FileStore extends IStore {
         return { companyId: a.companyId, toolId: a.toolId, config: a.config, grantedAt: a.grantedAt, tool }
       })
       .filter(Boolean) as any[]
+  }
+
+  // ── PersonRelationship (M4.1) ─────────────────────────────────────────
+
+  async bumpRelationship(fromPersonId: string, toPersonId: string, trustDelta: number): Promise<void> {
+    if (fromPersonId === toPersonId) return
+    const slot = ((this.data as any).personRelationships ??= {} as Record<string, any>)
+    const key = `${fromPersonId}:${toPersonId}`
+    const now = this.now()
+    const existing = slot[key]
+    if (existing) {
+      existing.trustScore = Math.max(-100, Math.min(100, (existing.trustScore ?? 0) + trustDelta))
+      existing.collaborationCount = (existing.collaborationCount ?? 0) + 1
+      existing.lastInteractionAt = now
+      existing.updatedAt = now
+    } else {
+      slot[key] = {
+        id: this.id(),
+        fromPersonId, toPersonId,
+        trustScore: Math.max(-100, Math.min(100, trustDelta)),
+        collaborationCount: 1,
+        lastInteractionAt: now, notes: null,
+        createdAt: now, updatedAt: now,
+      }
+    }
+    this.save()
+  }
+
+  async findRelationship(fromPersonId: string, toPersonId: string) {
+    const r = ((this.data as any).personRelationships ?? {})[`${fromPersonId}:${toPersonId}`]
+    return r ? this.shapeRel(r) : null
+  }
+
+  async findRelationshipsForPerson(fromPersonId: string) {
+    const slot = (this.data as any).personRelationships ?? {}
+    return Object.values(slot)
+      .filter((r: any) => r.fromPersonId === fromPersonId)
+      .map((r: any) => this.shapeRel(r))
+  }
+
+  private shapeRel(r: any) {
+    return {
+      fromPersonId: r.fromPersonId,
+      toPersonId: r.toPersonId,
+      trustScore: r.trustScore ?? 0,
+      collaborationCount: r.collaborationCount ?? 0,
+      lastInteractionAt: r.lastInteractionAt ?? null,
+      notes: r.notes ?? null,
+    }
   }
 }

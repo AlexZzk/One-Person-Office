@@ -99,6 +99,12 @@ export class ChatController {
     return this.chatService.closeSession(chatId, sessionId)
   }
 
+  /** M3.3: 归档整条 Chat,触发跨 session 的需求级反思。 */
+  @Post('chats/:id/archive')
+  archiveChat(@Param('id') chatId: string) {
+    return this.chatService.archiveChat(chatId)
+  }
+
   // ── Messages ───────────────────────────────────────────────────────────────
 
   @Post('chats/:id/messages')

@@ -1,4 +1,4 @@
-# 会话交接文档（2026-05-12 更新 · M2.5 完成）
+# 会话交接文档（2026-05-12 更新 · M4 完成）
 
 > **给下一个会话**：本文档是 M0 + M1 + M2 + M2.5 全部完成后的状态归档，让新会话能直接接手 M3 工作，无需重新讨论需求。
 >
@@ -165,17 +165,50 @@ M0.5 删除了 3 张表（`ProjectDocument / PersonalProjectCopy / PersonalDocum
 
 完整版见 [`docs/development-roadmap.md`](./development-roadmap.md)。摘要：
 
-### M3：AI Reviewer + 反思扩展 + 缺技能反馈 + 超时 ⏳ 下一步
+### M3：AI Reviewer + 反思扩展 + 缺技能反馈 ✅ 已完成（2026-05-12）
 
-**目标**：让交付质量在没有第二真人的情况下仍可控。
+详见 [`docs/development-roadmap.md`](./development-roadmap.md#m3) §M3。摘要：
 
-**待做**：
-- **AI Reviewer**：PR 创建时根据公司配置自动派给 AI 审核员
-- **归档反思**：Group Chat 归档时触发需求级反思 + 写 EpisodicMemory；Project 归档时触发跨需求反思
-- **AI 主动询问未完成 todo**：归档前如果发现未终态 todo，AI 在群里问"这个是真没做完还是只是没更新？"（M0 设计文档里讨论过）
-- **缺技能反馈机制**：AI 接到任务发现缺某项 Skill 时，blocked 上报，CEO 一键 install
-- **交付物清单**：merge 后自动生成 manifest（文件路径 + checksum + 责任人 + 时间）
-- **M1 推迟项**：委派任务超时检测、cancel_delegate、死锁检测
+- **M3.1 AI Reviewer**：PR 创建即自动给 AI reviewer 派 sourceType=PR_REVIEW Todo；新 `submit_review` action；按 `minReviewers` 多人聚合判定。
+- **M3.2 缺 Skill / Tool 反馈**：block reason 加 `NEED_SKILL`；阻塞 todo 详情有"我已解决，重新尝试"按钮一键拉回 pending（清 blockedReason/Detail/startedAt）。
+- **M3.3 归档反思**：`reflectionService.reflect()` 扩到 'chat' / 'project'；`POST /chats/:id/archive` 关闭 session + 触发需求级反思；project archived 时 company 经 HTTP 调 person `POST /persons/:id/reflect` 跨需求反思。
+- **M3.4 未完成 todo 询问 + 交付物清单**：archive 前盘点 chat 关联未完成 todo + 在 chat 发系统消息；PR merge 成功后生成 delivery manifest（path + sha256 + author + time）写到 `{root}/deliveries/{companyId}/pr-{id}.json`，返回 `deliveryManifestPath`。
+
+### M4：关系层 + 历史项目查看页 ✅ 已完成（2026-05-12）
+
+- **M4.1 Relationship**：`PersonRelationship` 表 (trustScore / collaborationCount / lastInteractionAt) + 事件驱动加减分 (complete +2 / defer -3 / block -1 / approved +1 / rejected -2) + prompt 注入 trustScore 等级提示 + `GET /persons/:id/relationships`。
+- **M4.3 历史项目查看页**：项目列表 `进行中/已归档` 切换 + "档案"按钮弹出 ArchiveDetail dialog (chats + PRs + deliveryManifests)。
+- **M4.4 档案搜索**：`/companies/:id/archive-search?q=` 跨 project / chat / 消息 LIKE + snippet,UI 顶部搜索框 + 命中列表。
+- **M1 推迟**：`IdleLoopService.scanTimeouts()` 每轮扫超时 (in_progress 30min / waiting_reply 24h → defer);`cancel_delegate` action 让委派方主动撤销子任务。
+- **未做**: 死锁检测 (todo A 等 B 等 A 链路), 推到 M5。
+
+### M5 优化项（2026-05-12 增量）✅ 已完成
+
+- **M5.1 SOUL 工作台重构**：新 `SoulMarkdownView.vue` 组件,渲染 Markdown + TOC 锚点 + 渲染/原始切换;SOUL 导入 dialog 改成左右分栏(编辑+实时预览)。
+- **M5.2 AI 自主创建项目**:新 `Person.canCreateProject` 权限位 (Prisma schema + 3 服务 types + DTO + mapper);`company.service.createProject` 校验 AI 须 `canCreateProject=true`;execution-cognition prompt 在 `canCreateProject` 时给出 `POST /companies/:id/projects` 的 http-request 模板;EditPersonForm 加权限 switch。
+
+### M5.3 Project ↔ CodeRepo ↔ Requirement 重构 🔄 Phase 1 完成 (设计 + schema)
+
+CEO 确认的模型: `CodeRepo` 公司级仓池 + `Project↔CodeRepo` M:N + 新建 `Requirement` 表 + UI 创建 standalone requirement + PM 点归档自动打 tag。
+
+- ✅ **Phase 1**: 设计文档 `docs/architecture/m5-project-repo-design.md` + Prisma schema (CodeRepo / ProjectRepo / Requirement + Project/Todo 扩展) + company-service IStore CRUD 骨架与最小 file/prisma 实现。
+- ✅ **Phase 2 后端**: CodeRepo CRUD HTTP API (`POST/GET/PATCH/DELETE /companies/:id/code-repos`，支持 `source.type='empty' | 'git-url'` 两种基线)；ProjectRepo M:N 关联 API；createProject 自动配套 `kind='archive'` 的 CodeRepo (存非代码归档物，role='archive')；archive 仓系统专属不可手动 attach/detach。
+- ⏳ Phase 2 前端: Web UI 公司"代码 / 资源仓"tab + 项目详情"关联仓"卡片 + 创建仓向导。
+- ⏳ Phase 3: Requirement CRUD + Web UI (项目内 + standalone 入口)。
+- ⏳ Phase 4: worker-engine WorkspaceContext 主键切到 codeRepoId, file-write / workspace-pr / clone 重新指向 share/repos/{name}/。
+- ⏳ Phase 5: 项目归档自动打 tag + manifest 聚合。
+- ⏳ Phase 6: 清理双轨,移除 projectId 兜底路径。
+
+业务路径 (file-write / workspace-pr / cognition) 本次未动,旧 projectId 流程继续兼容。
+
+### M5+：长期愿景（AI 自我成长） ⏳ 下一步
+
+详见 [`docs/development-roadmap.md`](./development-roadmap.md) §M5+。重点:
+- AI 反思后自动更新自身 Skill 文档
+- 跨项目元反思
+- 沟通风格周期性反思
+- 项目档案跨公司召回
+- AI 创建 AI
 
 ### M4：关系层 + 历史项目查看页
 

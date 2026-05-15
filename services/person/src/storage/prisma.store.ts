@@ -181,6 +181,10 @@ export class PrismaStore extends IStore {
     return this.db.todoItem.findUnique({ where: { id } }) as unknown as DbTodo | null
   }
 
+  async findTodosByChatId(chatId: string): Promise<DbTodo[]> {
+    return this.db.todoItem.findMany({ where: { chatId } }) as unknown as DbTodo[]
+  }
+
   async createTodo(data: {
     personId: string; title: string; description?: string; priority: number;
     status: string; sourceType: string; sourceId?: string; sourcePersonId?: string | null;
@@ -569,6 +573,13 @@ export class PrismaStore extends IStore {
     return this.db.chatMessage.count({ where: { chatId, ...(sessionId !== undefined && { sessionId }) } })
   }
 
+  async findChatsByProjectId(projectId: string): Promise<DbChat[]> {
+    return this.db.chat.findMany({
+      where: { projectId },
+      orderBy: { updatedAt: 'desc' },
+    }) as unknown as DbChat[]
+  }
+
   async touchChat(id: string): Promise<void> {
     await this.db.chat.update({ where: { id }, data: { updatedAt: new Date() } })
   }
@@ -933,5 +944,58 @@ export class PrismaStore extends IStore {
         return { companyId: a.companyId, toolId: a.toolId, config: a.config, grantedAt: a.grantedAt, tool }
       })
       .filter(Boolean) as any[]
+  }
+
+  // ── PersonRelationship (M4.1) ─────────────────────────────────────────
+
+  async bumpRelationship(fromPersonId: string, toPersonId: string, trustDelta: number): Promise<void> {
+    if (fromPersonId === toPersonId) return
+    const now = new Date()
+    await this.db.$transaction(async (tx: any) => {
+      const existing = await tx.personRelationship.findUnique({
+        where: { fromPersonId_toPersonId: { fromPersonId, toPersonId } },
+      }).catch(() => null)
+      if (existing) {
+        const next = Math.max(-100, Math.min(100, (existing.trustScore ?? 0) + trustDelta))
+        await tx.personRelationship.update({
+          where: { fromPersonId_toPersonId: { fromPersonId, toPersonId } },
+          data: { trustScore: next, collaborationCount: { increment: 1 }, lastInteractionAt: now },
+        })
+      } else {
+        await tx.personRelationship.create({
+          data: {
+            fromPersonId, toPersonId,
+            trustScore: Math.max(-100, Math.min(100, trustDelta)),
+            collaborationCount: 1, lastInteractionAt: now,
+          },
+        })
+      }
+    })
+  }
+
+  async findRelationship(fromPersonId: string, toPersonId: string) {
+    const r = await this.db.personRelationship.findUnique({
+      where: { fromPersonId_toPersonId: { fromPersonId, toPersonId } },
+    }).catch(() => null)
+    return r ? this.shapeRel(r) : null
+  }
+
+  async findRelationshipsForPerson(fromPersonId: string) {
+    const rows = await this.db.personRelationship.findMany({
+      where: { fromPersonId },
+      orderBy: [{ trustScore: 'desc' }, { collaborationCount: 'desc' }],
+    })
+    return rows.map((r: any) => this.shapeRel(r))
+  }
+
+  private shapeRel(r: any) {
+    return {
+      fromPersonId: r.fromPersonId,
+      toPersonId: r.toPersonId,
+      trustScore: r.trustScore ?? 0,
+      collaborationCount: r.collaborationCount ?? 0,
+      lastInteractionAt: r.lastInteractionAt ?? null,
+      notes: r.notes ?? null,
+    }
   }
 }

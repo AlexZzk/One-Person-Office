@@ -106,6 +106,7 @@
           :refreshing="dashboardRefreshing"
           :last-fetched-at="dashboardLastFetchedAt"
           @refresh="loadDashboard(true)"
+          @retry-todo="handleRetryBlockedTodo"
         />
 
         <!-- ── 成员 tab ────────────────────────────────────────────────── -->
@@ -195,16 +196,49 @@
           <!-- 项目列表头部 -->
           <div class="section-header" style="margin-top: 16px">
             <h3 class="section-title">项目列表</h3>
-            <el-button type="primary" size="small" :icon="Plus" @click="showCreateProject = true">
-              新建项目
-            </el-button>
+            <div style="display:flex;gap:8px;align-items:center">
+              <!-- M4.4: 档案搜索 -->
+              <el-input
+                v-model="archiveSearchKeyword"
+                size="small"
+                placeholder="搜索项目 / 聊天 / 消息..."
+                style="width: 240px"
+                clearable
+                @keyup.enter="runArchiveSearch"
+                @clear="archiveSearchHits = []"
+              />
+              <el-button size="small" :loading="archiveSearching" @click="runArchiveSearch">搜索</el-button>
+              <!-- M4.3: status filter -->
+              <el-radio-group v-model="projectStatusFilter" size="small" @change="loadProjects">
+                <el-radio-button label="active">进行中</el-radio-button>
+                <el-radio-button label="archived">已归档</el-radio-button>
+              </el-radio-group>
+              <el-button type="primary" size="small" :icon="Plus" @click="showCreateProject = true">
+                新建项目
+              </el-button>
+            </div>
+          </div>
+
+          <!-- M4.4: 搜索命中列表 -->
+          <div v-if="archiveSearchHits.length" class="archive-hits">
+            <div class="archive-hits-head">
+              搜索到 {{ archiveSearchHits.length }} 条 “{{ archiveSearchKeyword }}”
+              <el-button size="small" text @click="archiveSearchHits = []">清除</el-button>
+            </div>
+            <div v-for="hit in archiveSearchHits" :key="`${hit.kind}:${hit.id}`" class="archive-hit-row">
+              <el-tag size="small" :type="hit.kind === 'project' ? 'success' : hit.kind === 'chat' ? 'primary' : 'info'">
+                {{ hit.kind === 'project' ? '项目' : hit.kind === 'chat' ? '聊天' : '消息' }}
+              </el-tag>
+              <span class="hit-title">{{ hit.title }}</span>
+              <span class="hit-snippet">{{ hit.snippet }}</span>
+            </div>
           </div>
 
           <div v-if="loadingProjects" style="padding: 24px 0">
             <el-skeleton :rows="3" animated />
           </div>
           <div v-else-if="!projects.length" class="empty-members">
-            <el-empty description="暂无项目，点击「新建项目」创建第一个" :image-size="60" />
+            <el-empty :description="projectStatusFilter === 'archived' ? '暂无已归档项目' : '暂无项目，点击「新建项目」创建第一个'" :image-size="60" />
           </div>
           <div v-else class="projects-list">
             <div v-for="proj in projects" :key="proj.id" class="project-row">
@@ -220,11 +254,148 @@
               </div>
               <div class="project-actions">
                 <el-button size="small" text type="primary" @click="openProject(proj)">打开</el-button>
+                <!-- M4.3: 归档详情 -->
+                <el-button size="small" text type="info" @click="openArchiveDetail(proj)">档案</el-button>
                 <el-button size="small" text type="danger" @click="handleDeleteProject(proj)">删除</el-button>
               </div>
             </div>
           </div>
         </div>
+
+        <!-- M4.3: 归档详情 dialog -->
+        <el-dialog
+          v-model="showArchiveDetail"
+          :title="archiveDetail?.project?.name ? `${archiveDetail.project.name} · 档案` : '项目档案'"
+          width="780px"
+          top="5vh"
+        >
+          <div v-if="loadingArchiveDetail">
+            <el-skeleton :rows="6" animated />
+          </div>
+          <div v-else-if="archiveDetail" class="archive-detail">
+            <p class="archive-section-title">基本信息</p>
+            <div class="archive-meta-row">
+              <span>状态：</span>
+              <el-tag size="small" :type="archiveDetail.project.status === 'active' ? 'success' : 'info'">
+                {{ archiveDetail.project.status === 'active' ? '进行中' : '已归档' }}
+              </el-tag>
+            </div>
+            <div v-if="archiveDetail.project.description" class="archive-meta-row">
+              <span>描述：</span>{{ archiveDetail.project.description }}
+            </div>
+
+            <p class="archive-section-title">聊天 ({{ archiveDetail.chats.length }})</p>
+            <div v-if="!archiveDetail.chats.length" class="archive-empty">无聊天记录</div>
+            <div v-else>
+              <div v-for="c in archiveDetail.chats" :key="c.id" class="archive-row">
+                <span class="archive-row-name">{{ c.name || `(${c.type})` }}</span>
+                <span class="archive-row-meta">{{ c.messageCount }} 条消息 · {{ formatTime(c.updatedAt) }}</span>
+              </div>
+            </div>
+
+            <p class="archive-section-title">PR ({{ archiveDetail.pushRequests.length }})</p>
+            <div v-if="!archiveDetail.pushRequests.length" class="archive-empty">无 PR 记录</div>
+            <div v-else>
+              <div v-for="pr in archiveDetail.pushRequests" :key="pr.id" class="archive-row">
+                <el-tag size="small" :type="prStatusType(pr.status)">{{ prStatusLabel(pr.status) }}</el-tag>
+                <span class="archive-row-name">{{ pr.summary }}</span>
+                <span class="archive-row-meta">{{ pr.sourceBranch }} → {{ pr.targetRef }}</span>
+              </div>
+            </div>
+
+            <p class="archive-section-title">交付物清单 ({{ archiveDetail.deliveryManifests.filter(m => m.exists).length }} / {{ archiveDetail.deliveryManifests.length }})</p>
+            <div v-if="!archiveDetail.deliveryManifests.length" class="archive-empty">尚无 merged PR 的交付清单</div>
+            <div v-else>
+              <div v-for="m in archiveDetail.deliveryManifests" :key="m.pushRequestId" class="archive-row">
+                <el-tag size="small" :type="m.exists ? 'success' : 'warning'">{{ m.exists ? '已生成' : '缺失' }}</el-tag>
+                <code class="archive-manifest-path">{{ m.path }}</code>
+              </div>
+            </div>
+          </div>
+        </el-dialog>
+
+        <!-- ── M5.3 代码 / 资源仓 tab ───────────────────────────────────── -->
+        <div v-else-if="activeMainTab === 'repos'">
+          <div class="section-header" style="margin-top: 16px">
+            <div>
+              <h3 class="section-title">代码 / 资源仓</h3>
+              <p class="section-hint">
+                公司级仓库池。可被多个项目复用。
+                <strong>标准库</strong> = 跨项目复用的基线；<strong>项目仓</strong> = 业务代码；
+                <strong>归档仓</strong> = 项目创建时自动配套，存非代码归档物（需求 / 合同 / 验收报告等）。
+              </p>
+            </div>
+            <el-button type="primary" size="small" :icon="Plus" @click="openCreateRepo">新建仓</el-button>
+          </div>
+
+          <div v-if="loadingCodeRepos" style="padding: 24px 0">
+            <el-skeleton :rows="3" animated />
+          </div>
+          <div v-else-if="!codeRepos.length" class="empty-members">
+            <el-empty description="暂无仓，点击「新建仓」创建第一个" :image-size="60" />
+          </div>
+          <div v-else class="repo-list">
+            <div v-for="r in codeRepos" :key="r.id" class="repo-row">
+              <div class="repo-info">
+                <div class="repo-name-line">
+                  <span class="repo-name">{{ r.name }}</span>
+                  <el-tag size="small" :type="repoKindType(r.kind)">{{ repoKindLabel(r.kind) }}</el-tag>
+                  <el-tag size="small" :type="r.status === 'active' ? 'success' : 'info'">
+                    {{ r.status === 'active' ? '活跃' : '已归档' }}
+                  </el-tag>
+                </div>
+                <div v-if="r.description" class="repo-desc">{{ r.description }}</div>
+                <div class="repo-meta">
+                  <code class="repo-path">{{ r.bareRepoPath }}</code>
+                  · 默认分支 <code>{{ r.defaultBranch }}</code>
+                </div>
+              </div>
+              <div class="repo-actions">
+                <el-button v-if="r.kind !== 'archive'" size="small" text type="danger" @click="handleDeleteRepo(r)">删除</el-button>
+                <el-tag v-else size="small" effect="plain" type="info">系统专属</el-tag>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 创建仓 dialog -->
+        <el-dialog v-model="showCreateRepo" title="新建仓" width="540px" :close-on-click-modal="false">
+          <el-form label-position="top" ref="createRepoFormRef" :model="createRepoForm">
+            <el-form-item label="名称 (slug, 字母数字 . _ -)" required>
+              <el-input v-model="createRepoForm.name" placeholder="例：myapp-frontend" />
+            </el-form-item>
+            <el-form-item label="描述">
+              <el-input v-model="createRepoForm.description" type="textarea" :rows="2" placeholder="一句话说用途" />
+            </el-form-item>
+            <el-form-item label="类型">
+              <el-radio-group v-model="createRepoForm.kind">
+                <el-radio-button label="project">项目仓</el-radio-button>
+                <el-radio-button label="standard">标准库</el-radio-button>
+              </el-radio-group>
+              <div class="form-help-text">标准库可被多个项目复用；项目仓也允许复用但通常用于一次性场景。</div>
+            </el-form-item>
+            <el-form-item label="默认分支">
+              <el-input v-model="createRepoForm.defaultBranch" placeholder="main" />
+            </el-form-item>
+            <el-form-item label="基线来源">
+              <el-radio-group v-model="createRepoForm.sourceType">
+                <el-radio-button label="empty">空仓 (git init)</el-radio-button>
+                <el-radio-button label="git-url">从 git URL 克隆</el-radio-button>
+              </el-radio-group>
+            </el-form-item>
+            <el-form-item v-if="createRepoForm.sourceType === 'git-url'" label="远程 URL">
+              <el-input v-model="createRepoForm.gitUrl" placeholder="https://github.com/user/repo.git" />
+              <div class="form-help-text">
+                公开仓直接克隆；私有仓在 URL 中带 token，例如：<br />
+                <code>https://oauth2:&lt;token&gt;@github.com/org/repo.git</code>
+              </div>
+            </el-form-item>
+          </el-form>
+          <template #footer>
+            <el-button @click="showCreateRepo = false">取消</el-button>
+            <el-button type="primary" :loading="creatingRepo" @click="handleCreateRepo">创建</el-button>
+          </template>
+        </el-dialog>
 
         <!-- ── Skill 包 tab (M2.5) ──────────────────────────────────────── -->
         <div v-else-if="activeMainTab === 'skills'">
@@ -461,6 +632,11 @@ import {
   updateWorkspaceReviewPolicy,
 } from '@/api/companies'
 import type { CompanyDashboardDTO, CompanySkillSummary, CompanySkillDetail } from '@/api/companies'
+import { updateTodoStatus } from '@/api/persons'
+import { getProjectArchiveDetail, searchArchive } from '@/api/companies'
+import type { ArchiveDetailDTO, ArchiveSearchHit } from '@/api/companies'
+import { listCodeRepos, createCodeRepo, deleteCodeRepo } from '@/api/companies'
+import type { CodeRepoDTO } from '@/api/companies'
 import type { CompanyMemberDTO, ProjectDTO, ProjectFileEntryDTO } from '@claw/shared'
 
 const route         = useRoute()
@@ -547,16 +723,40 @@ async function handleSaveReviewPolicy() {
 }
 
 // ── Workspace / Project state ────────────────────────────────────────────────
-type MainTabKey = 'dashboard' | 'members' | 'workspace' | 'skills'
+type MainTabKey = 'dashboard' | 'members' | 'workspace' | 'repos' | 'skills'
 const activeMainTab   = ref<MainTabKey>('dashboard')
 const mainTabs: { key: MainTabKey; label: string }[] = [
   { key: 'dashboard', label: '看板' },
   { key: 'members', label: '成员' },
   { key: 'workspace', label: '工作空间' },
+  { key: 'repos', label: '代码 / 资源仓' },
   { key: 'skills', label: 'Skill 包' },
 ]
-const projects        = ref<ProjectDTO[]>([])
-const loadingProjects = ref(false)
+const projects             = ref<ProjectDTO[]>([])
+const loadingProjects      = ref(false)
+// M4.3 / M4.4: 项目状态过滤 + 档案搜索 + 详情 dialog
+const projectStatusFilter  = ref<'active' | 'archived'>('active')
+const archiveSearchKeyword = ref('')
+const archiveSearching     = ref(false)
+const archiveSearchHits    = ref<ArchiveSearchHit[]>([])
+const showArchiveDetail    = ref(false)
+const loadingArchiveDetail = ref(false)
+const archiveDetail        = ref<ArchiveDetailDTO | null>(null)
+
+// ── M5.3 Phase 2: 代码 / 资源仓 ────────────────────────────────────────
+const codeRepos        = ref<CodeRepoDTO[]>([])
+const loadingCodeRepos = ref(false)
+const showCreateRepo   = ref(false)
+const creatingRepo     = ref(false)
+const createRepoForm   = ref({
+  name: '',
+  description: '',
+  kind: 'project' as 'standard' | 'project',
+  defaultBranch: 'main',
+  sourceType: 'empty' as 'empty' | 'git-url',
+  gitUrl: '',
+})
+
 const showCreateProject  = ref(false)
 const creatingProject    = ref(false)
 const newProjectForm  = ref({ name: '', description: '' })
@@ -724,7 +924,8 @@ async function loadProjects() {
   if (!company.value) return
   loadingProjects.value = true
   try {
-    projects.value = await listProjects(company.value.id)
+    // M4.3: 支持按 status filter (active / archived)
+    projects.value = await listProjects(company.value.id, projectStatusFilter.value)
   } finally {
     loadingProjects.value = false
   }
@@ -779,6 +980,48 @@ async function handleDeleteProject(proj: ProjectDTO) {
   await deleteProject(company.value!.id, proj.id)
   projects.value = projects.value.filter((p) => p.id !== proj.id)
   ElMessage.success('项目已删除')
+}
+
+// ── M4.3 / M4.4 ─────────────────────────────────────────────────────────
+async function openArchiveDetail(proj: ProjectDTO) {
+  if (!company.value) return
+  showArchiveDetail.value = true
+  loadingArchiveDetail.value = true
+  archiveDetail.value = null
+  try {
+    archiveDetail.value = await getProjectArchiveDetail(company.value.id, proj.id)
+  } catch (err: any) {
+    ElMessage.error(err?.message ?? '加载档案失败')
+    showArchiveDetail.value = false
+  } finally {
+    loadingArchiveDetail.value = false
+  }
+}
+
+async function runArchiveSearch() {
+  if (!company.value || !archiveSearchKeyword.value.trim()) return
+  archiveSearching.value = true
+  try {
+    const res = await searchArchive(company.value.id, archiveSearchKeyword.value.trim())
+    archiveSearchHits.value = res.matches
+    if (!res.matches.length) ElMessage.info('未找到匹配结果')
+  } catch (err: any) {
+    ElMessage.error(err?.message ?? '搜索失败')
+  } finally {
+    archiveSearching.value = false
+  }
+}
+
+const PR_STATUS_LABEL: Record<string, string> = { open: '待审核', approved: '已批准', merged: '已合并', rejected: '已拒绝' }
+const PR_STATUS_TYPE: Record<string, 'info' | 'success' | 'warning' | 'danger'> = {
+  open: 'info', approved: 'warning', merged: 'success', rejected: 'danger',
+}
+function prStatusLabel(s: string) { return PR_STATUS_LABEL[s] ?? s }
+function prStatusType(s: string) { return PR_STATUS_TYPE[s] ?? 'info' }
+
+function formatTime(iso: string | Date) {
+  const d = typeof iso === 'string' ? new Date(iso) : iso
+  return d ? d.toLocaleString() : ''
 }
 
 async function editSharedDoc(doc: ProjectFileEntryDTO) {
@@ -843,8 +1086,91 @@ async function handleAddDoc() {
 watch(activeMainTab, (tab) => {
   if (tab === 'workspace') loadProjects()
   if (tab === 'dashboard') loadDashboard(false)
+  if (tab === 'repos') loadCodeRepos()
   // 'skills' handled by the M2.5 watch added at bottom
 })
+
+// ── M5.3 Phase 2 handlers ────────────────────────────────────────────
+async function loadCodeRepos() {
+  if (!company.value) return
+  loadingCodeRepos.value = true
+  try {
+    codeRepos.value = await listCodeRepos(company.value.id)
+  } catch (err: any) {
+    ElMessage.error(err?.response?.data?.message ?? err?.message ?? '加载仓列表失败')
+  } finally {
+    loadingCodeRepos.value = false
+  }
+}
+
+function openCreateRepo() {
+  createRepoForm.value = {
+    name: '', description: '', kind: 'project',
+    defaultBranch: 'main', sourceType: 'empty', gitUrl: '',
+  }
+  showCreateRepo.value = true
+}
+
+async function handleCreateRepo() {
+  if (!company.value) return
+  const f = createRepoForm.value
+  if (!f.name.trim()) {
+    ElMessage.warning('请填写仓名'); return
+  }
+  if (f.sourceType === 'git-url' && !f.gitUrl.trim()) {
+    ElMessage.warning('选了 git URL 方式,请填写 URL'); return
+  }
+  const personId = identityStore.personId
+  if (!personId) {
+    ElMessage.error('未识别当前操作人 (identityStore.personId 为空)'); return
+  }
+  creatingRepo.value = true
+  try {
+    const created = await createCodeRepo(company.value.id, {
+      name: f.name.trim(),
+      description: f.description.trim() || undefined,
+      kind: f.kind,
+      defaultBranch: f.defaultBranch.trim() || undefined,
+      createdByPersonId: personId,
+      source: f.sourceType === 'empty'
+        ? { type: 'empty' }
+        : { type: 'git-url', url: f.gitUrl.trim() },
+    })
+    codeRepos.value.unshift(created)
+    ElMessage.success('仓已创建')
+    showCreateRepo.value = false
+  } catch (err: any) {
+    ElMessage.error(err?.response?.data?.message ?? err?.message ?? '创建仓失败')
+  } finally {
+    creatingRepo.value = false
+  }
+}
+
+async function handleDeleteRepo(r: CodeRepoDTO) {
+  if (!company.value) return
+  await ElMessageBox.confirm(
+    `确认删除仓「${r.name}」？\n注意：物理 bare repo (${r.bareRepoPath}) 不会被删除，只解除 DB 记录。需要彻底清掉文件请运维手动处理。`,
+    '删除仓',
+    { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' },
+  )
+  try {
+    await deleteCodeRepo(company.value.id, r.id)
+    codeRepos.value = codeRepos.value.filter((x) => x.id !== r.id)
+    ElMessage.success('已删除')
+  } catch (err: any) {
+    ElMessage.error(err?.response?.data?.message ?? err?.message ?? '删除失败')
+  }
+}
+
+const REPO_KIND_LABEL: Record<string, string> = {
+  standard: '标准库', project: '项目仓', archive: '归档仓',
+}
+function repoKindLabel(k: string) { return REPO_KIND_LABEL[k] ?? k }
+function repoKindType(k: string): 'success' | 'primary' | 'info' | 'warning' {
+  if (k === 'standard') return 'success'
+  if (k === 'archive')  return 'info'
+  return 'primary'
+}
 
 // ── M2 Dashboard ────────────────────────────────────────────────────────────
 const dashboardData          = ref<CompanyDashboardDTO | null>(null)
@@ -890,6 +1216,19 @@ onUnmounted(() => {
   if (dashboardTimer) clearInterval(dashboardTimer)
   dashboardTimer = null
 })
+
+// ── M3.2: 看板里点"我已解决,重新尝试"把 blocked todo 拉回 pending ────────
+async function handleRetryBlockedTodo(todoId: string) {
+  const todo = dashboardData.value?.todos.find((t) => t.id === todoId)
+  if (!todo) return
+  try {
+    await updateTodoStatus(todo.personId, todoId, 'pending')
+    ElMessage.success('已重新排入队列,worker 下一轮会重新尝试')
+    await loadDashboard(true)
+  } catch (err: any) {
+    ElMessage.error(err?.message ?? '重试失败')
+  }
+}
 
 // ── M2.5: Skill tab ──────────────────────────────────────────────────────
 const skills = ref<CompanySkillSummary[]>([])
@@ -1274,4 +1613,105 @@ watch(activeMainTab, (tab) => {
   overflow: auto;
   color: var(--color-text-primary);
 }
+
+/* M4.3 / M4.4 archive UI */
+.archive-hits {
+  margin-top: 12px;
+  padding: 10px 12px;
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border-light);
+  border-radius: 6px;
+}
+.archive-hits-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+  margin-bottom: 8px;
+  color: var(--color-text-secondary);
+}
+.archive-hit-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+  padding: 3px 0;
+  color: var(--color-text-primary);
+}
+.hit-title { font-weight: 500; flex-shrink: 0; }
+.hit-snippet { color: var(--color-text-tertiary); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.archive-detail {
+  font-size: 13px;
+  color: var(--color-text-primary);
+}
+.archive-section-title {
+  font-weight: 600;
+  font-size: 14px;
+  margin: 16px 0 8px;
+  color: var(--color-text-primary);
+}
+.archive-meta-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 4px 0;
+  color: var(--color-text-secondary);
+}
+.archive-empty {
+  color: var(--color-text-tertiary);
+  font-size: 12px;
+  padding: 8px 0;
+}
+.archive-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--color-border-light);
+}
+.archive-row-name { flex: 1; }
+.archive-row-meta { font-size: 11px; color: var(--color-text-tertiary); }
+.archive-manifest-path {
+  font-family: monospace;
+  font-size: 11px;
+  color: var(--color-text-secondary);
+  background: var(--color-bg-secondary);
+  padding: 2px 6px;
+  border-radius: 3px;
+}
+
+/* M5.3 Phase 2: 代码 / 资源仓 列表 */
+.section-hint {
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+  margin: 4px 0 0;
+  line-height: 1.5;
+}
+.section-hint strong { color: var(--color-text-secondary); }
+.repo-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.repo-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 12px;
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border-light);
+  border-radius: 8px;
+  transition: border-color 0.15s;
+}
+.repo-row:hover { border-color: var(--el-color-primary); }
+.repo-info { flex: 1; min-width: 0; }
+.repo-name-line { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
+.repo-name { font-weight: 600; color: var(--color-text-primary); }
+.repo-desc { font-size: 13px; color: var(--color-text-secondary); margin: 4px 0; }
+.repo-meta { font-size: 11px; color: var(--color-text-tertiary); }
+.repo-path, .repo-meta code {
+  font-family: 'SF Mono', Menlo, Consolas, monospace;
+  background: var(--color-bg-secondary);
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 11px;
+}
+.repo-actions { flex-shrink: 0; }
 </style>

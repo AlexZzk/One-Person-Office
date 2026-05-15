@@ -37,7 +37,7 @@ const EXECUTION_TIMEOUT_MS = 15 * 60 * 1000  // 15 minutes
 const ASK_SUSPENDED = '__ASK_SUSPENDED__'
 
 export interface WorkerAction {
-  action: 'complete' | 'send_message' | 'ask_colleague' | 'use_tool' | 'create_subtodo' | 'delegate' | 'block' | 'defer' | 'load_skill'
+  action: 'complete' | 'send_message' | 'ask_colleague' | 'use_tool' | 'create_subtodo' | 'delegate' | 'block' | 'defer' | 'load_skill' | 'submit_review' | 'cancel_delegate'
   // complete
   result?: string
   // send_message / ask_colleague
@@ -55,7 +55,7 @@ export interface WorkerAction {
   assignToPersonName?: string
   // block (M1) — 任务因缺人/缺工具/缺信息无法继续
   /** 阻塞原因 */
-  blockedReason?: 'NEED_PERSON' | 'NEED_TOOL' | 'NEED_INFO' | 'OTHER'
+  blockedReason?: 'NEED_PERSON' | 'NEED_TOOL' | 'NEED_SKILL' | 'NEED_INFO' | 'OTHER'
   /** 阻塞详情(自由文本说明为什么) */
   blockedDetail?: string
   // defer
@@ -63,6 +63,14 @@ export interface WorkerAction {
   // load_skill (M2.5)
   /** Skill id from prompt's Skill Index */
   skillId?: string
+  // submit_review (M3.1) — only valid when current todo.sourceType === 'PR_REVIEW'
+  /** approved 通过 | changes_requested 需要修改 | rejected 拒绝 */
+  decision?: 'approved' | 'changes_requested' | 'rejected'
+  /** 评审意见正文 (必填,即使 approved 也写一行总结) */
+  reviewComment?: string
+  // cancel_delegate (M1 推迟项)
+  /** 要取消的子任务 id (必须是当前 person 之前 delegate 出去的) */
+  cancelTodoId?: string
 }
 
 @Injectable()
@@ -121,6 +129,9 @@ export class ExecutorService {
     const skillIndex = this.buildSkillIndex(workspace?.companyId)
     const loadedSkills: Array<{ id: string; name: string; content: string }> = []
 
+    // M3.1: PR Review 上下文（仅 sourceType=PR_REVIEW 的 todo 注入）
+    const prReview = await this.loadPrReviewContext(todo, workspace)
+
     // ── 超时保障
     const timeoutHandle = setTimeout(async () => {
       if (!completed) {
@@ -142,6 +153,7 @@ export class ExecutorService {
           colleagues,  // M1: prompt 用
           skillIndex,  // M2.5
           loadedSkills,  // M2.5
+          prReview,    // M3.1
         }
 
         // ── LLM 思考
@@ -176,7 +188,7 @@ export class ExecutorService {
         // M1: delegate 和 block 也是终止动作
         //   delegate → 父 todo 状态改为 waiting_for_subtasks,等子任务回来才被 IdleLoop 重新拾取
         //   block    → 父 todo 状态改为 blocked,等阻塞解除才能继续
-        if (['complete', 'defer', 'create_subtodo', 'delegate', 'block'].includes(action.action)) {
+        if (['complete', 'defer', 'create_subtodo', 'delegate', 'block', 'submit_review'].includes(action.action)) {
           completed = true
           return
         }
@@ -249,11 +261,19 @@ export class ExecutorService {
       case 'defer':
         await this.finishTodo(todo.id, 'deferred')
         await this.notifyDeferred(person, todo, action.reason ?? 'No reason provided')
+        // M4.1: defer 后委派方对受派人 trustScore -3 (任务派出去对方放弃了)
+        await this.bumpRelationship(todo, person.id, -3, 'defer')
         this.logger.log(`[Executor] deferred person=${person.name} reason="${action.reason}"`)
         return action.reason
 
       case 'load_skill':
         return this.handleLoadSkill(person, action, workspace?.companyId, loadedSkills ?? [])
+
+      case 'submit_review':
+        return this.handleSubmitReview(person, todo, action, workspace?.companyId, workspace?.companyServiceUrl)
+
+      case 'cancel_delegate':
+        return this.handleCancelDelegate(person, todo, action)
 
       default:
         return undefined
@@ -288,6 +308,161 @@ export class ExecutorService {
   }
 
   /**
+   * M3.1 submit_review (AI Reviewer)
+   *
+   * 仅在当前 todo.sourceType === 'PR_REVIEW' 时合法。
+   * 流程:
+   *   1. 校验 todo 与 action 字段
+   *   2. POST {companyServiceUrl}/companies/:companyId/workspace/push-requests/:prId/reviews
+   *      payload: { reviewerPersonId: person.id, decision, comment }
+   *   3. 成功 → 完成 todo (done) + 写 BehaviorLog 'review_submitted'
+   *      失败 → 任务保留为 deferred,通知作者
+   *   4. 通过 notifyCompletion 在原 PR 作者上下文里发一条结果消息
+   */
+  private async handleSubmitReview(
+    person: DbPersonWithRelations,
+    todo: DbTodo,
+    action: WorkerAction,
+    companyId: string | undefined,
+    companyServiceUrl: string | undefined,
+  ): Promise<string> {
+    if (todo.sourceType !== 'PR_REVIEW') {
+      return 'submit_review rejected: current todo is not a PR review task. Use other actions instead.'
+    }
+    if (!todo.sourceId) {
+      await this.finishTodo(todo.id, 'deferred')
+      return 'submit_review rejected: todo has no sourceId (push request id). Marking deferred.'
+    }
+    const decision = action.decision
+    if (!decision || !['approved', 'changes_requested', 'rejected'].includes(decision)) {
+      return `submit_review rejected: decision must be 'approved' | 'changes_requested' | 'rejected'.`
+    }
+    const comment = (action.reviewComment ?? '').trim()
+    if (!comment) {
+      return 'submit_review rejected: reviewComment is required (write a one-line summary at minimum).'
+    }
+    if (!companyId || !companyServiceUrl) {
+      await this.finishTodo(todo.id, 'deferred')
+      return 'submit_review rejected: workspace context missing companyId / companyServiceUrl. Marking deferred.'
+    }
+
+    const url = `${companyServiceUrl.replace(/\/+$/, '')}/companies/${companyId}/workspace/push-requests/${todo.sourceId}/reviews`
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reviewerPersonId: person.id, decision, comment }),
+      })
+      if (!res.ok) {
+        const txt = await res.text().catch(() => '')
+        const reason = `review API ${res.status}: ${txt.slice(0, 300)}`
+        this.logger.warn(`[Executor] submit_review FAILED pr=${todo.sourceId}: ${reason}`)
+        await this.writeBehaviorLog(person.id, 'review_failed', `executor:${person.id}`, `pr=${todo.sourceId} ${decision}`).catch(() => {})
+        await this.finishTodo(todo.id, 'deferred')
+        await this.notifyDeferred(person, todo, `Submit review failed: ${reason}`)
+        return `submit_review API failed: ${reason}`
+      }
+      this.logger.log(`[Executor] submit_review OK person=${person.name} pr=${todo.sourceId} decision=${decision}`)
+      await this.writeBehaviorLog(person.id, 'review_submitted', `executor:${person.id}`, `pr=${todo.sourceId} ${decision}`).catch(() => {})
+      await this.finishTodo(todo.id, 'done')
+
+      // M4.1: 评审结论 → PR 作者 (todo.sourcePersonId) 对 reviewer (person) 的信任分
+      //   approved → +1 (建设性通过)
+      //   changes_requested → 0 (中性,产出建设性反馈)
+      //   rejected → -2 (强烈否定,争议事件)
+      const reviewDelta = decision === 'approved' ? +1 : decision === 'rejected' ? -2 : 0
+      if (reviewDelta !== 0) {
+        await this.bumpRelationship(todo, person.id, reviewDelta, `review:${decision}`)
+      }
+
+      // 通知作者 (复用现成 notifyCompletion 路径)
+      const noticeBody = `已评审 PR(${todo.sourceId})。结论: ${decision}。\n意见: ${comment}`
+      await this.notifyCompletion(person, todo, noticeBody)
+      return `Submitted review: ${decision}`
+    } catch (err: any) {
+      const reason = err?.message ?? String(err)
+      this.logger.warn(`[Executor] submit_review exception pr=${todo.sourceId}: ${reason}`)
+      await this.writeBehaviorLog(person.id, 'review_failed', `executor:${person.id}`, `pr=${todo.sourceId} ${decision}`).catch(() => {})
+      await this.finishTodo(todo.id, 'deferred')
+      await this.notifyDeferred(person, todo, `Submit review crashed: ${reason}`)
+      return `submit_review exception: ${reason}`
+    }
+  }
+
+  /**
+   * M1 推迟项 cancel_delegate: 取消之前 delegate 给同事的某个子任务。
+   *
+   * 校验:
+   *   1. action.cancelTodoId 必须是当前 person 委派的 (delegatedByPersonId === person.id)
+   *   2. 子 todo 必须 parentTodoId === 当前 todo.id
+   *   3. 子 todo 仍未 done/cancelled (终态不可取消)
+   * 副作用:
+   *   - 子 todo status='cancelled', blockedDetail 写原因
+   *   - 父 todo 的 waitingForTodoIds 中移除该子 id;若清空且父在 waiting_for_subtasks → 父 → pending
+   *   - 通知子 todo 的 person (RESULT_REPORT,不触发 AI 回复)
+   * 不是终止动作: 取消后父 todo 仍可继续后续步骤(下一轮 LLM 决定)。
+   */
+  private async handleCancelDelegate(
+    person: DbPersonWithRelations,
+    todo: DbTodo,
+    action: WorkerAction,
+  ): Promise<string> {
+    const childId = (action.cancelTodoId ?? '').trim()
+    if (!childId) return 'cancel_delegate skipped: missing cancelTodoId'
+    const child = await this.store.findTodoById(childId).catch(() => null)
+    if (!child) return `cancel_delegate failed: child todo ${childId} not found`
+    if (child.parentTodoId !== todo.id) {
+      return `cancel_delegate refused: child todo ${childId} is not a subtask of current todo ${todo.id}`
+    }
+    if (child.delegatedByPersonId !== person.id) {
+      return `cancel_delegate refused: only the original delegator can cancel; this todo was delegated by ${child.delegatedByPersonId ?? '?'}`
+    }
+    const terminal = new Set(['done', 'cancelled', 'deferred', 'rejected'])
+    if (terminal.has(child.status)) {
+      return `cancel_delegate skipped: child todo ${childId} is already ${child.status}`
+    }
+
+    await this.store.updateTodo(childId, {
+      status: 'cancelled',
+      blockedReason: 'OTHER',
+      blockedDetail: `Cancelled by delegator ${person.name}`,
+    })
+
+    // 父 todo 释放等待
+    const remaining = this.parseWaitingIds(todo.waitingForTodoIds).filter(id => id !== childId)
+    const parentPatch: any = { waitingForTodoIds: JSON.stringify(remaining) }
+    if (remaining.length === 0 && todo.status === 'waiting_for_subtasks') {
+      parentPatch.status = 'pending'
+    }
+    await this.store.updateTodo(todo.id, parentPatch)
+
+    // 通知子 todo 的负责人
+    if (todo.chatId) {
+      try {
+        const target = await this.store.findPersonBasic(child.personId).catch(() => null)
+        await this.store.createChatMessage({
+          chatId: todo.chatId,
+          sessionId: todo.sessionId ?? null,
+          fromPersonId: person.id,
+          toPersonId: child.personId,
+          content: target
+            ? `@${target.name}，我取消了之前派给你的子任务「${child.title}」(id=${childId})。原因：调整方向 / 不再需要。`
+            : `已取消子任务「${child.title}」。`,
+          intent: 'RESULT_REPORT',
+          mentionedIds: [child.personId],
+          relayDepth: 0,
+        })
+        await this.store.touchChat(todo.chatId)
+      } catch (err: any) {
+        this.logger.warn(`[Executor] cancel_delegate notify failed: ${err?.message}`)
+      }
+    }
+
+    this.logger.log(`[Executor] cancel_delegate person=${person.name} child=${childId} parent=${todo.id}`)
+    return `Cancelled child todo ${childId} (${child.title}). Remaining subtasks: ${remaining.length}.`
+  }
+
+  /**
    * M2.5: 构建当前执行可见的 Skill Index（manifest 摘要数组）。
    *   合并 builtin + 公司专属，按 id 去重（company 同名覆盖 builtin）。
    *   失败时静默返回空（不影响主任务流程）。
@@ -307,6 +482,34 @@ export class ExecutorService {
     } catch (err: any) {
       this.logger.warn(`[Executor] buildSkillIndex failed: ${err?.message}`)
       return []
+    }
+  }
+
+  /**
+   * M4.1: 给当前 todo 的"委派方→受派人"关系打分 (trustScore +/-)。
+   *
+   * 来源 person 选择优先级:
+   *   1. delegatedByPersonId (M1 委派树明确字段)
+   *   2. sourcePersonId      (M0 通用 source)
+   *
+   * 自己 → 自己跳过 (SELF / SCHEDULE 类 todo);找不到来源也跳过。
+   * 任何错误静默,不影响主流程。
+   */
+  private async bumpRelationship(
+    todo: DbTodo,
+    toPersonId: string,
+    trustDelta: number,
+    reason: string,
+  ): Promise<void> {
+    try {
+      const fromPersonId = todo.delegatedByPersonId ?? todo.sourcePersonId
+      if (!fromPersonId || fromPersonId === toPersonId) return
+      const fn = (this.store as any).bumpRelationship
+      if (typeof fn !== 'function') return
+      await fn.call(this.store, fromPersonId, toPersonId, trustDelta)
+      this.logger.log(`[Executor] relationship bump from=${fromPersonId.slice(0,6)} to=${toPersonId.slice(0,6)} delta=${trustDelta} reason=${reason}`)
+    } catch (err: any) {
+      this.logger.debug(`[Executor] bumpRelationship ignored: ${err?.message}`)
     }
   }
 
@@ -361,6 +564,12 @@ export class ExecutorService {
 
     await this.finishTodo(todo.id, 'done')
     await this.notifyCompletion(person, todo, this.sanitizeResult(result))
+
+    // M4.1: 任务完成 → 委派方对受派人 trustScore +2 (委派 + 普通 sourceType 都算)
+    //   PR_REVIEW 类 todo 不在这里加分,review 在 handleSubmitReview 里单独处理
+    if (todo.sourceType !== 'PR_REVIEW') {
+      await this.bumpRelationship(todo, person.id, +2, 'complete')
+    }
 
     // M1: 若是委派子任务,完成后从父 todo.waitingForTodoIds 中移除自己;
     // 若清空且父仍处于 waiting_for_subtasks,则把父 todo 改回 pending,
@@ -758,6 +967,7 @@ export class ExecutorService {
         const reasonLabel: Record<string, string> = {
           NEED_PERSON: '需要新增同事',
           NEED_TOOL:   '需要新增工具',
+          NEED_SKILL:  '需要新增 Skill 包',
           NEED_INFO:   '缺少必要信息',
           OTHER:       '其他阻塞',
         }
@@ -780,6 +990,9 @@ export class ExecutorService {
       }
     }
 
+    // M4.1: 阻塞 → 委派方对受派人 trustScore -1 (轻惩罚,可能不全是对方的错)
+    await this.bumpRelationship(todo, person.id, -1, `block:${reason}`)
+
     this.logger.log(`[Executor] block person=${person.name} todo="${todo.title}" reason=${reason} detail="${detail}"`)
     return `Blocked: ${reason} - ${detail}`
   }
@@ -794,10 +1007,74 @@ export class ExecutorService {
    *   - 排除自己未授权通信的(canCommunicate 已经按公司边界过滤)
    *   - 仅 ACTIVE 的 person 列出
    */
+  /**
+   * M3.1: 给 PR_REVIEW 类型的 todo 加载 PR 上下文 + review policy。
+   *
+   * 失败 (PR 不存在 / 政策接口报错 / 缺 companyServiceUrl) 返回 undefined,
+   * Executor 会按普通 todo 继续走,AI prompt 不会出现 PR REVIEW MODE 段,
+   * 避免误指引。
+   */
+  private async loadPrReviewContext(
+    todo: DbTodo,
+    workspace?: WorkspaceContext,
+  ): Promise<TaskExecutionContext['prReview']> {
+    if (todo.sourceType !== 'PR_REVIEW' || !todo.sourceId) return undefined
+    if (!workspace?.companyServiceUrl || !workspace.companyId) {
+      this.logger.warn(`[Executor] PR_REVIEW todo=${todo.id} has no workspace; skip prReview context`)
+      return undefined
+    }
+    const baseUrl = workspace.companyServiceUrl.replace(/\/+$/, '')
+    const prUrl = `${baseUrl}/companies/${workspace.companyId}/workspace/push-requests`
+    const policyUrl = `${baseUrl}/companies/${workspace.companyId}/workspace/review-policy`
+
+    try {
+      // 用 list 接口比 single get 通用一点 (M0.4 没暴露 GET single PR);
+      // 实际 list 不大,影响可忽略
+      const [prList, policyRaw] = await Promise.all([
+        fetch(prUrl).then(r => r.ok ? r.json() as Promise<any[]> : []).catch(() => [] as any[]),
+        fetch(policyUrl).then(r => r.ok ? r.json() as Promise<any> : null).catch(() => null),
+      ])
+      const policy: any = policyRaw
+      const pr = (prList ?? []).find((p: any) => p.id === todo.sourceId)
+      if (!pr) {
+        this.logger.warn(`[Executor] PR_REVIEW todo=${todo.id} pr=${todo.sourceId} not found, skipping prReview`)
+        return undefined
+      }
+      const diffUrl = `${baseUrl}/companies/${workspace.companyId}/workspace/push-requests/${todo.sourceId}/diff`
+
+      // 解析 reviewer 名字 (尽量友好,失败用 id)
+      let requiredReviewerNames: string[] | undefined
+      const ids: string[] = Array.isArray(policy?.reviewerPersonIds) ? policy.reviewerPersonIds : []
+      if (ids.length) {
+        requiredReviewerNames = []
+        for (const id of ids) {
+          const p = await this.store.findPersonBasic(id).catch(() => null)
+          requiredReviewerNames.push(p?.name ?? id.slice(0, 6))
+        }
+      }
+
+      return {
+        pushRequestId: pr.id,
+        summary: pr.summary ?? '(no summary)',
+        sourceBranch: pr.sourceBranch ?? '',
+        targetRef: pr.targetRef ?? 'main',
+        authorPersonName: pr.personName ?? undefined,
+        diffUrl,
+        reviewPolicy: policy ? {
+          minReviewers: Math.max(1, Number(policy.minReviewers ?? 1)),
+          requiredReviewerNames,
+        } : undefined,
+      }
+    } catch (err: any) {
+      this.logger.warn(`[Executor] loadPrReviewContext failed for todo=${todo.id}: ${err?.message ?? err}`)
+      return undefined
+    }
+  }
+
   private async loadColleagues(
     person: DbPersonWithRelations,
     explicitCompanyId?: string,
-  ): Promise<Array<{ name: string; role: string; cognitiveType: string }>> {
+  ): Promise<Array<{ name: string; role: string; cognitiveType: string; trustScore?: number; collaborationCount?: number }>> {
     try {
       let companyId = explicitCompanyId
       if (!companyId) {
@@ -807,12 +1084,30 @@ export class ExecutorService {
       }
       const company = await this.store.findCompany(companyId)
       if (!company) return []
-      const list: Array<{ name: string; role: string; cognitiveType: string }> = []
+
+      // M4.1: 一次性拉取该 person 的全部 relationship,组成 map 供下面挑
+      let relMap = new Map<string, { trustScore: number; collaborationCount: number }>()
+      try {
+        const fn = (this.store as any).findRelationshipsForPerson
+        if (typeof fn === 'function') {
+          const rels = await fn.call(this.store, person.id) as Array<{ toPersonId: string; trustScore: number; collaborationCount: number }>
+          relMap = new Map(rels.map(r => [r.toPersonId, { trustScore: r.trustScore, collaborationCount: r.collaborationCount }]))
+        }
+      } catch { /* swallow */ }
+
+      const list: Array<{ name: string; role: string; cognitiveType: string; trustScore?: number; collaborationCount?: number }> = []
       for (const m of (company.members ?? []) as Array<{ personId: string; person?: { name: string; role: string; cognitiveType: string; status: string } }>) {
         if (m.personId === person.id) continue
         const p = m.person
         if (!p || p.status !== 'ACTIVE') continue
-        list.push({ name: p.name, role: p.role, cognitiveType: p.cognitiveType })
+        const rel = relMap.get(m.personId)
+        list.push({
+          name: p.name,
+          role: p.role,
+          cognitiveType: p.cognitiveType,
+          trustScore: rel?.trustScore,
+          collaborationCount: rel?.collaborationCount,
+        })
       }
       return list
     } catch (err: any) {

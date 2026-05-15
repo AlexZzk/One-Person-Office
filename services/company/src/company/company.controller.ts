@@ -326,6 +326,96 @@ export class CompanyController {
     return this.companyService.getProject(id, projectId)
   }
 
+  /** M4.3: 项目归档详情聚合 (chats + PRs + delivery manifests) */
+  @Get(':id/projects/:projectId/archive-detail')
+  getProjectArchiveDetail(@Param('id') id: string, @Param('projectId') projectId: string) {
+    return this.companyService.getProjectArchiveDetail(id, projectId)
+  }
+
+  /** M4.4: 项目档案关键字搜索 (公司维度) */
+  @Get(':id/archive-search')
+  searchArchive(
+    @Param('id') id: string,
+    @Query('q') q?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const n = limit ? parseInt(limit, 10) : 30
+    return this.companyService.searchArchive(id, q ?? '', isNaN(n) ? 30 : n)
+  }
+
+  // ─── M5.3 Phase 2: CodeRepo CRUD ────────────────────────────────────────
+
+  /** POST /companies/:id/code-repos — 创建公司级 CodeRepo (空仓 / git URL 克隆) */
+  @Post(':id/code-repos')
+  @HttpCode(201)
+  createCodeRepo(
+    @Param('id') id: string,
+    @Body() dto: import('./dto/code-repo.dto').CreateCodeRepoDto,
+  ) {
+    return this.companyService.createCodeRepo(id, dto)
+  }
+
+  /** GET /companies/:id/code-repos?kind=&status= */
+  @Get(':id/code-repos')
+  listCodeRepos(
+    @Param('id') id: string,
+    @Query('kind') kind?: string,
+    @Query('status') status?: string,
+  ) {
+    return this.companyService.listCodeRepos(id, { kind, status })
+  }
+
+  /** GET /companies/:id/code-repos/:repoId */
+  @Get(':id/code-repos/:repoId')
+  getCodeRepo(@Param('id') id: string, @Param('repoId') repoId: string) {
+    return this.companyService.getCodeRepo(id, repoId)
+  }
+
+  /** PATCH /companies/:id/code-repos/:repoId */
+  @Patch(':id/code-repos/:repoId')
+  updateCodeRepo(
+    @Param('id') id: string,
+    @Param('repoId') repoId: string,
+    @Body() dto: import('./dto/code-repo.dto').UpdateCodeRepoDto,
+  ) {
+    return this.companyService.updateCodeRepo(id, repoId, dto)
+  }
+
+  /** DELETE /companies/:id/code-repos/:repoId */
+  @Delete(':id/code-repos/:repoId')
+  @HttpCode(204)
+  deleteCodeRepo(@Param('id') id: string, @Param('repoId') repoId: string) {
+    return this.companyService.deleteCodeRepo(id, repoId)
+  }
+
+  /** GET /companies/:id/projects/:projectId/repos — 项目关联仓列表 (含 archive 仓) */
+  @Get(':id/projects/:projectId/repos')
+  listProjectRepos(@Param('id') id: string, @Param('projectId') projectId: string) {
+    return this.companyService.listProjectRepos(id, projectId)
+  }
+
+  /** POST /companies/:id/projects/:projectId/repos — 关联已有 CodeRepo */
+  @Post(':id/projects/:projectId/repos')
+  @HttpCode(201)
+  addProjectRepo(
+    @Param('id') id: string,
+    @Param('projectId') projectId: string,
+    @Body() dto: import('./dto/code-repo.dto').AddProjectRepoDto,
+  ) {
+    return this.companyService.addProjectRepo(id, projectId, dto)
+  }
+
+  /** DELETE /companies/:id/projects/:projectId/repos/:codeRepoId — 解除关联 (archive 仓禁止) */
+  @Delete(':id/projects/:projectId/repos/:codeRepoId')
+  @HttpCode(204)
+  removeProjectRepo(
+    @Param('id') id: string,
+    @Param('projectId') projectId: string,
+    @Param('codeRepoId') codeRepoId: string,
+  ) {
+    return this.companyService.removeProjectRepo(id, projectId, codeRepoId)
+  }
+
   /** PATCH /companies/:id/projects/:projectId */
   @Patch(':id/projects/:projectId')
   updateProject(@Param('id') id: string, @Param('projectId') projectId: string, @Body() dto: UpdateProjectDto) {

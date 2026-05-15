@@ -65,6 +65,9 @@ export class IdleLoopService implements OnModuleInit, OnModuleDestroy {
     this.running = true
 
     try {
+      // ── Step 0 (M1 推迟项): 扫描超时 Todo (in_progress / waiting_reply 卡死)
+      await this.scanTimeouts()
+
       // ── Step 1: 检查 waiting_reply Todo，有新回复则恢复
       await this.resumeWaitingTodos()
 
@@ -86,6 +89,63 @@ export class IdleLoopService implements OnModuleInit, OnModuleDestroy {
       this.logger.warn(`[IdleLoop] tick error: ${err?.message}`)
     } finally {
       this.running = false
+    }
+  }
+
+  /**
+   * M1 推迟项: 超时扫描
+   *
+   * 三类超时, 不同处理:
+   *   1. in_progress 超过 IN_PROGRESS_TIMEOUT_MS → defer (worker 可能崩了 / LLM 永远 hang)
+   *      ExecutorService 自身有 EXECUTION_TIMEOUT_MS=15min 兜底; 这里设 30min 双保险,
+   *      只在 ExecutorService 没回收时才命中。
+   *   2. waiting_reply 超过 WAITING_REPLY_TIMEOUT_MS (24h) → defer + notify
+   *      对方一天没回, 不能让任务永远挂起。
+   *   3. waiting_for_subtasks 超过 WAITING_SUBTASK_TIMEOUT_MS (48h) → 只 log 警告,
+   *      不自动 defer 父 todo (子 todo 还可能在跑)。CEO 可以自己介入。
+   *
+   * 失败容忍: 任何一条扫描出错只 log,不影响主 tick。
+   */
+  private async scanTimeouts(): Promise<void> {
+    const IN_PROGRESS_TIMEOUT_MS  = 30 * 60 * 1000      // 30 minutes
+    const WAITING_REPLY_TIMEOUT_MS = 24 * 60 * 60 * 1000 // 24 hours
+    const WAITING_SUBTASK_TIMEOUT_MS = 48 * 60 * 60 * 1000 // 48 hours
+    const now = Date.now()
+    try {
+      const persons = await this.store.findPersons({ status: 'ACTIVE' })
+      for (const person of persons) {
+        if (person.cognitiveType === 'HUMAN') continue
+        for (const status of ['in_progress', 'waiting_reply', 'waiting_for_subtasks']) {
+          const todos = await this.store.findTodos(person.id, status).catch(() => [])
+          for (const t of todos) {
+            const start = t.startedAt ? new Date(t.startedAt).getTime() : new Date(t.createdAt).getTime()
+            const elapsed = now - start
+
+            if (status === 'in_progress' && elapsed > IN_PROGRESS_TIMEOUT_MS) {
+              this.logger.warn(`[Timeout] in_progress > 30min, defer person=${person.name} todo="${t.title}" id=${t.id}`)
+              await this.store.updateTodo(t.id, {
+                status: 'deferred',
+                blockedReason: 'OTHER',
+                blockedDetail: `Auto-deferred: in_progress for ${Math.floor(elapsed / 60000)} min (worker may have crashed)`,
+              }).catch(() => {})
+              await this.personState.markIdle(person.id).catch(() => {})
+            } else if (status === 'waiting_reply' && elapsed > WAITING_REPLY_TIMEOUT_MS) {
+              this.logger.warn(`[Timeout] waiting_reply > 24h, defer person=${person.name} todo="${t.title}" id=${t.id}`)
+              await this.store.updateTodo(t.id, {
+                status: 'deferred',
+                blockedReason: 'NEED_INFO',
+                blockedDetail: `Auto-deferred: waited 24h with no reply on chat=${t.waitingChatId ?? '?'}`,
+                waitingChatId: null,
+              }).catch(() => {})
+            } else if (status === 'waiting_for_subtasks' && elapsed > WAITING_SUBTASK_TIMEOUT_MS) {
+              // 不自动 defer,只 log;子 todo 可能还在跑/blocked,需要 CEO 介入
+              this.logger.warn(`[Timeout] waiting_for_subtasks > 48h person=${person.name} todo="${t.title}" id=${t.id} (no auto-defer; CEO should investigate)`)
+            }
+          }
+        }
+      }
+    } catch (err: any) {
+      this.logger.warn(`[IdleLoop] scanTimeouts error: ${err?.message}`)
     }
   }
 

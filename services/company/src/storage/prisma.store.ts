@@ -585,6 +585,13 @@ export class PrismaStore extends IStore {
     return this.db.chatMessage.count({ where: { chatId, ...(sessionId !== undefined && { sessionId }) } })
   }
 
+  async findChatsByProjectId(projectId: string): Promise<DbChat[]> {
+    return this.db.chat.findMany({
+      where: { projectId },
+      orderBy: { updatedAt: 'desc' },
+    }) as unknown as DbChat[]
+  }
+
   async touchChat(id: string): Promise<void> {
     await this.db.chat.update({ where: { id }, data: { updatedAt: new Date() } })
   }
@@ -925,5 +932,158 @@ export class PrismaStore extends IStore {
         return { companyId: a.companyId, toolId: a.toolId, config: a.config, grantedAt: a.grantedAt, tool }
       })
       .filter(Boolean) as any[]
+  }
+
+  // ── PersonRelationship (M4.1) ─────────────────────────────────────────
+
+  async bumpRelationship(fromPersonId: string, toPersonId: string, trustDelta: number): Promise<void> {
+    if (fromPersonId === toPersonId) return
+    const now = new Date()
+    await this.db.$transaction(async (tx: any) => {
+      const existing = await tx.personRelationship.findUnique({
+        where: { fromPersonId_toPersonId: { fromPersonId, toPersonId } },
+      }).catch(() => null)
+      if (existing) {
+        const next = Math.max(-100, Math.min(100, (existing.trustScore ?? 0) + trustDelta))
+        await tx.personRelationship.update({
+          where: { fromPersonId_toPersonId: { fromPersonId, toPersonId } },
+          data: { trustScore: next, collaborationCount: { increment: 1 }, lastInteractionAt: now },
+        })
+      } else {
+        await tx.personRelationship.create({
+          data: {
+            fromPersonId, toPersonId,
+            trustScore: Math.max(-100, Math.min(100, trustDelta)),
+            collaborationCount: 1, lastInteractionAt: now,
+          },
+        })
+      }
+    })
+  }
+
+  async findRelationship(fromPersonId: string, toPersonId: string) {
+    const r = await this.db.personRelationship.findUnique({
+      where: { fromPersonId_toPersonId: { fromPersonId, toPersonId } },
+    }).catch(() => null)
+    return r ? this.shapeRel(r) : null
+  }
+
+  async findRelationshipsForPerson(fromPersonId: string) {
+    const rows = await this.db.personRelationship.findMany({
+      where: { fromPersonId },
+      orderBy: [{ trustScore: 'desc' }, { collaborationCount: 'desc' }],
+    })
+    return rows.map((r: any) => this.shapeRel(r))
+  }
+
+  private shapeRel(r: any) {
+    return {
+      fromPersonId: r.fromPersonId,
+      toPersonId: r.toPersonId,
+      trustScore: r.trustScore ?? 0,
+      collaborationCount: r.collaborationCount ?? 0,
+      lastInteractionAt: r.lastInteractionAt ?? null,
+      notes: r.notes ?? null,
+    }
+  }
+
+  // ── M5.3 Phase 1: CodeRepo / ProjectRepo / Requirement (PrismaStore) ──
+
+  async createCodeRepo(input: any) {
+    return this.db.codeRepo.create({
+      data: {
+        companyId: input.companyId,
+        name: input.name,
+        description: input.description ?? null,
+        kind: input.kind ?? 'project',
+        bareRepoPath: input.bareRepoPath,
+        defaultBranch: input.defaultBranch ?? 'main',
+        status: 'active',
+        createdByPersonId: input.createdByPersonId,
+      },
+    }) as any
+  }
+
+  async findCodeRepo(id: string) {
+    return this.db.codeRepo.findUnique({ where: { id } }) as any
+  }
+
+  async findCodeReposByCompany(companyId: string, filter?: any) {
+    return this.db.codeRepo.findMany({
+      where: {
+        companyId,
+        ...(filter?.kind && { kind: filter.kind }),
+        ...(filter?.status && { status: filter.status }),
+      },
+      orderBy: { updatedAt: 'desc' },
+    }) as any
+  }
+
+  async updateCodeRepo(id: string, patch: any) {
+    return this.db.codeRepo.update({ where: { id }, data: patch }) as any
+  }
+
+  async deleteCodeRepo(id: string) {
+    await this.db.codeRepo.delete({ where: { id } })
+  }
+
+  async addProjectRepo(projectId: string, codeRepoId: string, role: string | null = null) {
+    return this.db.projectRepo.upsert({
+      where: { projectId_codeRepoId: { projectId, codeRepoId } },
+      create: { projectId, codeRepoId, role },
+      update: { role },
+    }) as any
+  }
+
+  async removeProjectRepo(projectId: string, codeRepoId: string) {
+    await this.db.projectRepo.deleteMany({ where: { projectId, codeRepoId } })
+  }
+
+  async findProjectRepos(projectId: string) {
+    return this.db.projectRepo.findMany({ where: { projectId } }) as any
+  }
+
+  async findProjectsByCodeRepo(codeRepoId: string) {
+    return this.db.projectRepo.findMany({ where: { codeRepoId } }) as any
+  }
+
+  async createRequirement(input: any) {
+    return this.db.requirement.create({
+      data: {
+        companyId: input.companyId,
+        projectId: input.projectId ?? null,
+        codeRepoId: input.codeRepoId ?? null,
+        title: input.title,
+        description: input.description ?? null,
+        status: input.status ?? 'planning',
+        assigneePersonId: input.assigneePersonId ?? null,
+        createdByPersonId: input.createdByPersonId,
+      },
+    }) as any
+  }
+
+  async findRequirement(id: string) {
+    return this.db.requirement.findUnique({ where: { id } }) as any
+  }
+
+  async findRequirements(filter: any) {
+    return this.db.requirement.findMany({
+      where: {
+        companyId: filter.companyId,
+        ...(filter.projectId !== undefined  && { projectId: filter.projectId }),
+        ...(filter.codeRepoId               && { codeRepoId: filter.codeRepoId }),
+        ...(filter.assigneePersonId         && { assigneePersonId: filter.assigneePersonId }),
+        ...(filter.status                   && { status: filter.status }),
+      },
+      orderBy: { createdAt: 'desc' },
+    }) as any
+  }
+
+  async updateRequirement(id: string, patch: any) {
+    return this.db.requirement.update({ where: { id }, data: patch }) as any
+  }
+
+  async deleteRequirement(id: string) {
+    await this.db.requirement.delete({ where: { id } })
   }
 }

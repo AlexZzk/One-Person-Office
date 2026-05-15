@@ -100,6 +100,10 @@ model Person {
   // Phase E3:反思系统
   reflectionEnabled Boolean @default(false)  // 是否启用 Session 结束后的自动反思(默认关闭)
 
+  // M5.2: 允许该 Person 自主创建公司项目
+  //   人类: 始终允许(本字段对其无意义),AI: 默认禁止,需 CEO 显式开启
+  canCreateProject Boolean @default(false)
+
   // 关联
   cognition          Cognition?
   todoItems          TodoItem[]
@@ -439,6 +443,10 @@ model TodoItem {
   chatId    String?
   sessionId String?
   projectId String?
+  /** M5.3: 关联到具体需求 (Requirement.id);projectId 仍冗余便于看板过滤 */
+  requirementId String?
+  /** M5.3: 任务在哪个代码仓里工作 (file-write / shell 沙箱用) */
+  codeRepoId    String?
 
   // M1: 委派树关联
   // parentTodoId        : 由谁的任务委派出来的(null = 顶层任务,直接来自 CEO)
@@ -592,8 +600,115 @@ model Project {
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
+  // M5.3 扩展字段 (兼容老数据,新建项目时 UI 应填上)
+  /** M5.3: 项目经理 (PM) personId,可空兼容老数据 */
+  pmPersonId        String?
+  /** M5.3: 归档时打的项目级 tag 名,例: project/<slug>/<YYYY-MM-DD> */
+  archiveTagName    String?
+  /** M5.3: 归档时间 */
+  archivedAt        DateTime?
+
   @@index([companyId, status])
   @@map("projects")
+}
+
+// =============================================================================
+// M5.3: Project ↔ CodeRepo ↔ Requirement 三层模型 (Phase 1: schema only)
+//
+// 详细设计见 docs/architecture/m5-project-repo-design.md
+//
+// 关键点:
+//   - CodeRepo 是公司级仓库池, 可被多 Project 复用 (标准库场景)
+//   - Project ↔ CodeRepo 通过 ProjectRepo M:N
+//   - Requirement = 需求级工作单元, projectId 可空 (standalone 流程)
+//   - 现有 Project / TodoItem 不动业务层, 仅扩字段做兼容
+// =============================================================================
+
+model CodeRepo {
+  id                String   @id @default(cuid())
+  companyId         String
+  name              String   // slug-friendly, 每公司内唯一
+  description       String?
+  /** "standard" = 公司标准库, "project" = 项目专属一次性仓 */
+  kind              String   @default("project")
+  bareRepoPath      String   // {workspaceRoot}/share/repos/{name}/
+  defaultBranch     String   @default("main")
+  status            String   @default("active")  // "active" | "archived"
+  createdByPersonId String
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([companyId, name])
+  @@index([companyId, status])
+  @@index([kind])
+  @@map("code_repos")
+}
+
+model ProjectRepo {
+  id         String   @id @default(cuid())
+  projectId  String
+  codeRepoId String
+  /** 项目里这个仓的角色: "frontend" | "backend" | "ui-design" | "miniapp" 等自由文本 */
+  role       String?
+  addedAt    DateTime @default(now())
+
+  @@unique([projectId, codeRepoId])
+  @@index([projectId])
+  @@index([codeRepoId])
+  @@map("project_repos")
+}
+
+model Requirement {
+  id                String    @id @default(cuid())
+  companyId         String
+  projectId         String?
+  codeRepoId        String?
+  title             String
+  description       String?
+  /** "planning" | "developing" | "reviewing" | "testing" | "done" | "cancelled" */
+  status            String    @default("planning")
+  assigneePersonId  String?
+  createdByPersonId String
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  completedAt       DateTime?
+
+  @@index([companyId, status])
+  @@index([projectId])
+  @@index([codeRepoId])
+  @@index([assigneePersonId])
+  @@map("requirements")
+}
+//
+// 不双向耦合: fromPersonId 是"观察者", toPersonId 是"被观察者"。
+// A→B 的 trustScore 与 B→A 独立。collaborationCount 与 lastInteractionAt
+// 在双方任意一方触发事件时,各自更新一条记录(双向写)。
+//
+// trustScore 取值: -100..+100。事件驱动累加(executor.service):
+//   delegate done           → +2  (任务真完成,可信)
+//   delegate defer          → -3  (派出去对方放弃了)
+//   delegate blocked        → -1  (对方阻塞,可能不全是对方的错)
+//   submit_review approved  → +1
+//   submit_review changes_req → 0  (中性,产出建设性反馈)
+//   submit_review rejected  → -2
+//
+// 不计算: 普通聊天消息 (避免水分)。
+// =============================================================================
+model PersonRelationship {
+  id                  String   @id @default(cuid())
+  fromPersonId        String
+  toPersonId          String
+  trustScore          Int      @default(0)   // [-100, +100]
+  collaborationCount  Int      @default(0)
+  lastInteractionAt   DateTime?
+  notes               String?  // 自由文本,AI 反思可以追加(暂不写)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@unique([fromPersonId, toPersonId])
+  @@index([fromPersonId])
+  @@index([toPersonId])
+  @@map("person_relationships")
 }
 
 // M0.5: 删除的模型(已废止)——

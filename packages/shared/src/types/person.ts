@@ -51,7 +51,7 @@ export interface PersonSOUL {
 // 回答「这个人打算做什么」
 // 驱动 Worker 执行引擎的工作循环
 
-export type TodoSourceType = 'COMMAND' | 'DELEGATION' | 'REFLECTION' | 'SCHEDULE' | 'SELF'
+export type TodoSourceType = 'COMMAND' | 'DELEGATION' | 'REFLECTION' | 'SCHEDULE' | 'SELF' | 'PR_REVIEW'
 
 // M1: 新增 waiting_for_subtasks(delegate 后等子任务) / blocked(NEED_PERSON 等阻塞)
 export type TodoStatus =
@@ -65,7 +65,7 @@ export type TodoStatus =
   | 'deferred'
 
 /** M1: 阻塞原因枚举 */
-export type TodoBlockedReason = 'NEED_PERSON' | 'NEED_TOOL' | 'NEED_INFO' | 'OTHER'
+export type TodoBlockedReason = 'NEED_PERSON' | 'NEED_TOOL' | 'NEED_SKILL' | 'NEED_INFO' | 'OTHER'
 
 export interface TodoItem {
   id: string
@@ -182,6 +182,7 @@ export interface PersonDTO {
   isTransferable: boolean
   memoryEnabled: boolean        // Phase E2: 是否启用跨会话情节记忆检索
   reflectionEnabled: boolean    // Phase E3: 是否在 Session 结束后自动反思
+  canCreateProject: boolean     // M5.2: 是否允许该 AI 自主创建公司项目 (人类默认不限制,字段对其无意义)
   identity: PersonIdentity      // 身份标识
   soul: PersonSOUL              // 灵魂性格
   cognition?: Cognition         // 认知驱动（HUMAN 类型无此字段）
@@ -239,6 +240,7 @@ export interface UpdatePersonDTO {
   cognition?: CognitionInput
   memoryEnabled?: boolean       // Phase E2: 启用/禁用情节记忆检索
   reflectionEnabled?: boolean   // Phase E3: 启用/禁用自动反思
+  canCreateProject?: boolean    // M5.2: 启用/禁用 AI 自主创建项目
 }
 
 // ─── 通信 DTO ─────────────────────────────────────────────────────────────────

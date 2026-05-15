@@ -62,6 +62,7 @@ export class PersonService {
         ...(dto.soul?.communicationStyle !== undefined && { communicationStyle: dto.soul.communicationStyle }),
         ...(dto.memoryEnabled !== undefined && { memoryEnabled: dto.memoryEnabled }),
         ...(dto.reflectionEnabled !== undefined && { reflectionEnabled: dto.reflectionEnabled }),
+        ...(dto.canCreateProject !== undefined && { canCreateProject: dto.canCreateProject }),
       },
       dto.cognition
         ? {
@@ -179,10 +180,18 @@ export class PersonService {
     if (!validStatuses.includes(status)) {
       throw new Error(`Invalid status: ${status}. Must be one of: ${validStatuses.join(', ')}`)
     }
-    return this.store.updateTodo(todoId, {
+    // M3.2: 重试 blocked → pending 时清理 blockedReason / blockedDetail / startedAt,
+    //       让 IdleLoop 把它当全新 pending 重新分发。
+    const patch: any = {
       status,
       completedAt: status === 'done' ? new Date() : null,
-    })
+    }
+    if (status === 'pending') {
+      patch.blockedReason = null
+      patch.blockedDetail = null
+      patch.startedAt = null
+    }
+    return this.store.updateTodo(todoId, patch)
   }
 
   // ─── Reflections (Phase E3) ───────────────────────────────────────────────
@@ -190,6 +199,40 @@ export class PersonService {
   async getReflections(personId: string, limit = 20) {
     await this.assertExists(personId)
     return this.reflectionService.listReflections(personId, limit)
+  }
+
+  /**
+   * M4.1: 列出该 person 视角下的所有 relationship,带 toPerson 的 name/role 便于 UI 直显。
+   */
+  async getRelationships(personId: string) {
+    await this.assertExists(personId)
+    const rels = await this.store.findRelationshipsForPerson(personId)
+    if (!rels.length) return []
+    const enriched: any[] = []
+    for (const r of rels) {
+      const p = await this.store.findPersonBasic(r.toPersonId).catch(() => null)
+      enriched.push({
+        toPersonId: r.toPersonId,
+        toPersonName: p?.name ?? r.toPersonId.slice(0, 6),
+        trustScore: r.trustScore,
+        collaborationCount: r.collaborationCount,
+        lastInteractionAt: r.lastInteractionAt,
+        notes: r.notes,
+      })
+    }
+    return enriched
+  }
+
+  /** M3.3: 主动触发反思 (跨服务调用入口)。返回 ack;实际反思在 background 执行。 */
+  async triggerReflect(
+    personId: string,
+    sourceType: 'session' | 'todo' | 'chat' | 'project',
+    sourceId: string,
+    chatId?: string,
+  ): Promise<{ accepted: true; personId: string; sourceType: string; sourceId: string }> {
+    await this.assertExists(personId)
+    void this.reflectionService.reflect(personId, sourceType, sourceId, chatId)
+    return { accepted: true, personId, sourceType, sourceId }
   }
 
   // ─── SOUL 文件（可插拔）────────────────────────────────────────────────────

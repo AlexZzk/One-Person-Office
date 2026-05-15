@@ -75,6 +75,8 @@ export abstract class IStore {
   abstract findTodos(personId: string, status?: string): Promise<DbTodo[]>
   /** M1: 按 todoId 查找单条 todo (用于委派树:子 todo 完成时反查父 todo) */
   abstract findTodoById(id: string): Promise<DbTodo | null>
+  /** M3.4: 找 chat 关联的所有 todo (用于归档前盘点未完成 todo) */
+  abstract findTodosByChatId(chatId: string): Promise<DbTodo[]>
   abstract createTodo(data: {
     personId: string
     title: string
@@ -196,6 +198,8 @@ export abstract class IStore {
   abstract createChatMessage(input: CreateChatMessageInput): Promise<DbChatMessage>
   abstract findChatMessages(chatId: string, opts?: { sessionId?: string; limit?: number; offset?: number }): Promise<DbChatMessage[]>
   abstract countChatMessages(chatId: string, sessionId?: string): Promise<number>
+  /** M3.3: 找某 project 下的所有 chat (用于项目归档反思跨需求扫描) */
+  abstract findChatsByProjectId(projectId: string): Promise<DbChat[]>
   abstract touchChat(id: string): Promise<void>
   abstract markChatAsRead(chatId: string, personId: string): Promise<void>
   abstract countUnreadMessages(chatId: string, since: Date, excludeFromPersonId: string): Promise<number>
@@ -296,5 +300,27 @@ export abstract class IStore {
     config: string
     grantedAt: Date
     tool: import('./types').DbTool
+  }>>
+
+  // ── PersonRelationship (M4.1) ───────────────────────────────────────────
+
+  abstract bumpRelationship(fromPersonId: string, toPersonId: string, trustDelta: number): Promise<void>
+
+  abstract findRelationship(fromPersonId: string, toPersonId: string): Promise<{
+    fromPersonId: string
+    toPersonId: string
+    trustScore: number
+    collaborationCount: number
+    lastInteractionAt: Date | null
+    notes: string | null
+  } | null>
+
+  abstract findRelationshipsForPerson(fromPersonId: string): Promise<Array<{
+    fromPersonId: string
+    toPersonId: string
+    trustScore: number
+    collaborationCount: number
+    lastInteractionAt: Date | null
+    notes: string | null
   }>>
 }

@@ -71,6 +71,11 @@ export function getTodos(personId: string, status?: string) {
   return client.get(`/persons/${personId}/todos`, { params: { status } }).then((r) => r.data)
 }
 
+/** M3.2: 手动更新某个 todo 的状态 (主要用于把 blocked 拉回 pending 重试)。 */
+export function updateTodoStatus(personId: string, todoId: string, status: 'pending' | 'in_progress' | 'done' | 'deferred' | 'cancelled') {
+  return client.patch(`/persons/${personId}/todos/${todoId}`, { status }).then((r) => r.data)
+}
+
 // ─── Workspace ────────────────────────────────────────────────────────────────
 
 // M0.5: getPersonWorkspaceCopies 已删除(PersonalProjectCopy 表废止);

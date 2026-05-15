@@ -27,11 +27,21 @@ export interface TaskExecutionContext {
   /** 工作空间上下文（编码类任务必须注入） */
   workspace?: WorkspaceContext
   /** M1: 同公司可委派的同事清单(用于 delegate 决策),按 person.name 过滤掉自己 */
-  colleagues?: Array<{ name: string; role: string; cognitiveType: string }>
+  colleagues?: Array<{ name: string; role: string; cognitiveType: string; trustScore?: number; collaborationCount?: number }>
   /** M2.5: 可加载的 Skill 索引（名字+一句话），AI 用 load_skill 按需取全文。 */
   skillIndex?: Array<{ id: string; name: string; description: string; trigger?: string; tags?: string[] }>
   /** M2.5: 已经在本次执行中 load 进来的 skill 全文（注入 prompt 末尾，供 AI 参考）。 */
   loadedSkills?: Array<{ id: string; name: string; content: string }>
+  /** M3.1: AI Reviewer — todo.sourceType === 'PR_REVIEW' 时注入,引导 AI 走评审流程。 */
+  prReview?: {
+    pushRequestId: string
+    summary: string
+    sourceBranch: string
+    targetRef: string
+    authorPersonName?: string
+    diffUrl: string                // GET 这个就拿到 diff
+    reviewPolicy?: { minReviewers: number; requiredReviewerNames?: string[] }
+  }
 }
 
 /**
@@ -142,7 +152,7 @@ export class ExecutionCognitionService {
   // ─── 任务执行模式 Prompt 构建 ────────────────────────────────────────────────
 
   private async buildTaskSystemPrompt(
-    person: { id: string; name: string; role: string; backstory?: string | null; personality: string; values: string; communicationStyle?: string | null },
+    person: { id: string; name: string; role: string; backstory?: string | null; personality: string; values: string; communicationStyle?: string | null; canCreateProject?: boolean | null },
     todo: { id: string; title: string; description?: string | null; sourceType: string; priority: number },
     ctx: TaskExecutionContext,
     toolDescriptions?: string[],
@@ -211,6 +221,45 @@ export class ExecutionCognitionService {
       lines.push('Loaded skill content will appear in your next step. Do NOT load skills unrelated to the current task — that wastes context.')
     }
 
+    // ── M3.1: PR Review 任务专属指引 ─────────────────────────────────────────
+    if (ctx.prReview) {
+      const pr = ctx.prReview
+      lines.push('\n\n--- PR REVIEW MODE (this task is to review a workspace Pull Request) ---')
+      lines.push(`Pull Request ID : ${pr.pushRequestId}`)
+      lines.push(`Summary         : ${pr.summary}`)
+      lines.push(`Source branch   : ${pr.sourceBranch} → Target : ${pr.targetRef}`)
+      if (pr.authorPersonName) lines.push(`Author          : ${pr.authorPersonName}`)
+      if (pr.reviewPolicy) {
+        lines.push(`Min reviewers   : ${pr.reviewPolicy.minReviewers}`)
+        if (pr.reviewPolicy.requiredReviewerNames?.length) {
+          lines.push(`Required reviewers (policy): ${pr.reviewPolicy.requiredReviewerNames.join(', ')}`)
+        }
+      }
+      lines.push('')
+      lines.push('Your job: read the diff, judge whether it is mergeable, then submit a review.')
+      lines.push('')
+      lines.push('STEP 1 — Fetch the diff (use http-request):')
+      lines.push(`  <execution>{"action":"use_tool","toolId":"http-request","input":{"url":"${pr.diffUrl}","method":"GET"}}</execution>`)
+      lines.push('  Response shape: { files: [{ path, status, additions, deletions, hunks: [{ header, content }] }] }.')
+      lines.push('  If the project context is unclear, you may also use http-request to list/read project files (see Workspace section below).')
+      lines.push('')
+      lines.push('STEP 2 — (Optional) load_skill "code-review-checklist" if it exists in your Skill Index.')
+      lines.push('')
+      lines.push('STEP 3 — Submit your review with submit_review:')
+      lines.push('  <execution>{"action":"submit_review","decision":"approved","reviewComment":"<concise summary>"}</execution>')
+      lines.push('  decision must be one of:')
+      lines.push('    • "approved"           — diff is correct, mergeable, no blocking issues')
+      lines.push('    • "changes_requested"  — has fixable problems; list them in reviewComment so the author can act')
+      lines.push('    • "rejected"           — fundamentally wrong direction; in reviewComment explain why and what to do instead')
+      lines.push('  reviewComment is REQUIRED. Even for "approved", write one line ("LGTM: clean diff, tests included").')
+      lines.push('')
+      lines.push('Hard rules for review mode:')
+      lines.push('  ✗ DO NOT use file-write — you are reviewing, not editing.')
+      lines.push('  ✗ DO NOT use workspace-pr — the PR already exists.')
+      lines.push('  ✗ DO NOT use "complete" — submit_review terminates the task; "complete" is for non-review tasks.')
+      lines.push('  ✓ Be specific in reviewComment — vague feedback wastes the author\'s time.')
+    }
+
     lines.push('\n--- Your Action Options ---')
     lines.push('1. Complete the task — use this ONLY when the actual work is DONE or you have a real answer:')
     lines.push('   <execution>{"action":"complete","result":"what was actually accomplished"}</execution>')
@@ -260,10 +309,12 @@ export class ExecutionCognitionService {
     lines.push('   Use this when:')
     lines.push('     • NEED_PERSON  — no colleague with the needed role exists; CEO needs to add one')
     lines.push('     • NEED_TOOL    — no suitable tool is granted to anyone in the company')
+    lines.push('     • NEED_SKILL   — (M3.2) a domain Skill pack is missing from the Skill Index that would let you do this safely (e.g. "react-best-practices", "stripe-integration-guide"). Put the skill id/name and what you need it for in blockedDetail. The CEO can then install the Skill (drop SKILL.md under tools/skills/<id>/ or {root}/companies/{id}/skills/<id>/) and retry the task.')
     lines.push('     • NEED_INFO    — a critical piece of information is unknown to everyone available')
     lines.push('   Effect: this task → status=blocked, the person who delegated it to you is notified;')
     lines.push('   they then decide to fix the gap (or block further upward, eventually reaching the CEO).')
     lines.push('   <execution>{"action":"block","blockedReason":"NEED_PERSON","blockedDetail":"need a frontend engineer to build the login form"}</execution>')
+    lines.push('   <execution>{"action":"block","blockedReason":"NEED_SKILL","blockedDetail":"need skill \\"stripe-integration-guide\\" — task asks me to integrate Stripe webhooks but no guide is available in the Skill Index"}</execution>')
     lines.push('   Difference from defer: defer = "I personally cannot finish this right now";')
     lines.push('                          block  = "the team is missing a resource that needs CEO-level resolution".')
     lines.push('')
@@ -280,6 +331,18 @@ export class ExecutionCognitionService {
     lines.push('   <execution>{"action":"load_skill","skillId":"<id from Skill Index>"}</execution>')
     lines.push('   Effect: the SKILL.md content appears in your next step as a "Loaded Skill" block; you then proceed with another action.')
     lines.push('   Load only skills whose trigger matches the CURRENT task. Loading is NOT a terminal action — you must still finish the task afterward.')
+    lines.push('')
+    lines.push('10. Submit a PR review (M3.1) — ONLY valid in PR REVIEW MODE (see section above):')
+    lines.push('   <execution>{"action":"submit_review","decision":"approved|changes_requested|rejected","reviewComment":"..."}</execution>')
+    lines.push('   reviewComment is required. Submitting a review terminates this todo and notifies the PR author.')
+    lines.push('   If you are NOT in PR REVIEW MODE, do not use this action — use complete / defer instead.')
+    lines.push('')
+    lines.push('11. Cancel a previously delegated subtask (M1.x) — when you realize the subtask should not continue:')
+    lines.push('   <execution>{"action":"cancel_delegate","cancelTodoId":"<child todo id>"}</execution>')
+    lines.push('   You can only cancel subtasks YOU originally delegated. Use this when the requirement changed,')
+    lines.push('   a colleague is stuck on something no longer needed, or you discovered a duplicate effort.')
+    lines.push('   Effect: the child todo is marked cancelled and the colleague is notified; this main task continues.')
+    lines.push('   This is NOT a terminal action — after cancelling, output another action (e.g. delegate to someone else).')
     lines.push('')
     lines.push('--- Autonomous Decision Rules ---')
     lines.push('You are a real professional. Think independently and make smart judgment calls.')
@@ -304,13 +367,24 @@ export class ExecutionCognitionService {
     lines.push('')
     lines.push('IMPORTANT: Output exactly ONE <execution> block at the end of your response. No more.')
 
-    // ── M1: 同事清单(用于 delegate 决策) ────────────────────────────────────
+    // ── M1 + M4.1: 同事清单(含信任度,供 delegate 决策) ──────────────────────
     if (ctx.colleagues && ctx.colleagues.length > 0) {
       lines.push('\n--- Colleagues you can delegate to (same company) ---')
       ctx.colleagues.forEach(c => {
-        lines.push(`  • ${c.name} — ${c.role} [${c.cognitiveType}]`)
+        // M4.1: 信任度提示 — 仅在已有协作经验时显示,避免冷启动嘈杂
+        let trustHint = ''
+        if (typeof c.trustScore === 'number' && (c.collaborationCount ?? 0) > 0) {
+          const tag =
+            c.trustScore >= 20 ? 'high' :
+            c.trustScore >= 5  ? 'good' :
+            c.trustScore <= -20 ? 'low (caution)' :
+            c.trustScore <= -5  ? 'mixed' : 'neutral'
+          trustHint = `  trust=${c.trustScore} (${tag}, ${c.collaborationCount}× past collab)`
+        }
+        lines.push(`  • ${c.name} — ${c.role} [${c.cognitiveType}]${trustHint}`)
       })
       lines.push('Use the exact name above for "assignToPersonName" in delegate.')
+      lines.push('Trust hints (M4.1): higher trust = past delegations completed cleanly; low/negative = often deferred or blocked. Prefer high-trust colleagues for risky / time-sensitive work; for low-trust colleagues either ask_colleague to confirm understanding before delegate, or pick another person if available.')
       lines.push('If none of them fits the role you need → use block with reason=NEED_PERSON.')
     } else {
       lines.push('\n--- Colleagues ---')
@@ -387,6 +461,34 @@ export class ExecutionCognitionService {
         lines.push('      <workersBasePath>/_local/<task-slug>/')
         lines.push('    using file-write tool. This is for temporary/local development output.')
         lines.push('  • If the requester expects company-project collaboration/review, ask for project confirmation.')
+      }
+
+      // ── M5.2: AI 自主创建项目 (canCreateProject) ─────────────────────────
+      if (person.canCreateProject) {
+        lines.push('')
+        lines.push('━━━ M5.2: You can create a NEW company project (canCreateProject=true) ━━━')
+        lines.push('When the task clearly asks to start a brand-new initiative (e.g. "start a new mobile app project",')
+        lines.push('"let\'s build a CRM system") and no existing project matches, you may create one yourself via http-request:')
+        lines.push('')
+        lines.push(`  <execution>{"action":"use_tool","toolId":"http-request","input":{`)
+        lines.push(`    "url":"${ws.companyServiceUrl}/companies/${ws.companyId}/projects",`)
+        lines.push(`    "method":"POST",`)
+        lines.push(`    "body":{ "name":"<short-name>", "description":"<one paragraph>", "createdByPersonId":"${person.id}" }`)
+        lines.push(`  }}</execution>`)
+        lines.push('')
+        lines.push('After success the bare repo and shared workspace are auto-initialized. Next steps:')
+        lines.push('  1. Announce the project in the chat: <execution>{"action":"send_message","targetPersonName":"<assigner>","content":"..."}</execution>')
+        lines.push('  2. Optionally delegate the first sub-tasks (frontend / backend / docs) to colleagues with the new projectId.')
+        lines.push('  3. Then output complete for THIS task.')
+        lines.push('')
+        lines.push('Rules:')
+        lines.push('  ✗ DO NOT create a project just because the current task lacks one — only create when explicitly asked for a NEW initiative.')
+        lines.push('  ✗ DO NOT duplicate an existing project (check listed projects via ask_colleague if unsure).')
+        lines.push('  ✓ Pick a concise, slug-friendly name (no spaces, no special chars work best for git).')
+      } else if (!ws.projectId) {
+        lines.push('')
+        lines.push('Note: you do NOT have permission to create new projects (canCreateProject=false). ')
+        lines.push('If the task requires creating a new company project, use block with reason=NEED_PERSON or ask_colleague the CEO/PM to create it.')
       }
     }
 

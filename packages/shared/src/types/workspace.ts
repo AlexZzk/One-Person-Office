@@ -97,6 +97,8 @@ export interface MergeWorkspacePushRequestDTO {
 export interface MergeWorkspacePushRequestResultDTO extends WorkspacePushRequestDTO {
   sharedSnapshotId: string
   mergedRef: string
+  /** M3.4: 交付物清单 JSON 在磁盘上的绝对路径 (失败时不返回) */
+  deliveryManifestPath?: string
 }
 
 export interface WorkspaceGlobalPushRequestDTO extends WorkspacePushRequestDTO {

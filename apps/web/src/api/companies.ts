@@ -279,6 +279,102 @@ export function listProjects(companyId: string, status?: string) {
   return client.get<ProjectDTO[]>(`/companies/${companyId}/projects`, { params: { status } }).then((r) => r.data)
 }
 
+// ─── M4.3: 项目归档详情 ─────────────────────────────────────────────────
+
+export interface ArchiveDetailDTO {
+  project: ProjectDTO
+  chats: Array<{ id: string; type: string; name: string | null; updatedAt: string; messageCount: number }>
+  pushRequests: WorkspacePushRequestDTO[]
+  deliveryManifests: Array<{ pushRequestId: string; path: string; exists: boolean }>
+}
+
+export function getProjectArchiveDetail(companyId: string, projectId: string) {
+  return client.get<ArchiveDetailDTO>(`/companies/${companyId}/projects/${projectId}/archive-detail`).then((r) => r.data)
+}
+
+// ─── M4.4: 项目档案关键字搜索 ──────────────────────────────────────────
+
+export interface ArchiveSearchHit {
+  kind: 'project' | 'chat' | 'message'
+  id: string
+  projectId?: string
+  chatId?: string
+  title: string
+  snippet: string
+}
+
+export function searchArchive(companyId: string, q: string, limit = 30) {
+  return client.get<{ matches: ArchiveSearchHit[]; keyword?: string; totalSearched?: number }>(
+    `/companies/${companyId}/archive-search`,
+    { params: { q, limit } },
+  ).then((r) => r.data)
+}
+
+// ─── M5.3 Phase 2: CodeRepo (代码 / 资源仓) ────────────────────────────
+
+export type CodeRepoKind = 'standard' | 'project' | 'archive'
+export type CodeRepoStatus = 'active' | 'archived'
+
+export interface CodeRepoDTO {
+  id: string
+  companyId: string
+  name: string
+  description: string | null
+  kind: CodeRepoKind
+  bareRepoPath: string
+  defaultBranch: string
+  status: CodeRepoStatus
+  createdByPersonId: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CreateCodeRepoBody {
+  name: string
+  description?: string
+  /** API 只接受 standard / project; archive 是系统专属由 createProject 自动创建 */
+  kind?: 'standard' | 'project'
+  defaultBranch?: string
+  createdByPersonId: string
+  source?: { type: 'empty' } | { type: 'git-url'; url: string }
+}
+
+export function listCodeRepos(companyId: string, params?: { kind?: CodeRepoKind; status?: CodeRepoStatus }) {
+  return client.get<CodeRepoDTO[]>(`/companies/${companyId}/code-repos`, { params }).then((r) => r.data)
+}
+
+export function createCodeRepo(companyId: string, body: CreateCodeRepoBody) {
+  return client.post<CodeRepoDTO>(`/companies/${companyId}/code-repos`, body).then((r) => r.data)
+}
+
+export function updateCodeRepo(companyId: string, repoId: string, patch: Partial<{ name: string; description: string | null; kind: 'standard' | 'project'; defaultBranch: string; status: CodeRepoStatus }>) {
+  return client.patch<CodeRepoDTO>(`/companies/${companyId}/code-repos/${repoId}`, patch).then((r) => r.data)
+}
+
+export function deleteCodeRepo(companyId: string, repoId: string) {
+  return client.delete(`/companies/${companyId}/code-repos/${repoId}`).then((r) => r.data)
+}
+
+export interface ProjectRepoLinkDTO {
+  projectId: string
+  codeRepoId: string
+  role: string | null
+  addedAt: string
+  repo: CodeRepoDTO
+}
+
+export function listProjectRepos(companyId: string, projectId: string) {
+  return client.get<ProjectRepoLinkDTO[]>(`/companies/${companyId}/projects/${projectId}/repos`).then((r) => r.data)
+}
+
+export function addProjectRepo(companyId: string, projectId: string, body: { codeRepoId: string; role?: string }) {
+  return client.post<ProjectRepoLinkDTO>(`/companies/${companyId}/projects/${projectId}/repos`, body).then((r) => r.data)
+}
+
+export function removeProjectRepo(companyId: string, projectId: string, codeRepoId: string) {
+  return client.delete(`/companies/${companyId}/projects/${projectId}/repos/${codeRepoId}`).then((r) => r.data)
+}
+
 export function createProject(companyId: string, dto: CreateProjectDTO) {
   return client.post<ProjectDTO>(`/companies/${companyId}/projects`, dto).then((r) => r.data)
 }

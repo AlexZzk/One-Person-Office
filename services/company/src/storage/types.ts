@@ -25,6 +25,7 @@ export type DbPerson = {
   semanticMemoryNs: string | null
   memoryEnabled: boolean        // Phase E2: 是否启用跨会话记忆检索
   reflectionEnabled: boolean    // Phase E3: 是否在 Session 结束后自动反思
+  canCreateProject?: boolean    // M5.2: 允许该 AI 自主创建公司项目
   createdAt: Date
   updatedAt: Date
 }
@@ -380,6 +381,7 @@ export interface UpdatePersonInput {
   communicationStyle?: string
   memoryEnabled?: boolean
   reflectionEnabled?: boolean
+  canCreateProject?: boolean
 }
 
 export interface CognitionCreateInput {
@@ -497,12 +499,75 @@ export type DbProject = {
   createdByPersonId: string
   createdAt: Date
   updatedAt: Date
+  // M5.3 扩展
+  pmPersonId?: string | null
+  archiveTagName?: string | null
+  archivedAt?: Date | null
 }
 
 // M0.5: 已删除——
 //   DbProjectDocument / DbPersonalProjectCopy / DbPersonalDocument
 //   CreateProjectDocumentInput / CreatePersonalProjectCopyInput / CreatePersonalDocumentInput
 // (git 单轨制,所有项目内容存于文件系统)
+
+// M5.3: CodeRepo / ProjectRepo / Requirement 模型类型 (Phase 1: schema only)
+export type DbCodeRepo = {
+  id: string
+  companyId: string
+  name: string
+  description: string | null
+  kind: string                // "standard" | "project"
+  bareRepoPath: string
+  defaultBranch: string
+  status: string              // "active" | "archived"
+  createdByPersonId: string
+  createdAt: Date
+  updatedAt: Date
+}
+
+export type DbProjectRepo = {
+  id: string
+  projectId: string
+  codeRepoId: string
+  role: string | null
+  addedAt: Date
+}
+
+export type DbRequirement = {
+  id: string
+  companyId: string
+  projectId: string | null
+  codeRepoId: string | null
+  title: string
+  description: string | null
+  status: string              // "planning" | "developing" | "reviewing" | "testing" | "done" | "cancelled"
+  assigneePersonId: string | null
+  createdByPersonId: string
+  createdAt: Date
+  updatedAt: Date
+  completedAt: Date | null
+}
+
+export interface CreateCodeRepoInput {
+  companyId: string
+  name: string
+  description?: string
+  kind?: 'standard' | 'project' | 'archive'
+  bareRepoPath: string
+  defaultBranch?: string
+  createdByPersonId: string
+}
+
+export interface CreateRequirementInput {
+  companyId: string
+  projectId?: string | null
+  codeRepoId?: string | null
+  title: string
+  description?: string
+  status?: string
+  assigneePersonId?: string
+  createdByPersonId: string
+}
 
 export interface CreateProjectInput {
   companyId: string
