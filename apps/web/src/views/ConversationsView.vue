@@ -107,7 +107,7 @@
             <div class="item-avatar group-icon"><el-icon><UserFilled /></el-icon></div>
             <div class="item-body">
               <div class="item-top">
-                <span class="item-name">{{ chat.name ?? '群聊' }}</span>
+                <span class="item-name">{{ displayChatName(chat.name, '群聊') }}</span>
                 <span class="item-time">{{ formatRelative(new Date(chat.updatedAt)) }}</span>
               </div>
               <div class="item-bottom">
@@ -213,6 +213,7 @@ import { usePersonsStore } from '@/stores/persons'
 import { useChatsStore } from '@/stores/chats'
 import { useIdentityStore } from '@/stores/identity'
 import type { ChatDTO, PersonDTO } from '@claw/shared'
+import { displayChatName } from '@/utils/misc'
 
 const route  = useRoute()
 const router = useRouter()

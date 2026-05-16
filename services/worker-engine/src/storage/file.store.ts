@@ -609,9 +609,9 @@ export class FileStore extends IStore {
   }
 
   async findCoordinationGroupChat(parentTodoId: string): Promise<DbChatWithDetails | null> {
-    const target = `_coord:${parentTodoId}`
+    const prefix = `_coord:${parentTodoId}`
     const chat = Object.values(this.data.chats).find(
-      (c: any) => c?.type === 'group' && c?.name === target,
+      (c: any) => c?.type === 'group' && typeof c?.name === 'string' && c.name.startsWith(prefix),
     ) as any
     return chat ? this.attachChatDetails(chat) : null
   }

@@ -350,4 +350,6 @@ export abstract class IStore {
   abstract findCompanyLLMConfigsByCompany(companyId: string): Promise<import('./types').DbCompanyLLMConfig[]>
   abstract updateCompanyLLMConfig(id: string, patch: Partial<import('./types').UpdateCompanyLLMConfigPatch>): Promise<import('./types').DbCompanyLLMConfig>
   abstract deleteCompanyLLMConfig(id: string): Promise<void>
+  /** 删除前查谁还在引用此 LLM 配置 (Cognition.companyLlmConfigId). 返回 person 简要信息. */
+  abstract findPersonsReferencingLLMConfig(configId: string): Promise<Array<{ personId: string; personName: string }>>
 }

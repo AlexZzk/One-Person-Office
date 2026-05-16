@@ -1128,4 +1128,12 @@ export class PrismaStore extends IStore {
   async deleteCompanyLLMConfig(id: string) {
     await this.db.companyLLMConfig.delete({ where: { id } })
   }
+
+  async findPersonsReferencingLLMConfig(configId: string) {
+    const cogs = await this.db.cognition.findMany({
+      where: { companyLlmConfigId: configId },
+      select: { personId: true, person: { select: { name: true } } },
+    })
+    return cogs.map((c: any) => ({ personId: c.personId, personName: c.person?.name ?? c.personId }))
+  }
 }

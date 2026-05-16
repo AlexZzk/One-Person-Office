@@ -212,7 +212,7 @@ import { marked } from 'marked'
 import PersonAvatar from '@/components/person/PersonAvatar.vue'
 import { useChatsStore } from '@/stores/chats'
 import { usePersonsStore } from '@/stores/persons'
-import { formatTime } from '@/utils/misc'
+import { formatTime, displayChatName } from '@/utils/misc'
 import type { ChatDTO, ChatMessageDTO, ChatSessionDTO } from '@claw/shared'
 import * as chatsApi from '@/api/chats'
 
@@ -264,7 +264,7 @@ let autoRefreshTimer: ReturnType<typeof setInterval> | null = null
 
 // ── Computed ───────────────────────────────────────────────────────────────
 const chatTitle = computed(() => {
-  if (props.chat.type === 'group') return props.chat.name ?? '群聊'
+  if (props.chat.type === 'group') return displayChatName(props.chat.name, '群聊')
   const names = props.chat.participants.map(p => p.personName).join(' & ')
   return names
 })

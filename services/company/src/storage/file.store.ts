@@ -1238,4 +1238,12 @@ export class FileStore extends IStore {
     delete slot[id]
     this.save()
   }
+
+  async findPersonsReferencingLLMConfig(configId: string) {
+    const cogs = Object.values((this.data as any).cognitions ?? {}) as any[]
+    const persons = (this.data as any).persons ?? {}
+    return cogs
+      .filter(c => c?.companyLlmConfigId === configId)
+      .map(c => ({ personId: c.personId, personName: persons[c.personId]?.name ?? c.personId }))
+  }
 }

@@ -52,8 +52,16 @@ export function updateCompanyLLMConfig(companyId: string, id: string, dto: Updat
   return client.patch<CompanyLLMConfigDTO>(`/companies/${companyId}/llm-configs/${id}`, dto).then(r => r.data)
 }
 
-export function deleteCompanyLLMConfig(companyId: string, id: string) {
-  return client.delete(`/companies/${companyId}/llm-configs/${id}`).then(r => r.data)
+export function deleteCompanyLLMConfig(companyId: string, id: string, opts: { force?: boolean } = {}) {
+  const qs = opts.force ? '?force=1' : ''
+  return client.delete(`/companies/${companyId}/llm-configs/${id}${qs}`).then(r => r.data)
+}
+
+/** 查谁在引用此 LLM 配置 (前端删除/编辑前用) */
+export function listCompanyLLMConfigReferences(companyId: string, id: string) {
+  return client.get<Array<{ personId: string; personName: string }>>(
+    `/companies/${companyId}/llm-configs/${id}/references`,
+  ).then(r => r.data)
 }
 
 export const PROVIDER_LABELS: Record<LLMProviderId, string> = {

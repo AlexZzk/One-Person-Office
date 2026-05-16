@@ -992,6 +992,7 @@ import {
 import type { RequirementDTO, RequirementStatus } from '@/api/requirements'
 import {
   listCompanyLLMConfigs, createCompanyLLMConfig, updateCompanyLLMConfig, deleteCompanyLLMConfig,
+  listCompanyLLMConfigReferences,
   PROVIDER_LABELS,
 } from '@/api/llm-configs'
 import type {
@@ -1546,17 +1547,35 @@ async function handleSaveLLMConfig() {
 
 async function handleDeleteLLMConfig(cfg: CompanyLLMConfigDTO) {
   if (!company.value) return
+
+  // 1. 先查谁还在用
+  let refs: Array<{ personId: string; personName: string }> = []
+  try {
+    refs = await listCompanyLLMConfigReferences(company.value.id, cfg.id)
+  } catch { /* 查失败不阻塞, 后端 delete 仍会再校验 */ }
+
+  // 2. 据是否有引用走不同提示
+  const refsText = refs.length
+    ? `当前有 ${refs.length} 个 AI Person 在用此配置:\n  · ${refs.map(r => r.personName).join('\n  · ')}\n\n强制删除后这些 Person 的 LLM 调用会立刻失败 (UnprocessableEntity), 你需要分别把它们改回 personal 或换其它公司模型.`
+    : `没有 Person 引用此配置, 可安全删除.`
   try {
     await ElMessageBox.confirm(
-      `删除模型配置 "${cfg.label}"? 引用它的 AI Person 会失效, 需要改回 personal 配置或选其它公司模型.`,
-      '删除模型配置',
-      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
+      `删除模型配置 "${cfg.label}"?\n\n${refsText}`,
+      refs.length ? '危险: 强制删除会破坏 AI Person' : '删除模型配置',
+      {
+        type: refs.length ? 'error' : 'warning',
+        confirmButtonText: refs.length ? '强制删除' : '删除',
+        cancelButtonText: '取消',
+        dangerouslyUseHTMLString: false,
+      },
     )
   } catch { return }
+
   try {
-    await deleteCompanyLLMConfig(company.value.id, cfg.id)
+    // 有引用 → 走 force 路径 (后端校验保险); 无引用 → 普通 delete
+    await deleteCompanyLLMConfig(company.value.id, cfg.id, { force: refs.length > 0 })
     llmConfigs.value = llmConfigs.value.filter(c => c.id !== cfg.id)
-    ElMessage.success('模型配置已删除')
+    ElMessage.success(refs.length ? '已强制删除, 请尽快修复受影响的 Person' : '模型配置已删除')
   } catch (err: any) {
     ElMessage.error(err?.response?.data?.message ?? '删除失败')
   }

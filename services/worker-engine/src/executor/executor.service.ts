@@ -1502,9 +1502,12 @@ export class ExecutorService {
       const memberIds = new Set<string>([delegator.id, newAssignee.id])
       for (const s of siblings) memberIds.add(s.personId)
 
+      // name 编码: '_coord:<parentTodoId>|<父任务标题截断>'.
+      // findCoordinationGroupChat 走前缀匹配; 前端展示时拆出 title 显示 "协作: <title>".
+      const safeTitle = (parentTodo.title ?? '协作任务').replace(/[\r\n|]/g, ' ').slice(0, 60)
       group = await this.store.createChat({
         type: 'group',
-        name: `_coord:${parentTodo.id}`,
+        name: `_coord:${parentTodo.id}|${safeTitle}`,
         participantIds: Array.from(memberIds),
         createdByPersonId: delegator.id,
         ...(parentTodo.projectId ? { projectId: parentTodo.projectId } : {}),
