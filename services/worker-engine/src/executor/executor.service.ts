@@ -896,7 +896,17 @@ export class ExecutorService {
       return `Cannot delegate to "${target.name}": not in the same company.`
     }
 
-    // 3. 创建子 todo,继承父 todo 的协作上下文 (chat/session/project)
+    // 3. 选协作通道:
+    //    - 父任务首次委派 (此前没有 active 子任务) → 用 PM↔受派人 直聊
+    //    - 父任务第二次及以后委派 → 升级到协作群聊 (PM + 所有受派人).
+    //      群聊以 chat.name='_coord:<parentTodoId>' 标识, 可被反查复用.
+    //      已存在的第一个子任务的 chatId 也会迁到群里, 后续过程消息走群.
+    //      1v1 私聊仍保留, 可作为侧聊 (人可见, 由架构师 ask_colleague 触发).
+    const collab = await this.acquireDelegationChat(todo, person, target)
+    const collabChat = collab.chat
+    const collabSessionId = collab.sessionId
+
+    // 4. 创建子 todo,绑定到 PM↔assignee 直聊上下文
     const sub = await this.store.createTodo({
       personId: target.id,
       title: action.title,
@@ -904,11 +914,11 @@ export class ExecutorService {
       priority: action.priority ?? todo.priority,
       status: 'pending',
       sourceType: 'DELEGATION',
-      sourceId: todo.chatId ?? todo.sourceId ?? undefined,
+      sourceId: collabChat.id,
       sourcePersonId: person.id,
-      // 继承父 todo 的协作上下文,这样子 todo 完成时能回到原 chat 通知
-      chatId: todo.chatId,
-      sessionId: todo.sessionId,
+      // 子 todo 完成 / 暂缓时回到这个直聊 (PM 看得到), 而不是污染父 chat
+      chatId: collabChat.id,
+      sessionId: collabSessionId,
       projectId: todo.projectId,
       // M5.3: 继承需求 + 代码仓上下文 (子任务在同一个仓里干活)
       requirementId: (todo as any).requirementId ?? null,
@@ -920,7 +930,7 @@ export class ExecutorService {
       dueAt: null,
     })
 
-    // 4. 把子 todo.id 加入父 todo 的 waitingForTodoIds,并把父 todo 状态改为 waiting_for_subtasks
+    // 5. 把子 todo.id 加入父 todo 的 waitingForTodoIds, 父 → waiting_for_subtasks
     const currentWaiting = this.parseWaitingIds(todo.waitingForTodoIds)
     const nextWaiting = currentWaiting.includes(sub.id) ? currentWaiting : [...currentWaiting, sub.id]
     await this.store.updateTodo(todo.id, {
@@ -928,27 +938,64 @@ export class ExecutorService {
       waitingForTodoIds: JSON.stringify(nextWaiting),
     })
 
-    // 5. 在原 chat 中通报委派(让委派树对 CEO/同事可见)
-    if (todo.chatId) {
+    // 6. 在协作通道里发派单消息 — intent=CHAT 触发对方 ChatService 思考/接单.
+    //    (RESULT_REPORT 是结果通报, 不会触发对方 AI 回复, 不能用于派单)
+    const briefingHead = collab.isGroup
+      ? `@${target.name} 加入本协作群一起干这个事. 这条派单专门派给你:`
+      : `@${target.name} 我把这个任务派给你处理:`
+    const briefingTail = collab.isGroup
+      ? `(派单来自我的任务「${todo.title}」. 完成或卡住请在本群通知, 私下 1v1 直聊仍可用作侧聊.)`
+      : `(派单来自我的任务「${todo.title}」, 完成后请在本对话里告诉我.)`
+    const taskBriefing = [
+      briefingHead,
+      ``,
+      `**任务**: ${action.title}`,
+      ...(action.description ? [``, action.description] : []),
+      ``,
+      briefingTail,
+    ].join('\n')
+
+    try {
+      await this.store.createChatMessage({
+        chatId: collabChat.id,
+        sessionId: collabSessionId,
+        fromPersonId: person.id,
+        toPersonId: target.id,
+        content: taskBriefing,
+        intent: 'CHAT',
+        mentionedIds: [target.id],
+        relayDepth: 0,
+      })
+      await this.store.touchChat(collabChat.id)
+    } catch (err: any) {
+      this.logger.warn(`[Executor] delegate briefing in collab chat failed: ${err?.message}`)
+    }
+
+    // 7. 在原父 chat 里贴一条"已派给 X"通知, 让父 chat 的观察者(用户/CEO)知道
+    //    任务的去向, 但不要污染过程细节.
+    if (todo.chatId && todo.chatId !== collabChat.id) {
       try {
+        const whereNote = collab.isGroup
+          ? `过程在协作群里 (chat=${collabChat.id})`
+          : `过程在我和他的私聊里`
         await this.store.createChatMessage({
           chatId: todo.chatId,
           sessionId: todo.sessionId ?? null,
           fromPersonId: person.id,
-          toPersonId: target.id,
-          content: `已把任务「${action.title}」派给 @${target.name} 处理。等他完成后我再继续主任务。`,
-          intent: 'RESULT_REPORT',  // 不触发对方 AI 自动回复(对方靠 IdleLoop 拾取新 todo)
+          toPersonId: null,
+          content: `已把子任务「${action.title}」派给 @${target.name} 处理(${whereNote}). 完成后我再回这里汇总.`,
+          intent: 'RESULT_REPORT',  // 不触发对方 AI 自动回复
           mentionedIds: [target.id],
           relayDepth: 0,
         })
         await this.store.touchChat(todo.chatId)
       } catch (err: any) {
-        this.logger.warn(`[Executor] delegate notify chat failed: ${err?.message}`)
+        this.logger.warn(`[Executor] delegate notify parent chat failed: ${err?.message}`)
       }
     }
 
-    this.logger.log(`[Executor] delegate from=${person.name} to=${target.name} subTodo=${sub.id} parent=${todo.id}`)
-    return `Delegated "${action.title}" to ${target.name} (subtodo=${sub.id})`
+    this.logger.log(`[Executor] delegate from=${person.name} to=${target.name} subTodo=${sub.id} parent=${todo.id} collab=${collab.isGroup ? 'group' : 'direct'} chat=${collabChat.id}`)
+    return `Delegated "${action.title}" to ${target.name} via ${collab.isGroup ? 'coordination group' : 'direct chat'} (subtodo=${sub.id}, chat=${collabChat.id})`
   }
 
   /**
@@ -1318,6 +1365,18 @@ export class ExecutorService {
       status,
       completedAt: status === 'done' ? new Date() : null,
     })
+
+    // 子任务非正常结束时也要释放父任务, 否则 PM 的 task 会永远卡在
+    // waiting_for_subtasks. 父被 unblock 后回到 pending, 由 IdleLoop 拾起,
+    // PM 再决定换人 / 自己干 / cancel.
+    if (status === 'deferred') {
+      const todo = await this.store.findTodoById(todoId).catch(() => null)
+      if (todo?.parentTodoId) {
+        await this.unblockParentIfReady(todo.parentTodoId, todoId).catch(err => {
+          this.logger.warn(`[Executor] unblockParent on deferred failed: ${err?.message}`)
+        })
+      }
+    }
   }
 
   /** 加载与委派者最近 10 条消息作为上下文 */
@@ -1399,6 +1458,96 @@ export class ExecutorService {
   /**
    * 找到或创建两人之间的 Direct Chat（内联实现，无需依赖 ChatService）。
    */
+  /**
+   * 决定本次委派的协作通道.
+   *
+   * 规则:
+   *   1. 找父任务现有的 active 子任务 (即将成为新子任务的兄弟).
+   *      "active" = 未 terminal (terminal = done/cancelled/deferred).
+   *   2. 没有兄弟 (第一次委派) → 用 PM↔新受派人 的 Direct Chat. 简单, 不开群.
+   *   3. 有兄弟 → 升级到协作群聊 (chat.type='group',
+   *      name='_coord:<parentTodoId>'):
+   *        - 如群已存在, 把新受派人加入 (若不在);
+   *        - 如群不存在, 创建群, 成员 = PM + 现有兄弟受派人 + 新受派人,
+   *          并把现有兄弟子任务的 chatId 迁到这个群 (使过程消息汇聚).
+   *   4. 返回 { chat, sessionId, isGroup }, 调用方据此决定提示词措辞.
+   */
+  private async acquireDelegationChat(
+    parentTodo: DbTodo,
+    delegator: DbPersonWithRelations,
+    newAssignee: { id: string; name: string },
+  ): Promise<{ chat: any; sessionId: string | null; isGroup: boolean }> {
+    const terminal = new Set(['done', 'cancelled', 'deferred', 'rejected'])
+    const waitingIds = this.parseWaitingIds(parentTodo.waitingForTodoIds)
+    const siblings: DbTodo[] = []
+    for (const id of waitingIds) {
+      const t = await this.store.findTodoById(id).catch(() => null)
+      if (t && !terminal.has(t.status) && t.personId !== newAssignee.id) {
+        siblings.push(t)
+      }
+    }
+
+    // 情况 A: 第一次委派 → 直聊
+    if (siblings.length === 0) {
+      const chat = await this.findOrCreateDirectChat(delegator.id, newAssignee.id)
+      const sessionId = await this.ensureSession(chat.id, delegator.id)
+      return { chat, sessionId, isGroup: false }
+    }
+
+    // 情况 B: ≥ 第二次委派 → 协作群聊
+    let group = await this.store.findCoordinationGroupChat(parentTodo.id)
+
+    if (!group) {
+      // 新建群: 把 PM + 所有现有兄弟受派人 + 新受派人 拉进来
+      const memberIds = new Set<string>([delegator.id, newAssignee.id])
+      for (const s of siblings) memberIds.add(s.personId)
+
+      group = await this.store.createChat({
+        type: 'group',
+        name: `_coord:${parentTodo.id}`,
+        participantIds: Array.from(memberIds),
+        createdByPersonId: delegator.id,
+        ...(parentTodo.projectId ? { projectId: parentTodo.projectId } : {}),
+      })
+
+      // 迁移现有兄弟子任务的 chatId / sessionId → 群聊
+      // 这样它们后续 ask_colleague / 完成回报 / defer 通知都聚合到群里
+      const groupSessionId = await this.ensureSession(group.id, delegator.id)
+      for (const s of siblings) {
+        if (s.chatId !== group.id) {
+          await this.store.updateTodo(s.id, {
+            chatId: group.id,
+            sessionId: groupSessionId,
+          })
+          // 在群里贴一条简短迁移提示, 让群成员知道这是历史子任务被并进来
+          await this.store.createChatMessage({
+            chatId: group.id,
+            sessionId: groupSessionId,
+            fromPersonId: delegator.id,
+            toPersonId: s.personId,
+            content: `(系统) 因新增协作者, 此前派给 @${(await this.store.findPersonBasic(s.personId).catch(() => null))?.name ?? s.personId} 的子任务「${s.title}」改到本群协作.`,
+            intent: 'NOTIFY',
+            mentionedIds: [s.personId],
+            relayDepth: 0,
+          }).catch(() => {})
+        }
+      }
+      await this.store.touchChat(group.id)
+      this.logger.log(`[Executor] coordinationGroup created parent=${parentTodo.id} chat=${group.id} members=${Array.from(memberIds).length}`)
+    } else {
+      // 群已存在: 把新受派人加进去 (若不在)
+      const already = group.participants.some(p => p.personId === newAssignee.id)
+      if (!already) {
+        await this.store.addChatParticipant(group.id, newAssignee.id, 'member').catch(err => {
+          this.logger.warn(`[Executor] addChatParticipant failed group=${group!.id} person=${newAssignee.id}: ${err?.message}`)
+        })
+      }
+    }
+
+    const sessionId = await this.ensureSession(group.id, delegator.id)
+    return { chat: group, sessionId, isGroup: true }
+  }
+
   private async findOrCreateDirectChat(personAId: string, personBId: string) {
     let chat = await this.store.findDirectChat(personAId, personBId)
     if (!chat) {

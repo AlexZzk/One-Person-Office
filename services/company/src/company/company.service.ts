@@ -80,13 +80,35 @@ export class CompanyService {
 
     const personIds = company.members.map((m) => m.personId)
 
-    const [projects, pushRequests, todos, behaviorLogs] = await Promise.all([
+    const [projects, pushRequests, activeTodos, behaviorLogs] = await Promise.all([
       this.store.findProjects(companyId, 'active'),
       this.store.listWorkspacePushRequests(companyId, 'open'),
       this.store.findTodosByPersonIds(personIds, { excludeTerminal: true }),
       // M2.5: AI 活动流（看板侧栏用）
       this.store.findBehaviorLogsByPersonIds(personIds, 30).catch(() => []),
     ])
+
+    // 委派树补全: active 父任务可能等着 deferred/cancelled 子任务. 把这些子
+    // 任务补回 list 让委派树连续可见 — 否则 PM 显示"等子任务"但子任务不见踪影.
+    const activeIds = new Set(activeTodos.map(t => t.id))
+    const referencedIds = new Set<string>()
+    for (const t of activeTodos) {
+      if (t.parentTodoId && !activeIds.has(t.parentTodoId)) referencedIds.add(t.parentTodoId)
+      const waiting = this.parseJsonArray(t.waitingForTodoIds)
+      for (const id of waiting) {
+        if (!activeIds.has(id)) referencedIds.add(id)
+      }
+    }
+    let extraTodos: any[] = []
+    if (referencedIds.size > 0) {
+      const fetched = await Promise.all(
+        Array.from(referencedIds).map(id => this.store.findTodoById(id).catch(() => null)),
+      )
+      // 仅保留属于本公司成员的, 其他公司的子任务不暴露
+      const personIdSet = new Set(personIds)
+      extraTodos = fetched.filter((t): t is any => !!t && personIdSet.has(t.personId))
+    }
+    const todos = [...activeTodos, ...extraTodos]
 
     const members = company.members.map((m) => ({
       personId: m.personId,
@@ -1585,11 +1607,18 @@ export class CompanyService {
     reviewedAt: Date | null
     mergedAt: Date | null
   }) {
-    const [person, reviewer, merger, task] = await Promise.all([
+    const [person, reviewer, merger, task, reviewPolicy] = await Promise.all([
       this.store.findPersonBasic(pr.personId),
       pr.reviewedByPersonId ? this.store.findPersonBasic(pr.reviewedByPersonId) : Promise.resolve(null),
       pr.mergedByPersonId ? this.store.findPersonBasic(pr.mergedByPersonId) : Promise.resolve(null),
       pr.taskId ? this.store.findTodoById(pr.taskId) : Promise.resolve(null),
+      // 公司可能已被删除 (PR 是 orphan), getWorkspaceReviewPolicyConfig 内部 assertExists
+      // 会抛 NotFoundException → 整个 global list 跟着 500. catch 一下回落默认 policy.
+      this.getWorkspaceReviewPolicyConfig(pr.companyId).catch(() => ({
+        minReviewers: 1,
+        reviewerPersonIds: [] as string[],
+        mergerPersonIds: [] as string[],
+      })),
     ])
     return {
       id: pr.id,
@@ -1609,7 +1638,7 @@ export class CompanyService {
       personName: person?.name ?? undefined,
       reviewedByPersonName: reviewer?.name ?? undefined,
       mergedByPersonName: merger?.name ?? undefined,
-      reviewPolicy: await this.getWorkspaceReviewPolicyConfig(pr.companyId),
+      reviewPolicy,
       createdAt: pr.createdAt,
       reviewedAt: pr.reviewedAt ?? undefined,
       mergedAt: pr.mergedAt ?? undefined,

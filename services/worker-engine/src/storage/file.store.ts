@@ -271,7 +271,8 @@ export class FileStore extends IStore {
   async updateTodo(id: string, data: {
     status?: string; startedAt?: Date | null; completedAt?: Date | null;
     waitingChatId?: string | null;
-    waitingForTodoIds?: string; blockedReason?: string | null; blockedDetail?: string | null
+    waitingForTodoIds?: string; blockedReason?: string | null; blockedDetail?: string | null;
+    chatId?: string | null; sessionId?: string | null;
   }): Promise<DbTodo> {
     const todo = this.data.todos[id]
     if (!todo) throw new Error(`Todo ${id} not found`)
@@ -605,6 +606,14 @@ export class FileStore extends IStore {
     const chat = this.data.chats[id]
     if (!chat) return null
     return this.attachChatDetails(chat)
+  }
+
+  async findCoordinationGroupChat(parentTodoId: string): Promise<DbChatWithDetails | null> {
+    const target = `_coord:${parentTodoId}`
+    const chat = Object.values(this.data.chats).find(
+      (c: any) => c?.type === 'group' && c?.name === target,
+    ) as any
+    return chat ? this.attachChatDetails(chat) : null
   }
 
   async listChats(personId?: string): Promise<DbChatWithDetails[]> {
