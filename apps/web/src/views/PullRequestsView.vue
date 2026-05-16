@@ -355,7 +355,18 @@ async function openDetail(row: WorkspaceGlobalPushRequestDTO) {
   reviewComment.value = ''
   diff.value = null
   selectedFilePath.value = ''
-  reviews.value = await listWorkspacePushRequestReviews(row.companyId, row.id)
+  // 关联公司可能已被删除 → silent: 不弹全局 toast, 由这里给原位提示.
+  try {
+    reviews.value = await listWorkspacePushRequestReviews(row.companyId, row.id)
+  } catch (err: any) {
+    reviews.value = []
+    const code = err?.response?.status
+    if (code === 404) {
+      ElMessage.warning(`无法加载评审记录: 关联公司 "${row.companyName || row.companyId}" 可能已被删除`)
+    } else {
+      ElMessage.warning(`加载评审失败: ${err?.response?.data?.message ?? err?.message ?? '未知错误'}`)
+    }
+  }
 }
 
 async function loadDiff() {

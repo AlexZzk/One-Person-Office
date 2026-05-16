@@ -259,6 +259,8 @@ export function listWorkspacePushRequestReviews(
 ) {
   return client.get<WorkspaceReviewDTO[]>(
     `/companies/${companyId}/workspace/push-requests/${pushRequestId}/reviews`,
+    // 公司可能已被删除; 由调用方决定如何提示, 不弹全局 toast
+    { silent: true } as any,
   ).then((r) => r.data)
 }
 
@@ -420,7 +422,10 @@ export function deleteProjectFile(companyId: string, projectId: string, personId
 }
 
 export function getWorkspacePRDiff(companyId: string, pushRequestId: string) {
-  return client.get<WorkspacePRDiffDTO>(`/companies/${companyId}/workspace/push-requests/${pushRequestId}/diff`).then((r) => r.data)
+  return client.get<WorkspacePRDiffDTO>(
+    `/companies/${companyId}/workspace/push-requests/${pushRequestId}/diff`,
+    { silent: true } as any,
+  ).then((r) => r.data)
 }
 
 // ─── Admin ────────────────────────────────────────────────────────────────────

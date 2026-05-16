@@ -990,11 +990,38 @@ export class CompanyService {
     }
 
     const bareRepo = this.deriveBareRepoPath(root, project.name)
+    // git 的"空 tree" 哈希; 当目标分支还不存在时, 拿它当 base 可以让 diff 显示
+    // sourceBranch 的所有文件作为新增, 而不是因 main 不存在直接报 unknown revision.
+    const EMPTY_TREE_SHA = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
     try {
-      const mergeBase = await this.execGit(
-        `git -C "${bareRepo}" merge-base "${pr.targetRef}" "${pr.sourceBranch}"`,
-      ).catch(() => null)
-      const baseRef = mergeBase?.trim() || pr.targetRef
+      // 先确认 source / target 是否真的存在 (新建项目首次 PR 时, main 还没建过)
+      const sourceExists = await execAsync(`git -C "${bareRepo}" rev-parse --verify "${pr.sourceBranch}"`)
+        .then(() => true).catch(() => false)
+      if (!sourceExists) {
+        return {
+          pushRequestId,
+          projectId: pr.projectId,
+          projectName: project.name,
+          mode: 'git', gitDiff: '', commitLog: '',
+          sourceBranch: pr.sourceBranch, targetRef: pr.targetRef,
+          error: `Source branch "${pr.sourceBranch}" not found in bare repo. push 是否成功?`,
+        }
+      }
+      const targetExists = await execAsync(`git -C "${bareRepo}" rev-parse --verify "${pr.targetRef}"`)
+        .then(() => true).catch(() => false)
+
+      let baseRef: string
+      if (targetExists) {
+        const mergeBase = await this.execGit(
+          `git -C "${bareRepo}" merge-base "${pr.targetRef}" "${pr.sourceBranch}"`,
+        ).catch(() => null)
+        baseRef = mergeBase?.trim() || pr.targetRef
+      } else {
+        // target (通常是 main) 还没人 push 过 → 把整个 source 视为新增
+        baseRef = EMPTY_TREE_SHA
+        this.logger.log(`[Workspace] target ref "${pr.targetRef}" missing in bare repo; diffing against empty tree`)
+      }
+
       const { stdout: diff } = await execAsync(
         `git -C "${bareRepo}" diff "${baseRef}" "${pr.sourceBranch}"`,
       )
