@@ -107,17 +107,22 @@ const rules = {
   personId: [{ required: true, message: '请选择 Person', trigger: 'change' }],
 }
 
-// 过滤掉已在公司中的 Person
+// 过滤候选名单:
+//   - 当前公司已有的 → 排除 (同公司内同 person 唯一)
+//   - 已在别的公司任职的 AI Person → 排除 (AI 只能从属一家)
+//   - HUMAN Person 即使在别的公司也保留可选 (人可在多家公司任职)
 const availablePersons = computed(() => {
   const currentCompanyMemberIds = new Set(companiesStore.current?.members.map(m => m.personId) ?? [])
-  return personsStore.list.filter(p =>
-    !currentCompanyMemberIds.has(p.id) &&
-    !occupiedByOtherCompanies.value.has(p.id),
-  )
+  return personsStore.list.filter(p => {
+    if (currentCompanyMemberIds.has(p.id)) return false
+    const isHuman = p.cognitiveType === 'HUMAN'
+    if (!isHuman && occupiedByOtherCompanies.value.has(p.id)) return false
+    return true
+  })
 })
 
 function typeColor(type: string) {
-  return { AI: '#5E6AD2', HUMAN: '#0EA5E9', ROBOT: '#8B5CF6' }[type] ?? '#6B7280'
+  return { AI: '#5E6AD2', HUMAN: '#0EA5E9' }[type] ?? '#6B7280'
 }
 
 async function handleSubmit() {
@@ -164,7 +169,9 @@ async function loadCandidates() {
 
 async function handlePersonCreated(person: PersonDTO) {
   await loadCandidates()
-  if (!occupiedByOtherCompanies.value.has(person.id)) {
+  // HUMAN 即使在别公司也允许加入本公司; AI 不允许
+  const isHuman = person.cognitiveType === 'HUMAN'
+  if (isHuman || !occupiedByOtherCompanies.value.has(person.id)) {
     form.value.personId = person.id
   }
   showCreatePerson.value = false

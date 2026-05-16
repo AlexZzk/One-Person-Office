@@ -514,8 +514,9 @@ model CompanyMember {
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   person  Person  @relation(fields: [personId], references: [id], onDelete: Cascade)
 
+  // 同一公司内 person 唯一. 跨公司不再强制唯一: AI Person 只能从属一个公司
+  // (service 层校验), HUMAN Person 可在多家公司任职.
   @@unique([companyId, personId])
-  @@unique([personId])
   @@index([companyId])
   @@index([personId])
   @@map("company_members")

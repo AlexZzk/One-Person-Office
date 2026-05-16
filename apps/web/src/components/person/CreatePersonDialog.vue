@@ -24,7 +24,7 @@
               :key="t.value"
               class="type-option"
               :class="{ selected: form.cognitiveType === t.value }"
-              @click="form.cognitiveType = t.value"
+              @click="form.cognitiveType = t.value as 'AI' | 'HUMAN'"
             >
               <div class="type-icon" :style="{ color: t.color, background: t.color + '18' }">
                 <el-icon><component :is="t.icon" /></el-icon>
@@ -89,7 +89,7 @@
       <template v-if="currentStep === 2">
         <div v-if="form.cognitiveType !== 'AI'" class="skip-notice">
           <el-icon><InfoFilled /></el-icon>
-          {{ form.cognitiveType === 'HUMAN' ? '人类 Person 不需要配置大脑，可跳过此步骤' : 'ROBOT 使用规则引擎，暂不支持配置' }}
+          人类 Person 不需要配置大脑，可跳过此步骤
         </div>
 
         <template v-else>
@@ -170,7 +170,7 @@ const personalityInput = ref('')
 const personalityInputEl = ref<{ focus: () => void }>()
 
 const form = ref({
-  cognitiveType: 'AI' as 'AI' | 'HUMAN' | 'ROBOT',
+  cognitiveType: 'AI' as 'AI' | 'HUMAN',
   name: '',
   role: '',
   backstory: '',
@@ -187,9 +187,9 @@ const rules = {
 }
 
 const cogTypes = [
-  { value: 'AI',    label: 'AI',   icon: 'Cpu',     color: '#5E6AD2', desc: 'LLM 驱动，有独立思维' },
-  { value: 'HUMAN', label: '人类', icon: 'User',    color: '#0EA5E9', desc: '真实人类，系统管理身份' },
-  { value: 'ROBOT', label: '机器人', icon: 'Monitor', color: '#8B5CF6', desc: '规则引擎驱动（E4+）' },
+  { value: 'AI',    label: 'AI',   icon: 'Cpu',  color: '#5E6AD2', desc: 'LLM 驱动，有独立思维' },
+  // 注: 真实人类未来接入系统账号; 当前 HUMAN Person 主要用于"标记被引用的合作者"
+  { value: 'HUMAN', label: '人类', icon: 'User', color: '#0EA5E9', desc: '真实人类 (暂占位; 未来由账号系统接管)' },
 ]
 
 const modelPlaceholder = computed(() =>

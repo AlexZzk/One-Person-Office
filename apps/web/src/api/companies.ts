@@ -49,7 +49,8 @@ export interface DashboardMember {
   currentActivity: string | null
   isOnline: boolean
   lastSeenAt: string | null
-  cognitiveType: 'AI' | 'ROBOT' | 'HUMAN'
+  // 'ROBOT' 暂保留兼容旧数据回显; 不再创建新的
+  cognitiveType: 'AI' | 'HUMAN' | 'ROBOT'
 }
 
 export interface DashboardTodo {

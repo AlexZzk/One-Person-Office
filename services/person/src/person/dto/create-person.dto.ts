@@ -67,7 +67,8 @@ export class CognitionInputDto {
 }
 
 export class CreatePersonDto {
-  @IsEnum(['AI', 'ROBOT', 'HUMAN'])
+  // ROBOT 已下架; 仅接受 AI / HUMAN. 历史 ROBOT 记录在 DB 中保留, 不再创建.
+  @IsEnum(['AI', 'HUMAN'])
   cognitiveType!: string
 
   @ValidateNested()

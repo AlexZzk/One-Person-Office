@@ -348,10 +348,12 @@ export class FileStore extends IStore {
   // ── CompanyMember ──────────────────────────────────────────────────────────
 
   async addMember(input: AddMemberInput): Promise<DbCompanyMember> {
-    const existingMembership = Object.values(this.data.companyMembers)
-      .find((m: any) => m.personId === input.personId)
-    if (existingMembership) {
-      throw new Error(`Person ${input.personId} is already employed by company ${existingMembership.companyId}`)
+    // 仅检查 (companyId, personId) 唯一; 跨公司唯一规则由 service 层按
+    // person.cognitiveType 区分 (AI=1, HUMAN=多).
+    const sameCompanyDup = Object.values(this.data.companyMembers)
+      .find((m: any) => m.personId === input.personId && m.companyId === input.companyId)
+    if (sameCompanyDup) {
+      throw new Error(`Person ${input.personId} is already a member of company ${input.companyId}`)
     }
 
     const member = {

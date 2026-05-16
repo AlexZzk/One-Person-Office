@@ -184,15 +184,23 @@ export class CompanyService {
     const existing = await this.store.findMember(companyId, dto.personId)
     if (existing) throw new ConflictException(`Person ${dto.personId} is already a member of Company ${companyId}`)
 
-    const personCompanies = await this.store.findPersonCompanies(dto.personId)
-    const existingMembership = personCompanies.find(m => m.companyId !== companyId)
-    if (existingMembership) {
-      const existingCompany = await this.store.findCompany(existingMembership.companyId)
-      const companyName = existingCompany?.name ?? existingMembership.companyId
-      throw new ConflictException(
-        `Person ${dto.personId} is already employed by Company ${companyName}. ` +
-        `A person can only join one company at a time.`,
-      )
+    // 公司归属规则:
+    //   - AI Person: 只能从属一个公司 (公司是它的"雇主", 它的工作上下文绑定该公司)
+    //   - HUMAN Person: 可在多家公司任职 (人本身可以兼职 / 一人多东家)
+    //   - ROBOT (已下架): 视为旧 AI, 也按单公司处理
+    const person = await this.store.findPerson(dto.personId)
+    const isAi = !person || (person as any).cognitiveType !== 'HUMAN'
+    if (isAi) {
+      const personCompanies = await this.store.findPersonCompanies(dto.personId)
+      const existingMembership = personCompanies.find(m => m.companyId !== companyId)
+      if (existingMembership) {
+        const existingCompany = await this.store.findCompany(existingMembership.companyId)
+        const companyName = existingCompany?.name ?? existingMembership.companyId
+        throw new ConflictException(
+          `AI Person ${dto.personId} 已属于公司 "${companyName}". AI Person 只能从属一个公司; ` +
+          `若要换公司, 先从原公司移除.`,
+        )
+      }
     }
 
     const member = await this.store.addMember({

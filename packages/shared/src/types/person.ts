@@ -19,7 +19,15 @@
 
 // ─── 认知类型 ─────────────────────────────────────────────────────────────────
 
-export type CognitiveType = 'AI' | 'ROBOT' | 'HUMAN'
+/**
+ * 认知类型 (产品当前仅有两种: AI / HUMAN).
+ * - AI: LLM 驱动的虚拟员工 (Cognition.mode = LLM)
+ * - HUMAN: 人类 (现阶段用此选项标识真人; 未来接系统账号后, 真人通过登录而非
+ *   PersonRecord 表达, HUMAN Person 主要用于"被引用为合作者"的场景)
+ *
+ * ROBOT (规则引擎) 已从前端选项中下架. 数据库 enum 暂保留兼容值, 不再创建.
+ */
+export type CognitiveType = 'AI' | 'HUMAN'
 
 export type PersonStatus =
   | 'ACTIVE'
