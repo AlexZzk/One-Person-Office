@@ -5,11 +5,13 @@ import { CompanyController } from './company.controller'
 import { CompanyService } from './company.service'
 import { RequirementController } from './requirement.controller'
 import { RequirementService } from './requirement.service'
+import { CompanyLLMConfigController } from './llm-config.controller'
+import { CompanyLLMConfigService } from './llm-config.service'
 
 @Module({
   imports: [StorageModule, SkillModule],
-  controllers: [CompanyController, RequirementController],
-  providers: [CompanyService, RequirementService],
-  exports: [CompanyService, RequirementService],
+  controllers: [CompanyController, RequirementController, CompanyLLMConfigController],
+  providers: [CompanyService, RequirementService, CompanyLLMConfigService],
+  exports: [CompanyService, RequirementService, CompanyLLMConfigService],
 })
 export class CompanyModule {}

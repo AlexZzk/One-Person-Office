@@ -143,8 +143,9 @@ export class ExecutionCognitionService {
     const cog = person.cognition
     if (!cog) throw new UnprocessableEntityException(`Person "${person.name}" has no Cognition`)
     if (cog.mode !== 'LLM') throw new UnprocessableEntityException(`Person "${person.name}" uses RULE mode`)
-    if (!cog.llmProvider || !cog.llmModel) throw new UnprocessableEntityException(`Person "${person.name}" missing LLM config`)
-    if (cog.llmProvider !== 'custom' && !cog.llmToken) throw new UnprocessableEntityException(`Person "${person.name}" missing LLM token`)
+
+    // M5.x: modelSource='company' 时解析公司共有 LLM 配置作为有效配置
+    const effective = await this.resolveEffectiveLlmConfig(cog, person.name)
 
     // 构建任务执行专用系统提示
     const systemPrompt = await this.buildTaskSystemPrompt(person, todo, ctx, toolDescriptions)
@@ -153,30 +154,88 @@ export class ExecutionCognitionService {
     const userMessage = this.buildTaskUserMessage(todo, ctx)
 
     const customOptions =
-      cog.llmProvider === 'custom' && cog.customBaseUrl
+      effective.provider === 'custom' && effective.baseUrl
         ? {
-            baseUrl: cog.customBaseUrl,
-            skipSsl: cog.customSkipSsl ?? false,
-            bypassProxy: cog.customBypassProxy ?? false,
-            noProxy: cog.customNoProxy || undefined,
-            authToken: cog.customAuthToken || undefined,
+            baseUrl: effective.baseUrl,
+            skipSsl: effective.skipSsl ?? false,
+            bypassProxy: effective.bypassProxy ?? false,
+            noProxy: effective.noProxy || undefined,
+            authToken: effective.authToken || undefined,
           }
         : undefined
 
-    const llmProvider = createLLMProvider(cog.llmProvider, customOptions)
-    this.logger.log(`[LLM/Task] person=${person.name} todo="${todo.title}" step=${(ctx.executionHistory?.length ?? 0) + 1}`)
+    const llmProvider = createLLMProvider(effective.provider, customOptions)
+    this.logger.log(`[LLM/Task] person=${person.name} todo="${todo.title}" step=${(ctx.executionHistory?.length ?? 0) + 1} source=${cog.modelSource ?? 'personal'}`)
 
     const result = await llmProvider.call({
-      model: cog.llmModel,
-      apiKey: cog.llmToken ?? '',
+      model: effective.model,
+      apiKey: effective.token ?? '',
       systemPrompt,
       messages: [],
       userMessage,
-      timeoutMs: cog.llmTimeoutMs ?? undefined,
-      maxTokens: cog.llmMaxTokens ?? undefined,
+      timeoutMs: effective.timeoutMs ?? cog.llmTimeoutMs ?? undefined,
+      maxTokens: effective.maxTokens ?? cog.llmMaxTokens ?? undefined,
     })
 
     return result.content
+  }
+
+  /**
+   * 解析有效 LLM 配置. modelSource='company' 时从 CompanyLLMConfig 读取;
+   * 否则用 Cognition 自己的 personal 字段.
+   */
+  private async resolveEffectiveLlmConfig(cog: any, personName: string) {
+    if (cog.modelSource === 'company' && cog.companyLlmConfigId) {
+      const cfg = await this.store.findCompanyLLMConfig(cog.companyLlmConfigId).catch(() => null)
+      if (!cfg) {
+        throw new UnprocessableEntityException(
+          `Person "${personName}" uses company LLM config ${cog.companyLlmConfigId} but it was not found. ` +
+          `Reassign or switch to personal source.`,
+        )
+      }
+      if (!cfg.provider || !cfg.model) {
+        throw new UnprocessableEntityException(
+          `Person "${personName}" 引用的公司模型配置 "${cfg.label}" 缺 provider / model`,
+        )
+      }
+      if (cfg.provider !== 'custom' && !cfg.token) {
+        throw new UnprocessableEntityException(
+          `Person "${personName}" 引用的公司模型配置 "${cfg.label}" 缺 API token`,
+        )
+      }
+      return {
+        provider: cfg.provider,
+        model: cfg.model,
+        token: cfg.token,
+        baseUrl: cfg.baseUrl,
+        authToken: cfg.authToken,
+        skipSsl: cfg.skipSsl,
+        bypassProxy: cfg.bypassProxy,
+        noProxy: cfg.noProxy,
+        timeoutMs: cfg.timeoutMs,
+        maxTokens: cfg.maxTokens,
+      }
+    }
+
+    // personal source: 走 cognition 自身字段
+    if (!cog.llmProvider || !cog.llmModel) {
+      throw new UnprocessableEntityException(`Person "${personName}" missing LLM config`)
+    }
+    if (cog.llmProvider !== 'custom' && !cog.llmToken) {
+      throw new UnprocessableEntityException(`Person "${personName}" missing LLM token`)
+    }
+    return {
+      provider: cog.llmProvider,
+      model: cog.llmModel,
+      token: cog.llmToken,
+      baseUrl: cog.customBaseUrl,
+      authToken: cog.customAuthToken,
+      skipSsl: cog.customSkipSsl ?? false,
+      bypassProxy: cog.customBypassProxy ?? false,
+      noProxy: cog.customNoProxy,
+      timeoutMs: cog.llmTimeoutMs,
+      maxTokens: cog.llmMaxTokens,
+    }
   }
 
   // ─── 任务执行模式 Prompt 构建 ────────────────────────────────────────────────

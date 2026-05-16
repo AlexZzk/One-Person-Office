@@ -35,6 +35,8 @@ export type DbCognition = {
   updatedAt: Date
   mode: string
   modelSource: string
+  // M5.x: modelSource='company' 时指向 CompanyLLMConfig.id; 'personal' 时为 null
+  companyLlmConfigId: string | null
   llmProvider: string | null
   llmModel: string | null
   llmToken: string | null
@@ -399,6 +401,7 @@ export interface CognitionCreateInput {
   personId: string
   mode: string
   modelSource?: string
+  companyLlmConfigId?: string | null
   llmProvider?: string
   llmModel?: string
   llmToken?: string
@@ -425,6 +428,7 @@ export interface CognitionCreateInput {
 export interface CognitionUpdateInput {
   mode?: string
   modelSource?: string
+  companyLlmConfigId?: string | null
   llmProvider?: string
   llmModel?: string
   llmToken?: string
@@ -589,4 +593,22 @@ export interface CreateProjectInput {
   name: string
   description?: string
   createdByPersonId: string
+}
+
+// ─── M5.x: 公司共有 LLM 配置 (person-service 只读) ──────────────────────────
+
+export type DbCompanyLLMConfig = {
+  id: string
+  companyId: string
+  label: string
+  provider: string
+  model: string
+  token: string | null
+  baseUrl: string | null
+  authToken: string | null
+  skipSsl: boolean
+  bypassProxy: boolean
+  noProxy: string | null
+  timeoutMs: number | null
+  maxTokens: number | null
 }

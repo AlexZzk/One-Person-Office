@@ -24,7 +24,7 @@
               :key="t.value"
               class="type-option"
               :class="{ selected: form.cognitiveType === t.value }"
-              @click="form.cognitiveType = t.value"
+              @click="form.cognitiveType = t.value as 'AI' | 'HUMAN'"
             >
               <div class="type-icon" :style="{ color: t.color, background: t.color + '18' }">
                 <el-icon><component :is="t.icon" /></el-icon>
@@ -89,7 +89,7 @@
       <template v-if="currentStep === 2">
         <div v-if="form.cognitiveType !== 'AI'" class="skip-notice">
           <el-icon><InfoFilled /></el-icon>
-          {{ form.cognitiveType === 'HUMAN' ? '人类 Person 不需要配置大脑，可跳过此步骤' : 'ROBOT 使用规则引擎，暂不支持配置' }}
+          人类 Person 不需要配置大脑，可跳过此步骤
         </div>
 
         <template v-else>
@@ -97,6 +97,7 @@
             <el-select v-model="form.provider" placeholder="选择提供商" style="width: 100%">
               <el-option label="Anthropic (Claude)" value="anthropic" />
               <el-option label="OpenAI (GPT)" value="openai" />
+              <el-option label="自定义 (OpenAI 兼容协议 / 本地网关)" value="custom" />
             </el-select>
           </el-form-item>
 
@@ -109,11 +110,29 @@
               v-model="form.token"
               type="password"
               show-password
-              placeholder="sk-… （加密存储，不会明文显示）"
+              :placeholder="form.provider === 'custom' ? 'API Key (可选, custom 走 X-Auth-Token 时可空)' : 'sk-… （加密存储，不会明文显示）'"
             />
           </el-form-item>
 
-          <div class="cognition-hint">
+          <template v-if="form.provider === 'custom'">
+            <el-form-item label="Base URL" required>
+              <el-input v-model="form.customBaseUrl" placeholder="http://localhost:11434/v1" />
+            </el-form-item>
+            <el-form-item label="X-Auth-Token (可选, 网关额外鉴权)">
+              <el-input v-model="form.customAuthToken" type="password" show-password placeholder="网关 token 头" />
+            </el-form-item>
+            <el-form-item>
+              <el-checkbox v-model="form.customSkipSsl">跳过 SSL 证书验证 (自签 / 内网)</el-checkbox>
+            </el-form-item>
+            <el-form-item>
+              <el-checkbox v-model="form.customBypassProxy">绕过系统代理</el-checkbox>
+            </el-form-item>
+            <div class="cognition-hint" style="margin-top: 8px">
+              更细的参数 (no_proxy / timeout / max_tokens) 可在创建后到「大脑配置」里设置.
+            </div>
+          </template>
+
+          <div v-else class="cognition-hint">
             <el-icon><InfoFilled /></el-icon>
             大脑可以在创建后随时更改，也可以先跳过。
           </div>
@@ -170,7 +189,7 @@ const personalityInput = ref('')
 const personalityInputEl = ref<{ focus: () => void }>()
 
 const form = ref({
-  cognitiveType: 'AI' as 'AI' | 'HUMAN' | 'ROBOT',
+  cognitiveType: 'AI' as 'AI' | 'HUMAN',
   name: '',
   role: '',
   backstory: '',
@@ -179,6 +198,11 @@ const form = ref({
   provider: 'anthropic',
   model: '',
   token: '',
+  // custom provider 字段
+  customBaseUrl: '',
+  customAuthToken: '',
+  customSkipSsl: false,
+  customBypassProxy: false,
 })
 
 const rules = {
@@ -187,16 +211,16 @@ const rules = {
 }
 
 const cogTypes = [
-  { value: 'AI',    label: 'AI',   icon: 'Cpu',     color: '#5E6AD2', desc: 'LLM 驱动，有独立思维' },
-  { value: 'HUMAN', label: '人类', icon: 'User',    color: '#0EA5E9', desc: '真实人类，系统管理身份' },
-  { value: 'ROBOT', label: '机器人', icon: 'Monitor', color: '#8B5CF6', desc: '规则引擎驱动（E4+）' },
+  { value: 'AI',    label: 'AI',   icon: 'Cpu',  color: '#5E6AD2', desc: 'LLM 驱动，有独立思维' },
+  // 注: 真实人类未来接入系统账号; 当前 HUMAN Person 主要用于"标记被引用的合作者"
+  { value: 'HUMAN', label: '人类', icon: 'User', color: '#0EA5E9', desc: '真实人类 (暂占位; 未来由账号系统接管)' },
 ]
 
-const modelPlaceholder = computed(() =>
-  form.value.provider === 'anthropic'
-    ? 'claude-sonnet-4-6'
-    : 'gpt-4o'
-)
+const modelPlaceholder = computed(() => {
+  if (form.value.provider === 'anthropic') return 'claude-sonnet-4-6'
+  if (form.value.provider === 'openai')    return 'gpt-4o'
+  return 'qwen2.5-72b 等自定义别名'
+})
 
 async function nextStep() {
   if (currentStep.value === 0) {
@@ -224,6 +248,13 @@ async function handleSubmit() {
           provider: form.value.provider,
           model: form.value.model,
           token: form.value.token || undefined,
+          // custom provider 透传 (新建时只采集核心 4 项, 更细的去大脑配置里改)
+          ...(form.value.provider === 'custom' ? {
+            customBaseUrl: form.value.customBaseUrl,
+            ...(form.value.customAuthToken ? { customAuthToken: form.value.customAuthToken } : {}),
+            customSkipSsl: form.value.customSkipSsl,
+            customBypassProxy: form.value.customBypassProxy,
+          } : {}),
         },
       }),
     })
@@ -252,6 +283,7 @@ function resetForm() {
   form.value = {
     cognitiveType: 'AI', name: '', role: '', backstory: '',
     personality: [], communicationStyle: '', provider: 'anthropic', model: '', token: '',
+    customBaseUrl: '', customAuthToken: '', customSkipSsl: false, customBypassProxy: false,
   }
 }
 </script>

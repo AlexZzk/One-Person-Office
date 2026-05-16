@@ -54,6 +54,11 @@ export class UpdateCognitionDto {
   @IsEnum(['personal', 'company'])
   modelSource?: string
 
+  // M5.x: modelSource='company' 时指向 CompanyLLMConfig.id
+  @IsOptional()
+  @IsString()
+  companyLlmConfigId?: string
+
   // 主对话模型
   @IsOptional()
   @IsString()

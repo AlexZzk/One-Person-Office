@@ -14,7 +14,7 @@ export function truncate(str: string, len = 60): string {
   return str.length > len ? str.slice(0, len) + '…' : str
 }
 
-/** CognitiveType 标签文字 */
+/** CognitiveType 标签文字 (ROBOT 已下架, 仅兼容旧数据回显) */
 export function cogTypeLabel(type: string): string {
-  return { AI: 'AI', HUMAN: '人类', ROBOT: '机器人' }[type] ?? type
+  return { AI: 'AI', HUMAN: '人类', ROBOT: '机器人(已停用)' }[type] ?? type
 }

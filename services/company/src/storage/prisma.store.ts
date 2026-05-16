@@ -1087,4 +1087,45 @@ export class PrismaStore extends IStore {
   async deleteRequirement(id: string) {
     await this.db.requirement.delete({ where: { id } })
   }
+
+  // ─── M5.x: 公司共有 LLM 配置 ────────────────────────────────────────────
+
+  async createCompanyLLMConfig(input: any) {
+    return this.db.companyLLMConfig.create({
+      data: {
+        companyId: input.companyId,
+        label: input.label,
+        provider: input.provider,
+        model: input.model,
+        token: input.token ?? null,
+        baseUrl: input.baseUrl ?? null,
+        authToken: input.authToken ?? null,
+        skipSsl: input.skipSsl ?? false,
+        bypassProxy: input.bypassProxy ?? false,
+        noProxy: input.noProxy ?? null,
+        timeoutMs: input.timeoutMs ?? null,
+        maxTokens: input.maxTokens ?? null,
+        notes: input.notes ?? null,
+      },
+    }) as any
+  }
+
+  async findCompanyLLMConfig(id: string) {
+    return this.db.companyLLMConfig.findUnique({ where: { id } }) as any
+  }
+
+  async findCompanyLLMConfigsByCompany(companyId: string) {
+    return this.db.companyLLMConfig.findMany({
+      where: { companyId },
+      orderBy: { createdAt: 'asc' },
+    }) as any
+  }
+
+  async updateCompanyLLMConfig(id: string, patch: any) {
+    return this.db.companyLLMConfig.update({ where: { id }, data: patch }) as any
+  }
+
+  async deleteCompanyLLMConfig(id: string) {
+    await this.db.companyLLMConfig.delete({ where: { id } })
+  }
 }

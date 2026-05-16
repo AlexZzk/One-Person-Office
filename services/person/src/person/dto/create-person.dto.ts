@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer'
 import {
   IsArray,
+  IsBoolean,
   IsEnum,
   IsOptional,
   IsString,
@@ -64,10 +65,17 @@ export class CognitionInputDto {
   @IsOptional()
   @IsString()
   ruleEngine?: string
+
+  // provider='custom' (OpenAI 兼容协议) 的扩展字段; 创建时只采集核心几项, 更细的去 CognitionEditDialog
+  @IsOptional() @IsString() customBaseUrl?: string
+  @IsOptional() @IsString() customAuthToken?: string
+  @IsOptional() @IsBoolean() customSkipSsl?: boolean
+  @IsOptional() @IsBoolean() customBypassProxy?: boolean
 }
 
 export class CreatePersonDto {
-  @IsEnum(['AI', 'ROBOT', 'HUMAN'])
+  // ROBOT 已下架; 仅接受 AI / HUMAN. 历史 ROBOT 记录在 DB 中保留, 不再创建.
+  @IsEnum(['AI', 'HUMAN'])
   cognitiveType!: string
 
   @ValidateNested()

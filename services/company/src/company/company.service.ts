@@ -184,15 +184,23 @@ export class CompanyService {
     const existing = await this.store.findMember(companyId, dto.personId)
     if (existing) throw new ConflictException(`Person ${dto.personId} is already a member of Company ${companyId}`)
 
-    const personCompanies = await this.store.findPersonCompanies(dto.personId)
-    const existingMembership = personCompanies.find(m => m.companyId !== companyId)
-    if (existingMembership) {
-      const existingCompany = await this.store.findCompany(existingMembership.companyId)
-      const companyName = existingCompany?.name ?? existingMembership.companyId
-      throw new ConflictException(
-        `Person ${dto.personId} is already employed by Company ${companyName}. ` +
-        `A person can only join one company at a time.`,
-      )
+    // 公司归属规则:
+    //   - AI Person: 只能从属一个公司 (公司是它的"雇主", 它的工作上下文绑定该公司)
+    //   - HUMAN Person: 可在多家公司任职 (人本身可以兼职 / 一人多东家)
+    //   - ROBOT (已下架): 视为旧 AI, 也按单公司处理
+    const person = await this.store.findPerson(dto.personId)
+    const isAi = !person || (person as any).cognitiveType !== 'HUMAN'
+    if (isAi) {
+      const personCompanies = await this.store.findPersonCompanies(dto.personId)
+      const existingMembership = personCompanies.find(m => m.companyId !== companyId)
+      if (existingMembership) {
+        const existingCompany = await this.store.findCompany(existingMembership.companyId)
+        const companyName = existingCompany?.name ?? existingMembership.companyId
+        throw new ConflictException(
+          `AI Person ${dto.personId} 已属于公司 "${companyName}". AI Person 只能从属一个公司; ` +
+          `若要换公司, 先从原公司移除.`,
+        )
+      }
     }
 
     const member = await this.store.addMember({
@@ -990,11 +998,38 @@ export class CompanyService {
     }
 
     const bareRepo = this.deriveBareRepoPath(root, project.name)
+    // git 的"空 tree" 哈希; 当目标分支还不存在时, 拿它当 base 可以让 diff 显示
+    // sourceBranch 的所有文件作为新增, 而不是因 main 不存在直接报 unknown revision.
+    const EMPTY_TREE_SHA = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
     try {
-      const mergeBase = await this.execGit(
-        `git -C "${bareRepo}" merge-base "${pr.targetRef}" "${pr.sourceBranch}"`,
-      ).catch(() => null)
-      const baseRef = mergeBase?.trim() || pr.targetRef
+      // 先确认 source / target 是否真的存在 (新建项目首次 PR 时, main 还没建过)
+      const sourceExists = await execAsync(`git -C "${bareRepo}" rev-parse --verify "${pr.sourceBranch}"`)
+        .then(() => true).catch(() => false)
+      if (!sourceExists) {
+        return {
+          pushRequestId,
+          projectId: pr.projectId,
+          projectName: project.name,
+          mode: 'git', gitDiff: '', commitLog: '',
+          sourceBranch: pr.sourceBranch, targetRef: pr.targetRef,
+          error: `Source branch "${pr.sourceBranch}" not found in bare repo. push 是否成功?`,
+        }
+      }
+      const targetExists = await execAsync(`git -C "${bareRepo}" rev-parse --verify "${pr.targetRef}"`)
+        .then(() => true).catch(() => false)
+
+      let baseRef: string
+      if (targetExists) {
+        const mergeBase = await this.execGit(
+          `git -C "${bareRepo}" merge-base "${pr.targetRef}" "${pr.sourceBranch}"`,
+        ).catch(() => null)
+        baseRef = mergeBase?.trim() || pr.targetRef
+      } else {
+        // target (通常是 main) 还没人 push 过 → 把整个 source 视为新增
+        baseRef = EMPTY_TREE_SHA
+        this.logger.log(`[Workspace] target ref "${pr.targetRef}" missing in bare repo; diffing against empty tree`)
+      }
+
       const { stdout: diff } = await execAsync(
         `git -C "${bareRepo}" diff "${baseRef}" "${pr.sourceBranch}"`,
       )

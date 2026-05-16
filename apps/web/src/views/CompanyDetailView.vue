@@ -375,6 +375,53 @@
           </div>
         </div>
 
+        <!-- ── M5.x 公司模型配置 tab ───────────────────────────────────── -->
+        <div v-else-if="activeMainTab === 'llm-configs'">
+          <div class="section-header" style="margin-top: 16px">
+            <div>
+              <h3 class="section-title">公司共有 LLM 配置</h3>
+              <p class="section-hint">
+                公司可以挂多条 LLM 配置 (例: Claude 主用 + GPT 备用 + 内部网关).
+                AI Person 在 "设置 → 大脑配置" 里选「公司模型」时, 从这里的列表选一条.
+                Token 入库后不再回显明文; 只有"已配置"标记.
+              </p>
+            </div>
+            <el-button type="primary" size="small" :icon="Plus" @click="openCreateLLMConfig">
+              新建模型配置
+            </el-button>
+          </div>
+
+          <div v-if="loadingLLMConfigs" style="padding: 24px 0">
+            <el-skeleton :rows="3" animated />
+          </div>
+          <div v-else-if="!llmConfigs.length" class="empty-members">
+            <el-empty description="尚未配置公司模型, 点击「新建模型配置」添加" :image-size="60" />
+          </div>
+          <div v-else class="llm-cfg-list">
+            <div v-for="cfg in llmConfigs" :key="cfg.id" class="llm-cfg-row">
+              <div class="llm-cfg-info">
+                <div class="llm-cfg-head">
+                  <span class="llm-cfg-label">{{ cfg.label }}</span>
+                  <el-tag size="small" :type="cfg.provider === 'custom' ? 'warning' : ''">
+                    {{ PROVIDER_LABELS[cfg.provider] }}
+                  </el-tag>
+                  <code class="llm-cfg-model">{{ cfg.model }}</code>
+                </div>
+                <div class="llm-cfg-meta">
+                  <el-tag v-if="cfg.hasToken" size="small" type="success" effect="plain">Token 已配置</el-tag>
+                  <el-tag v-else size="small" type="danger" effect="plain">缺 Token</el-tag>
+                  <span v-if="cfg.baseUrl" class="llm-cfg-baseurl">{{ cfg.baseUrl }}</span>
+                  <span v-if="cfg.notes" class="llm-cfg-notes">· {{ cfg.notes }}</span>
+                </div>
+              </div>
+              <div class="llm-cfg-actions">
+                <el-button size="small" text type="primary" @click="openEditLLMConfig(cfg)">编辑</el-button>
+                <el-button size="small" text type="danger" @click="handleDeleteLLMConfig(cfg)">删除</el-button>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <!-- ── Skill 包 tab (M2.5) ──────────────────────────────────────── -->
         <div v-else-if="activeMainTab === 'skills'">
           <div class="skills-header">
@@ -792,6 +839,77 @@
       </template>
     </el-dialog>
 
+    <!-- M5.x 新建 / 编辑 LLM 配置 dialog -->
+    <el-dialog
+      v-model="showLLMConfigDialog"
+      :title="editingLLMConfig ? '编辑模型配置' : '新建模型配置'"
+      width="640px"
+      :close-on-click-modal="false"
+      append-to-body
+    >
+      <el-form label-position="top">
+        <el-form-item label="显示名" required>
+          <el-input v-model="llmConfigForm.label" placeholder="例: Claude Sonnet 4 (主用)" />
+        </el-form-item>
+        <el-form-item label="Provider" required>
+          <el-radio-group v-model="llmConfigForm.provider">
+            <el-radio-button label="anthropic">Claude</el-radio-button>
+            <el-radio-button label="openai">OpenAI</el-radio-button>
+            <el-radio-button label="custom">自定义 (OpenAI 兼容)</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="模型名" required>
+          <el-input v-model="llmConfigForm.model"
+            :placeholder="llmConfigForm.provider === 'anthropic' ? 'claude-sonnet-4-6' : llmConfigForm.provider === 'openai' ? 'gpt-4o' : 'qwen2.5-72b 等自定义别名'" />
+        </el-form-item>
+        <el-form-item :label="editingLLMConfig ? 'API Token (留空保持原值)' : 'API Token'">
+          <el-input v-model="llmConfigForm.token" type="password" show-password
+            :placeholder="editingLLMConfig && editingLLMConfig.hasToken ? '••••••••••• (已配置, 留空不修改)' : '入库后不再回显明文'" />
+        </el-form-item>
+        <template v-if="llmConfigForm.provider === 'custom'">
+          <el-form-item label="Base URL">
+            <el-input v-model="llmConfigForm.baseUrl" placeholder="http://localhost:11434/v1" />
+          </el-form-item>
+          <el-form-item :label="editingLLMConfig && editingLLMConfig.hasAuthToken ? 'X-Auth-Token (已配置, 留空不修改)' : 'X-Auth-Token (可选, 用于网关额外鉴权)'">
+            <el-input v-model="llmConfigForm.authToken" type="password" show-password placeholder="网关自定义 token 头" />
+          </el-form-item>
+          <el-form-item>
+            <el-checkbox v-model="llmConfigForm.skipSsl">跳过 SSL 证书验证 (自签证书 / 内网用)</el-checkbox>
+          </el-form-item>
+          <el-form-item>
+            <el-checkbox v-model="llmConfigForm.bypassProxy">绕过系统代理</el-checkbox>
+          </el-form-item>
+          <el-form-item v-if="!llmConfigForm.bypassProxy" label="不走代理的地址 (逗号分隔)">
+            <el-input v-model="llmConfigForm.noProxy" placeholder="localhost,127.0.0.1,*.internal" />
+          </el-form-item>
+        </template>
+        <el-row :gutter="12">
+          <el-col :span="12">
+            <el-form-item label="请求超时 (ms, 可选)">
+              <el-input-number v-model="llmConfigForm.timeoutMs" :min="1000" :step="10000" style="width:100%" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="单次回复最大 Token (可选)">
+              <el-input-number v-model="llmConfigForm.maxTokens" :min="256" :step="1024" style="width:100%" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-form-item label="备注 / 用途">
+          <el-input v-model="llmConfigForm.notes" type="textarea" :rows="2"
+            placeholder="例: 默认主用, 仅限 production 任务使用" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="showLLMConfigDialog = false">取消</el-button>
+        <el-button type="primary" :loading="savingLLMConfig"
+          :disabled="!llmConfigForm.label.trim() || !llmConfigForm.model.trim()"
+          @click="handleSaveLLMConfig">
+          {{ editingLLMConfig ? '保存' : '创建' }}
+        </el-button>
+      </template>
+    </el-dialog>
+
     <!-- 新增/编辑文件弹窗 -->
     <el-dialog v-model="showDocEditor" :title="editingDoc ? '编辑文件' : '新建文件'" width="680px" :close-on-click-modal="false">
       <el-form label-position="top">
@@ -868,6 +986,13 @@ import {
   REQUIREMENT_STATUSES, REQUIREMENT_STATUS_META,
 } from '@/api/requirements'
 import type { RequirementDTO, RequirementStatus } from '@/api/requirements'
+import {
+  listCompanyLLMConfigs, createCompanyLLMConfig, updateCompanyLLMConfig, deleteCompanyLLMConfig,
+  PROVIDER_LABELS,
+} from '@/api/llm-configs'
+import type {
+  CompanyLLMConfigDTO, CreateCompanyLLMConfigInput, LLMProviderId,
+} from '@/api/llm-configs'
 import type { CompanyMemberDTO, ProjectDTO, ProjectFileEntryDTO } from '@claw/shared'
 
 const route         = useRoute()
@@ -954,7 +1079,7 @@ async function handleSaveReviewPolicy() {
 }
 
 // ── Workspace / Project state ────────────────────────────────────────────────
-type MainTabKey = 'dashboard' | 'members' | 'workspace' | 'repos' | 'requirements' | 'skills'
+type MainTabKey = 'dashboard' | 'members' | 'workspace' | 'repos' | 'requirements' | 'llm-configs' | 'skills'
 const activeMainTab   = ref<MainTabKey>('dashboard')
 const mainTabs: { key: MainTabKey; label: string }[] = [
   { key: 'dashboard', label: '看板' },
@@ -962,6 +1087,7 @@ const mainTabs: { key: MainTabKey; label: string }[] = [
   { key: 'workspace', label: '工作空间' },
   { key: 'repos', label: '代码 / 资源仓' },
   { key: 'requirements', label: '需求' },
+  { key: 'llm-configs', label: '模型配置' },
   { key: 'skills', label: 'Skill 包' },
 ]
 const projects             = ref<ProjectDTO[]>([])
@@ -1000,6 +1126,20 @@ const attachRepoForm     = ref<{ codeRepoId: string; role: string }>({ codeRepoI
 const attachableRepos = computed(() => {
   const linked = new Set(projectRepoLinks.value.map(l => l.codeRepoId))
   return codeRepos.value.filter(r => !linked.has(r.id) && r.kind !== 'archive')
+})
+
+// ── M5.x 公司共有 LLM 配置 ─────────────────────────────────────────────
+const llmConfigs = ref<CompanyLLMConfigDTO[]>([])
+const loadingLLMConfigs = ref(false)
+const showLLMConfigDialog = ref(false)
+const savingLLMConfig = ref(false)
+const editingLLMConfig = ref<CompanyLLMConfigDTO | null>(null)
+const llmConfigForm = ref<CreateCompanyLLMConfigInput & { skipSsl: boolean; bypassProxy: boolean }>({
+  label: '', provider: 'anthropic' as LLMProviderId, model: '',
+  token: '', baseUrl: '', authToken: '',
+  skipSsl: false, bypassProxy: false, noProxy: '',
+  timeoutMs: undefined, maxTokens: undefined,
+  notes: '',
 })
 
 // ── M5.3 Phase 3: 需求 ─────────────────────────────────────────────────
@@ -1079,11 +1219,9 @@ const memberTypeBreakdown = computed(() => {
   const total = members.length || 1
   const ai    = members.filter(m => m.person.cognitiveType === 'AI').length
   const human = members.filter(m => m.person.cognitiveType === 'HUMAN').length
-  const robot = members.filter(m => m.person.cognitiveType === 'ROBOT').length
   return [
     { label: 'AI',    count: ai,    pct: Math.round(ai    / total * 100), color: '#5E6AD2' },
     { label: 'Human', count: human, pct: Math.round(human / total * 100), color: '#0EA5E9' },
-    { label: 'Robot', count: robot, pct: Math.round(robot / total * 100), color: '#8B5CF6' },
   ].filter(t => t.count > 0)
 })
 
@@ -1308,6 +1446,115 @@ async function handleDetachRepo(link: ProjectRepoLinkDTO) {
     ElMessage.success('已解除关联')
   } catch (err: any) {
     ElMessage.error(err?.response?.data?.message ?? '解除关联失败')
+  }
+}
+
+// ── M5.x 公司 LLM 配置 handlers ────────────────────────────────────────
+
+async function loadLLMConfigs() {
+  if (!company.value) return
+  loadingLLMConfigs.value = true
+  try {
+    llmConfigs.value = await listCompanyLLMConfigs(company.value.id)
+  } catch (err: any) {
+    llmConfigs.value = []
+    ElMessage.error(err?.response?.data?.message ?? '加载模型配置失败')
+  } finally {
+    loadingLLMConfigs.value = false
+  }
+}
+
+function resetLLMConfigForm() {
+  llmConfigForm.value = {
+    label: '', provider: 'anthropic', model: '',
+    token: '', baseUrl: '', authToken: '',
+    skipSsl: false, bypassProxy: false, noProxy: '',
+    timeoutMs: undefined, maxTokens: undefined,
+    notes: '',
+  }
+}
+
+function openCreateLLMConfig() {
+  editingLLMConfig.value = null
+  resetLLMConfigForm()
+  showLLMConfigDialog.value = true
+}
+
+function openEditLLMConfig(cfg: CompanyLLMConfigDTO) {
+  editingLLMConfig.value = cfg
+  llmConfigForm.value = {
+    label: cfg.label,
+    provider: cfg.provider,
+    model: cfg.model,
+    token: '',          // 不回显, 留空表示保持原值
+    baseUrl: cfg.baseUrl ?? '',
+    authToken: '',      // 不回显, 留空保持
+    skipSsl: cfg.skipSsl,
+    bypassProxy: cfg.bypassProxy,
+    noProxy: cfg.noProxy ?? '',
+    timeoutMs: cfg.timeoutMs ?? undefined,
+    maxTokens: cfg.maxTokens ?? undefined,
+    notes: cfg.notes ?? '',
+  }
+  showLLMConfigDialog.value = true
+}
+
+async function handleSaveLLMConfig() {
+  if (!company.value || !llmConfigForm.value.label.trim() || !llmConfigForm.value.model.trim()) return
+  savingLLMConfig.value = true
+  try {
+    // 编辑时 token / authToken 为空表示不修改
+    const payload: Record<string, unknown> = {
+      label: llmConfigForm.value.label.trim(),
+      provider: llmConfigForm.value.provider,
+      model: llmConfigForm.value.model.trim(),
+      ...(llmConfigForm.value.token ? { token: llmConfigForm.value.token } : {}),
+      ...(llmConfigForm.value.provider === 'custom'
+        ? {
+            baseUrl: llmConfigForm.value.baseUrl || undefined,
+            ...(llmConfigForm.value.authToken ? { authToken: llmConfigForm.value.authToken } : {}),
+            skipSsl: llmConfigForm.value.skipSsl,
+            bypassProxy: llmConfigForm.value.bypassProxy,
+            noProxy: llmConfigForm.value.bypassProxy ? undefined : (llmConfigForm.value.noProxy || undefined),
+          }
+        : {}),
+      timeoutMs: llmConfigForm.value.timeoutMs || undefined,
+      maxTokens: llmConfigForm.value.maxTokens || undefined,
+      notes: llmConfigForm.value.notes || undefined,
+    }
+    if (editingLLMConfig.value) {
+      const updated = await updateCompanyLLMConfig(company.value.id, editingLLMConfig.value.id, payload)
+      const idx = llmConfigs.value.findIndex(c => c.id === updated.id)
+      if (idx >= 0) llmConfigs.value.splice(idx, 1, updated)
+      ElMessage.success('模型配置已更新')
+    } else {
+      const created = await createCompanyLLMConfig(company.value.id, payload as any)
+      llmConfigs.value.push(created)
+      ElMessage.success('模型配置已创建')
+    }
+    showLLMConfigDialog.value = false
+  } catch (err: any) {
+    ElMessage.error(err?.response?.data?.message ?? '保存失败')
+  } finally {
+    savingLLMConfig.value = false
+  }
+}
+
+async function handleDeleteLLMConfig(cfg: CompanyLLMConfigDTO) {
+  if (!company.value) return
+  try {
+    await ElMessageBox.confirm(
+      `删除模型配置 "${cfg.label}"? 引用它的 AI Person 会失效, 需要改回 personal 配置或选其它公司模型.`,
+      '删除模型配置',
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
+    )
+  } catch { return }
+  try {
+    await deleteCompanyLLMConfig(company.value.id, cfg.id)
+    llmConfigs.value = llmConfigs.value.filter(c => c.id !== cfg.id)
+    ElMessage.success('模型配置已删除')
+  } catch (err: any) {
+    ElMessage.error(err?.response?.data?.message ?? '删除失败')
   }
 }
 
@@ -1665,6 +1912,7 @@ watch(activeMainTab, (tab) => {
     if (!codeRepos.value.length) loadCodeRepos()
     loadRequirements()
   }
+  if (tab === 'llm-configs') loadLLMConfigs()
   // 'skills' handled by the M2.5 watch added at bottom
 })
 
@@ -2484,4 +2732,29 @@ watch(activeMainTab, (tab) => {
 .prr-meta-item { white-space: nowrap; }
 
 .form-help-text { font-size: 11px; color: var(--color-text-tertiary); margin-top: 4px; line-height: 1.5; }
+
+/* M5.x 公司模型配置 */
+.llm-cfg-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.llm-cfg-row {
+  display: flex; justify-content: space-between; align-items: flex-start;
+  padding: 12px;
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border-light);
+  border-radius: 8px;
+  gap: 12px;
+}
+.llm-cfg-info { flex: 1; min-width: 0; }
+.llm-cfg-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.llm-cfg-label { font-weight: 600; color: var(--color-text-primary); font-size: 14px; }
+.llm-cfg-model {
+  font-family: 'SF Mono', Menlo, Consolas, monospace; font-size: 12px;
+  background: var(--color-bg-secondary); padding: 1px 6px; border-radius: 3px;
+}
+.llm-cfg-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--color-text-tertiary); }
+.llm-cfg-baseurl {
+  font-family: 'SF Mono', Menlo, Consolas, monospace; font-size: 11px;
+  color: var(--color-text-secondary);
+}
+.llm-cfg-notes { color: var(--color-text-secondary); }
+.llm-cfg-actions { flex-shrink: 0; display: flex; gap: 4px; }
 </style>

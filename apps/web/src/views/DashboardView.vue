@@ -179,11 +179,9 @@ const personTypeBreakdown = computed(() => {
   const total = personsStore.list.length || 1
   const ai    = personsStore.list.filter(p => p.cognitiveType === 'AI').length
   const human = personsStore.list.filter(p => p.cognitiveType === 'HUMAN').length
-  const robot = personsStore.list.filter(p => p.cognitiveType === 'ROBOT').length
   return [
     { label: 'AI',    count: ai,    pct: Math.round(ai    / total * 100), color: '#5E6AD2' },
     { label: 'Human', count: human, pct: Math.round(human / total * 100), color: '#0EA5E9' },
-    { label: 'Robot', count: robot, pct: Math.round(robot / total * 100), color: '#8B5CF6' },
   ]
 })
 
