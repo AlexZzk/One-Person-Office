@@ -68,39 +68,25 @@ export interface WorkspaceContext {
 
   // ── M0.1: 当前任务关联的项目（todo.projectId 解析后注入；无项目时全部空） ──
 
-  /** 当前任务所在项目 ID（任务无项目时为空） */
+  /** 当前任务所在项目 ID (用于 prompt 描述项目背景, 不决定文件路径) */
   projectId?: string
   /** 当前任务所在项目名称 */
   projectName?: string
-  /** 项目描述（注入提示词，让 AI 理解上下文） */
+  /** 项目描述 (注入提示词, 让 AI 理解上下文) */
   projectDescription?: string
-  /**
-   * 当前项目的工作副本绝对路径：{workersBasePath}/{projectName}
-   *
-   * M5.3 Phase 4 之前 AI 写文件落在这里; Phase 4 起优先用 codeRepoWorkspacePath,
-   * 这里保留为 fallback (老 todo 无 codeRepoId 时仍可工作).
-   */
-  projectWorkspacePath?: string
-  /** 共享 bare repo 路径：{sharedWorkspacePath}/share/{projectName}（旧路径, 兼容用） */
-  projectBareRepoPath?: string
 
-  // ── M5.3 Phase 4: 任务真正干活的代码仓 (优先级高于 projectId) ──
+  // ── M5.3 Phase 4+: 任务真正干活的代码仓 (Phase 6 起为唯一来源) ──
   /** 任务关联的代码仓 ID */
   codeRepoId?: string
   /** 代码仓名称 (slug-friendly) */
   codeRepoName?: string
   /** 代码仓描述 (供 prompt 注入) */
   codeRepoDescription?: string
-  /** 代码仓 kind: "standard" | "project" | "archive" */
+  /** 代码仓 kind: "standard" | "project" | "docs" | "archive" */
   codeRepoKind?: string
-  /**
-   * 代码仓的工作副本绝对路径：{workersBasePath}/{codeRepoName}
-   *
-   * Phase 4 起这是 AI 写文件的目标位置, file-write 沙箱锁定到此目录.
-   * codeRepoId 缺失时回退到 projectWorkspacePath (老路径).
-   */
+  /** 代码仓的工作副本绝对路径: {workersBasePath}/{codeRepoName}; AI 写文件目标 */
   codeRepoWorkspacePath?: string
-  /** 共享 bare repo 路径 (从 CodeRepo.bareRepoPath 字段读出, 通常是 share/repos/{name}/) */
+  /** 共享 bare repo 路径 (CodeRepo.bareRepoPath, 通常 share/repos/{name}/) */
   codeRepoBareRepoPath?: string
 
   // ── M5.3 Phase 4: 任务关联的需求 (业务上下文, 供 prompt 注入) ──
@@ -500,7 +486,7 @@ export class ExecutionCognitionService {
       lines.push('')
 
       // M5.3 Phase 4: 写文件的根目录优先 codeRepoWorkspacePath, 没解析到 codeRepo 才回退老路径
-      const writeRoot = ws.codeRepoWorkspacePath ?? ws.projectWorkspacePath
+      const writeRoot = ws.codeRepoWorkspacePath
       if (writeRoot) {
         lines.push('━━━ Current Task Context (BOUND) ━━━')
 
@@ -522,16 +508,14 @@ export class ExecutionCognitionService {
           lines.push('Project: (standalone — this requirement is not tied to a specific project)')
         }
 
-        // 代码仓 (干活在哪)
+        // 代码仓 (干活在哪) — Phase 6 起 codeRepo 是唯一来源, 无 fallback
         if (ws.codeRepoId && ws.codeRepoName) {
           lines.push(`Code repo: "${ws.codeRepoName}" (ID: ${ws.codeRepoId}, kind: ${ws.codeRepoKind})`)
           if (ws.codeRepoDescription) lines.push(`Repo description: ${ws.codeRepoDescription}`)
           lines.push(`Your workspace copy: ${ws.codeRepoWorkspacePath}`)
           lines.push(`Shared bare repo: ${ws.codeRepoBareRepoPath}`)
         } else {
-          // 老路径回退
-          lines.push(`Your project workspace path: ${ws.projectWorkspacePath}`)
-          lines.push(`Project shared bare repo: ${ws.projectBareRepoPath}`)
+          lines.push(`(No code repo bound — file operations are disabled for this task.)`)
         }
         lines.push('')
         lines.push('IMPORTANT: This task is BOUND to the context above. You MUST work inside')
