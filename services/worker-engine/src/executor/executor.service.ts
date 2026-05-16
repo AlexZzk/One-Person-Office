@@ -896,7 +896,15 @@ export class ExecutorService {
       return `Cannot delegate to "${target.name}": not in the same company.`
     }
 
-    // 3. 创建子 todo,继承父 todo 的协作上下文 (chat/session/project)
+    // 3. 在 PM(person) 与受派人(target) 之间打开 / 复用 Direct Chat;
+    //    subtask 的 chatId 指向这个直聊, 而不是继承父任务的 chat. 这样:
+    //      - 受派人在做任务时, ask_colleague 给 PM / 完成回报都走这个直聊
+    //      - 父任务的 chat (例如 用户↔PM 的对话) 里只看到一条"已派给 X" 的总结
+    //    避免子任务的过程消息混入父 chat
+    const collabChat = await this.findOrCreateDirectChat(person.id, target.id)
+    const collabSessionId = await this.ensureSession(collabChat.id, person.id)
+
+    // 4. 创建子 todo,绑定到 PM↔assignee 直聊上下文
     const sub = await this.store.createTodo({
       personId: target.id,
       title: action.title,
@@ -904,11 +912,11 @@ export class ExecutorService {
       priority: action.priority ?? todo.priority,
       status: 'pending',
       sourceType: 'DELEGATION',
-      sourceId: todo.chatId ?? todo.sourceId ?? undefined,
+      sourceId: collabChat.id,
       sourcePersonId: person.id,
-      // 继承父 todo 的协作上下文,这样子 todo 完成时能回到原 chat 通知
-      chatId: todo.chatId,
-      sessionId: todo.sessionId,
+      // 子 todo 完成 / 暂缓时回到这个直聊 (PM 看得到), 而不是污染父 chat
+      chatId: collabChat.id,
+      sessionId: collabSessionId,
       projectId: todo.projectId,
       // M5.3: 继承需求 + 代码仓上下文 (子任务在同一个仓里干活)
       requirementId: (todo as any).requirementId ?? null,
@@ -920,7 +928,7 @@ export class ExecutorService {
       dueAt: null,
     })
 
-    // 4. 把子 todo.id 加入父 todo 的 waitingForTodoIds,并把父 todo 状态改为 waiting_for_subtasks
+    // 5. 把子 todo.id 加入父 todo 的 waitingForTodoIds, 父 → waiting_for_subtasks
     const currentWaiting = this.parseWaitingIds(todo.waitingForTodoIds)
     const nextWaiting = currentWaiting.includes(sub.id) ? currentWaiting : [...currentWaiting, sub.id]
     await this.store.updateTodo(todo.id, {
@@ -928,27 +936,56 @@ export class ExecutorService {
       waitingForTodoIds: JSON.stringify(nextWaiting),
     })
 
-    // 5. 在原 chat 中通报委派(让委派树对 CEO/同事可见)
-    if (todo.chatId) {
+    // 6. 在直聊里发一条"派单"消息 — intent=CHAT 才会让对方的 ChatService 真正
+    //    感知到新任务并触发 AI 回复 / 任务接收. (RESULT_REPORT 是结果通报, 不触发回复)
+    //    描述里同时带上委派来源 + 任务详情, 让架构师能从对话里直接读懂上下文.
+    const taskBriefing = [
+      `@${target.name} 我把这个任务派给你处理:`,
+      ``,
+      `**任务**: ${action.title}`,
+      ...(action.description ? [``, action.description] : []),
+      ``,
+      `(派单来自我的任务「${todo.title}」, 完成后请在本对话里告诉我.)`,
+    ].join('\n')
+
+    try {
+      await this.store.createChatMessage({
+        chatId: collabChat.id,
+        sessionId: collabSessionId,
+        fromPersonId: person.id,
+        toPersonId: target.id,
+        content: taskBriefing,
+        intent: 'CHAT',
+        mentionedIds: [target.id],
+        relayDepth: 0,
+      })
+      await this.store.touchChat(collabChat.id)
+    } catch (err: any) {
+      this.logger.warn(`[Executor] delegate briefing in collab chat failed: ${err?.message}`)
+    }
+
+    // 7. 在原父 chat 里贴一条"已派给 X"通知, 让父 chat 的观察者(用户/CEO)知道
+    //    任务的去向, 但不要污染过程细节.
+    if (todo.chatId && todo.chatId !== collabChat.id) {
       try {
         await this.store.createChatMessage({
           chatId: todo.chatId,
           sessionId: todo.sessionId ?? null,
           fromPersonId: person.id,
-          toPersonId: target.id,
-          content: `已把任务「${action.title}」派给 @${target.name} 处理。等他完成后我再继续主任务。`,
-          intent: 'RESULT_REPORT',  // 不触发对方 AI 自动回复(对方靠 IdleLoop 拾取新 todo)
+          toPersonId: null,
+          content: `已把子任务「${action.title}」派给 @${target.name} 处理(过程在我和他的私聊里). 完成后我再回这里汇总.`,
+          intent: 'RESULT_REPORT',  // 不触发对方 AI 自动回复
           mentionedIds: [target.id],
           relayDepth: 0,
         })
         await this.store.touchChat(todo.chatId)
       } catch (err: any) {
-        this.logger.warn(`[Executor] delegate notify chat failed: ${err?.message}`)
+        this.logger.warn(`[Executor] delegate notify parent chat failed: ${err?.message}`)
       }
     }
 
-    this.logger.log(`[Executor] delegate from=${person.name} to=${target.name} subTodo=${sub.id} parent=${todo.id}`)
-    return `Delegated "${action.title}" to ${target.name} (subtodo=${sub.id})`
+    this.logger.log(`[Executor] delegate from=${person.name} to=${target.name} subTodo=${sub.id} parent=${todo.id} collabChat=${collabChat.id}`)
+    return `Delegated "${action.title}" to ${target.name} (subtodo=${sub.id}, collab chat opened: ${collabChat.id})`
   }
 
   /**
@@ -1318,6 +1355,18 @@ export class ExecutorService {
       status,
       completedAt: status === 'done' ? new Date() : null,
     })
+
+    // 子任务非正常结束时也要释放父任务, 否则 PM 的 task 会永远卡在
+    // waiting_for_subtasks. 父被 unblock 后回到 pending, 由 IdleLoop 拾起,
+    // PM 再决定换人 / 自己干 / cancel.
+    if (status === 'deferred') {
+      const todo = await this.store.findTodoById(todoId).catch(() => null)
+      if (todo?.parentTodoId) {
+        await this.unblockParentIfReady(todo.parentTodoId, todoId).catch(err => {
+          this.logger.warn(`[Executor] unblockParent on deferred failed: ${err?.message}`)
+        })
+      }
+    }
   }
 
   /** 加载与委派者最近 10 条消息作为上下文 */
