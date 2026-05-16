@@ -108,6 +108,9 @@ export abstract class IStore {
     waitingForTodoIds?: string
     blockedReason?: string | null
     blockedDetail?: string | null
+    // 协作群聊: 第二次委派时把已有兄弟子任务从直聊迁到群聊
+    chatId?: string | null
+    sessionId?: string | null
   }): Promise<DbTodo>
 
   // ── Person Activity (Worker Engine) ───────────────────────────────────────
@@ -187,6 +190,11 @@ export abstract class IStore {
   abstract findDirectChat(personAId: string, personBId: string): Promise<DbChat | null>
   abstract createChat(input: CreateChatInput): Promise<DbChatWithDetails>
   abstract findChat(id: string): Promise<DbChatWithDetails | null>
+  /**
+   * 协作群聊查找 (按约定 name='_coord:<parentTodoId>' 标识).
+   * 委派 ≥2 个受派人时, 用这个查/创群把 PM + 所有受派人放一起.
+   */
+  abstract findCoordinationGroupChat(parentTodoId: string): Promise<DbChatWithDetails | null>
   abstract listChats(personId?: string): Promise<DbChatWithDetails[]>
   abstract updateChat(id: string, data: { name?: string }): Promise<DbChat>
   abstract addChatParticipant(chatId: string, personId: string, role?: string): Promise<DbChatParticipant>
