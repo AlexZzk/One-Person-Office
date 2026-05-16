@@ -517,9 +517,13 @@
         <el-form-item label="类型">
           <el-radio-group v-model="createRepoForm.kind">
             <el-radio-button label="project">项目仓</el-radio-button>
+            <el-radio-button label="docs">文档仓</el-radio-button>
             <el-radio-button label="standard">标准库</el-radio-button>
           </el-radio-group>
-          <div class="form-help-text">标准库可被多个项目复用；项目仓也允许复用但通常用于一次性场景。</div>
+          <div class="form-help-text">
+            项目仓：代码 / 资源；文档仓：纯文档项目, 或多角色项目里 PM/设计/规格文档独立的仓；
+            标准库：公司级跨项目复用. 三者机制完全一致, 仅分类不同.
+          </div>
         </el-form-item>
         <el-form-item label="默认分支">
           <el-input v-model="createRepoForm.defaultBranch" placeholder="main" />
@@ -1109,7 +1113,7 @@ const creatingRepo     = ref(false)
 const createRepoForm   = ref({
   name: '',
   description: '',
-  kind: 'project' as 'standard' | 'project',
+  kind: 'project' as 'standard' | 'project' | 'docs',
   defaultBranch: 'main',
   sourceType: 'empty' as 'empty' | 'git-url',
   gitUrl: '',
@@ -1989,11 +1993,12 @@ async function handleDeleteRepo(r: CodeRepoDTO) {
 }
 
 const REPO_KIND_LABEL: Record<string, string> = {
-  standard: '标准库', project: '项目仓', archive: '归档仓',
+  standard: '标准库', project: '项目仓', docs: '文档仓', archive: '归档仓',
 }
 function repoKindLabel(k: string) { return REPO_KIND_LABEL[k] ?? k }
 function repoKindType(k: string): 'success' | 'primary' | 'info' | 'warning' {
   if (k === 'standard') return 'success'
+  if (k === 'docs')     return 'warning'
   if (k === 'archive')  return 'info'
   return 'primary'
 }

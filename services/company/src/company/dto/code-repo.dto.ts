@@ -18,8 +18,8 @@ export class CreateCodeRepoDto {
   @IsOptional() @IsString()
   description?: string
 
-  @IsOptional() @IsIn(['standard', 'project'])
-  kind?: 'standard' | 'project'   // 'archive' 仅系统内部使用,不允许 API 直接创建
+  @IsOptional() @IsIn(['standard', 'project', 'docs'])
+  kind?: 'standard' | 'project' | 'docs'   // 'archive' 仅系统内部使用,不允许 API 直接创建
 
   @IsOptional() @IsString()
   defaultBranch?: string   // 默认 "main"
@@ -36,7 +36,7 @@ export class CreateCodeRepoDto {
 export class UpdateCodeRepoDto {
   @IsOptional() @IsString() name?: string
   @IsOptional() @IsString() description?: string
-  @IsOptional() @IsIn(['standard', 'project']) kind?: 'standard' | 'project'
+  @IsOptional() @IsIn(['standard', 'project', 'docs']) kind?: 'standard' | 'project' | 'docs'
   @IsOptional() @IsString() defaultBranch?: string
   @IsOptional() @IsIn(['active', 'archived']) status?: 'active' | 'archived'
 }

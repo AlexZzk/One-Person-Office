@@ -673,7 +673,10 @@ model CodeRepo {
   companyId         String
   name              String   // slug-friendly, 每公司内唯一
   description       String?
-  /// "standard" = 公司标准库, "project" = 项目专属一次性仓, "archive" = 项目自动配套的归档仓
+  /// "standard" = 公司标准库, "project" = 项目专属一次性仓 (代码),
+  /// "docs" = 文档仓 (纯文档项目或多角色项目里 PM/设计/规格文档单独的仓),
+  /// "archive" = 项目自动配套的归档仓
+  /// 注: 所有 kind 在 worker-engine / PR 流程里行为一致, 仅 UI 分组 / 标签不同.
   kind              String   @default("project")
   bareRepoPath      String   // {workspaceRoot}/share/repos/{name}/
   defaultBranch     String   @default("main")
