@@ -30,7 +30,18 @@ export class PersonService {
       values: JSON.stringify(dto.soul.values),
       communicationStyle: dto.soul.communicationStyle,
       cognition: dto.cognition
-        ? { personId: '', mode: dto.cognition.mode ?? 'LLM', llmProvider: dto.cognition.provider, llmModel: dto.cognition.model, llmToken: dto.cognition.token, ruleConfig: dto.cognition.ruleEngine }
+        ? {
+            personId: '',
+            mode: dto.cognition.mode ?? 'LLM',
+            llmProvider: dto.cognition.provider,
+            llmModel: dto.cognition.model,
+            llmToken: dto.cognition.token,
+            ruleConfig: dto.cognition.ruleEngine,
+            ...(dto.cognition.customBaseUrl !== undefined && { customBaseUrl: dto.cognition.customBaseUrl }),
+            ...(dto.cognition.customAuthToken !== undefined && { customAuthToken: dto.cognition.customAuthToken }),
+            ...(dto.cognition.customSkipSsl !== undefined && { customSkipSsl: dto.cognition.customSkipSsl }),
+            ...(dto.cognition.customBypassProxy !== undefined && { customBypassProxy: dto.cognition.customBypassProxy }),
+          }
         : undefined,
     })
     return toPersonDto(person)
@@ -66,8 +77,23 @@ export class PersonService {
       },
       dto.cognition
         ? {
-            create: { personId: id, mode: dto.cognition.mode ?? 'LLM', llmProvider: dto.cognition.provider, llmModel: dto.cognition.model, llmToken: dto.cognition.token, ruleConfig: dto.cognition.ruleEngine },
-            update: { mode: dto.cognition.mode, llmProvider: dto.cognition.provider, llmModel: dto.cognition.model, llmToken: dto.cognition.token, ruleConfig: dto.cognition.ruleEngine },
+            create: {
+              personId: id, mode: dto.cognition.mode ?? 'LLM',
+              llmProvider: dto.cognition.provider, llmModel: dto.cognition.model,
+              llmToken: dto.cognition.token, ruleConfig: dto.cognition.ruleEngine,
+              ...(dto.cognition.customBaseUrl !== undefined && { customBaseUrl: dto.cognition.customBaseUrl }),
+              ...(dto.cognition.customAuthToken !== undefined && { customAuthToken: dto.cognition.customAuthToken }),
+              ...(dto.cognition.customSkipSsl !== undefined && { customSkipSsl: dto.cognition.customSkipSsl }),
+              ...(dto.cognition.customBypassProxy !== undefined && { customBypassProxy: dto.cognition.customBypassProxy }),
+            },
+            update: {
+              mode: dto.cognition.mode, llmProvider: dto.cognition.provider, llmModel: dto.cognition.model,
+              llmToken: dto.cognition.token, ruleConfig: dto.cognition.ruleEngine,
+              ...(dto.cognition.customBaseUrl !== undefined && { customBaseUrl: dto.cognition.customBaseUrl }),
+              ...(dto.cognition.customAuthToken !== undefined && { customAuthToken: dto.cognition.customAuthToken }),
+              ...(dto.cognition.customSkipSsl !== undefined && { customSkipSsl: dto.cognition.customSkipSsl }),
+              ...(dto.cognition.customBypassProxy !== undefined && { customBypassProxy: dto.cognition.customBypassProxy }),
+            },
           }
         : undefined,
     )

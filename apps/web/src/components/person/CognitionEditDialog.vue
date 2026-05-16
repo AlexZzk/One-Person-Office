@@ -37,7 +37,37 @@
         </div>
       </div>
 
-      <!-- ② 主对话模型（仅独立模型时显示） -->
+      <!-- ②a 选公司模型 (modelSource = company) -->
+      <template v-if="form.modelSource === 'company'">
+        <div class="section-title" style="margin-top: var(--space-5)">选择公司配置</div>
+        <el-form-item label="所属公司">
+          <el-select v-model="form.companyIdForLLM" placeholder="选公司" filterable style="width:100%"
+            :disabled="!availableCompanies.length">
+            <el-option v-for="c in availableCompanies" :key="c.id" :value="c.id" :label="c.name" />
+          </el-select>
+          <div v-if="!availableCompanies.length" class="field-hint" style="color: var(--el-color-warning)">
+            此 Person 暂未加入任何公司, 无法使用公司模型. 先在公司里添加为成员.
+          </div>
+        </el-form-item>
+        <el-form-item label="公司模型配置">
+          <el-select v-model="form.companyLlmConfigId" placeholder="选一条公司模型" filterable
+            :disabled="!form.companyIdForLLM || !companyLLMConfigs.length"
+            style="width:100%">
+            <el-option v-for="cfg in companyLLMConfigs" :key="cfg.id" :value="cfg.id"
+              :label="`${cfg.label} (${cfg.provider} · ${cfg.model})`" />
+          </el-select>
+          <div v-if="form.companyIdForLLM && !companyLLMConfigs.length" class="field-hint"
+            style="color: var(--el-color-warning)">
+            该公司还没配置 LLM. 前往「公司详情 → 模型配置」tab 添加.
+          </div>
+          <div v-else-if="form.companyLlmConfigId && selectedCompanyLLMConfig" class="field-hint">
+            ✓ 将使用 {{ selectedCompanyLLMConfig.label }} · {{ selectedCompanyLLMConfig.model }};
+            Token / Base URL 由公司侧统一管理.
+          </div>
+        </el-form-item>
+      </template>
+
+      <!-- ②b 主对话模型（仅独立模型时显示） -->
       <template v-if="form.modelSource === 'personal'">
       <div class="section-title" style="margin-top: var(--space-5)">主对话模型</div>
 
@@ -271,10 +301,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { SuccessFilled, ArrowRight } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as personsApi from '@/api/persons'
+import { listCompanyLLMConfigs, type CompanyLLMConfigDTO } from '@/api/llm-configs'
 import type { PersonDTO } from '@claw/shared'
 
 const props = defineProps<{ modelValue: boolean; person: PersonDTO }>()
@@ -315,6 +346,9 @@ const embeddingProviders = [
 
 const form = ref({
   modelSource: 'personal' as 'personal' | 'company',
+  // M5.x: 选公司模型时记录的当前公司 + 选中的 LLMConfig id
+  companyIdForLLM: '' as string,
+  companyLlmConfigId: '' as string,
   provider: 'anthropic',
   model: '',
   token: '',
@@ -347,10 +381,60 @@ const watchModelPlaceholder = computed(() => {
   return map[form.value.watchProvider] ?? '模型名称'
 })
 
+// M5.x: 公司模型选择支持
+const availableCompanies = ref<Array<{ id: string; name: string }>>([])
+const companyLLMConfigs = ref<CompanyLLMConfigDTO[]>([])
+const selectedCompanyLLMConfig = computed(() =>
+  companyLLMConfigs.value.find(c => c.id === form.value.companyLlmConfigId) ?? null,
+)
+
+async function loadPersonCompanies() {
+  try {
+    const list = await personsApi.getPersonCompanies(props.person.id)
+    availableCompanies.value = list.map(c => ({ id: c.companyId, name: c.companyName }))
+    // 已选 companyLlmConfigId 时, 反查所属公司, 默认填上
+    if (form.value.companyLlmConfigId && !form.value.companyIdForLLM && availableCompanies.value.length) {
+      // 逐公司试找该 config 归属
+      for (const c of availableCompanies.value) {
+        const cfgs = await listCompanyLLMConfigs(c.id).catch(() => [])
+        if (cfgs.some(cfg => cfg.id === form.value.companyLlmConfigId)) {
+          form.value.companyIdForLLM = c.id
+          companyLLMConfigs.value = cfgs
+          return
+        }
+      }
+    }
+    // 若只有一家公司, 默认选中
+    if (!form.value.companyIdForLLM && availableCompanies.value.length === 1) {
+      form.value.companyIdForLLM = availableCompanies.value[0].id
+    }
+  } catch {
+    availableCompanies.value = []
+  }
+}
+
+watch(() => form.value.companyIdForLLM, async (cid) => {
+  if (!cid) {
+    companyLLMConfigs.value = []
+    return
+  }
+  try {
+    companyLLMConfigs.value = await listCompanyLLMConfigs(cid)
+    // 切换公司后如果旧 config 不在新公司里 → 清空
+    if (form.value.companyLlmConfigId && !companyLLMConfigs.value.find(c => c.id === form.value.companyLlmConfigId)) {
+      form.value.companyLlmConfigId = ''
+    }
+  } catch {
+    companyLLMConfigs.value = []
+  }
+})
+
 function loadCurrent() {
   const cog = props.person.cognition
   if (cog?.llm) {
     form.value.modelSource       = cog.modelSource ?? 'personal'
+    form.value.companyLlmConfigId = cog.companyLlmConfigId ?? ''
+    form.value.companyIdForLLM   = ''  // 由下面的 watch 根据 personCompanies 自动填
     form.value.provider          = cog.llm.provider || 'anthropic'
     form.value.model             = cog.llm.model || ''
     form.value.token             = ''
@@ -362,7 +446,8 @@ function loadCurrent() {
     form.value.customNoProxy     = cog.llm.noProxy ?? ''
   } else {
     form.value = {
-      modelSource: 'personal', provider: 'anthropic', model: '', token: '',
+      modelSource: 'personal', companyIdForLLM: '', companyLlmConfigId: '',
+      provider: 'anthropic', model: '', token: '',
       customBaseUrl: '', customModelAlias: '',
       customAuthToken: '',
       customSkipSsl: false, customBypassProxy: false, customNoProxy: '',
@@ -370,6 +455,7 @@ function loadCurrent() {
       embeddingProvider: 'openai', embeddingModel: '', embeddingToken: '', embeddingBaseUrl: '',
     }
   }
+  loadPersonCompanies()
 
   if (cog?.watchLLM) {
     watchMode.value          = 'custom'
@@ -392,11 +478,20 @@ function loadCurrent() {
 }
 
 async function handleSave() {
+  // M5.x: 选公司模型时, 必须先选定 companyLlmConfigId
+  if (form.value.modelSource === 'company') {
+    if (!form.value.companyLlmConfigId) {
+      ElMessage.warning('请选择一条公司模型配置')
+      return
+    }
+  }
   saving.value = true
   try {
     const payload: Record<string, unknown> = {
       mode: 'LLM',
       modelSource: form.value.modelSource,
+      // 切回 personal 时显式清空, 避免悬挂引用
+      companyLlmConfigId: form.value.modelSource === 'company' ? form.value.companyLlmConfigId : '',
       provider: form.value.provider,
       model: form.value.model,
     }

@@ -206,7 +206,10 @@ export interface PersonDTO {
 
 export interface CognitionInput {
   mode?: CognitionMode
-  modelSource?: ModelSource  // 'personal'（默认）| 'company'（E2+）
+  modelSource?: ModelSource  // 'personal'（默认）| 'company'
+
+  /** M5.x: modelSource='company' 时指向 CompanyLLMConfig.id; 切回 'personal' 应传 '' 显式清空 */
+  companyLlmConfigId?: string
 
   // 主对话模型
   provider?: string          // 'anthropic' | 'openai' | 'custom'
