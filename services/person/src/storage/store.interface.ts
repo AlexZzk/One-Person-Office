@@ -129,6 +129,9 @@ export abstract class IStore {
   abstract updateCompany(id: string, data: UpdateCompanyInput): Promise<DbCompany>
   abstract deleteCompany(id: string): Promise<void>
 
+  // M5.x: 公司共有 LLM 配置 (person-service 在聊天 / 反思 LLM 调用前用此解析)
+  abstract findCompanyLLMConfig(id: string): Promise<import('./types').DbCompanyLLMConfig | null>
+
   // ── CompanyMember ──────────────────────────────────────────────────────────
   abstract addMember(input: AddMemberInput): Promise<DbCompanyMember>
   abstract updateMember(id: string, data: { role?: string; title?: string; workspacePath?: string }): Promise<DbCompanyMember>

@@ -209,7 +209,11 @@ model Cognition {
   mode        String @default("LLM")       // "LLM" | "RULE"
   modelSource String @default("personal")  // "personal" | "company"
 
-  // 主对话模型(LLM 模式)
+  /// M5.x: 选 company 来源时指向 CompanyLLMConfig.id; personal 时为空.
+  /// 切换 modelSource='personal' 应清空此字段.
+  companyLlmConfigId String?
+
+  // 主对话模型(LLM 模式) — personal 来源时由这几个字段定义
   llmProvider      String?
   llmModel         String?
   llmToken         String?
@@ -497,9 +501,48 @@ model Company {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  members CompanyMember[]
+  members    CompanyMember[]
+  llmConfigs CompanyLLMConfig[]
 
   @@map("companies")
+}
+
+/// 公司共有 LLM 配置. 一个公司可配置多条 (例: Anthropic 主模型 + OpenAI 备用 + 内部网关).
+/// AI Person 的 Cognition.modelSource='company' 时, 通过 companyLlmConfigId 指向其中一条.
+model CompanyLLMConfig {
+  id        String   @id @default(cuid())
+  companyId String
+
+  /// 显示名 (例: "Claude Sonnet 4 (主用)"). 公司内唯一.
+  label     String
+  /// 与 Cognition.llmProvider 对齐: "anthropic" | "openai" | "custom"
+  provider  String
+  /// 模型名 (例: claude-sonnet-4-6, gpt-4o, 或 custom 别名)
+  model     String
+  /// API token (托管在公司侧, AI Person 引用时不会暴露给前端)
+  token     String?
+
+  // OpenAI 兼容 (provider='custom')
+  baseUrl     String?
+  authToken   String?
+  skipSsl     Boolean  @default(false)
+  bypassProxy Boolean  @default(false)
+  noProxy     String?
+
+  // 调用参数 (覆盖系统默认)
+  timeoutMs Int?
+  maxTokens Int?
+
+  /// 备注 / 用途说明 (供管理员看)
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, label])
+  @@index([companyId])
+  @@map("company_llm_configs")
 }
 
 model CompanyMember {

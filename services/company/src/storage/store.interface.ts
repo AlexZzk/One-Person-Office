@@ -343,4 +343,11 @@ export abstract class IStore {
   abstract findRequirements(filter: { companyId: string; projectId?: string | null; codeRepoId?: string; assigneePersonId?: string; status?: string }): Promise<import('./types').DbRequirement[]>
   abstract updateRequirement(id: string, patch: Partial<{ title: string; description: string | null; status: string; assigneePersonId: string | null; codeRepoId: string | null; projectId: string | null; completedAt: Date | null }>): Promise<import('./types').DbRequirement>
   abstract deleteRequirement(id: string): Promise<void>
+
+  // ─── M5.x: 公司共有 LLM 配置 (一个 company 可以挂多条, AI Person 引用) ──
+  abstract createCompanyLLMConfig(input: import('./types').CreateCompanyLLMConfigInput): Promise<import('./types').DbCompanyLLMConfig>
+  abstract findCompanyLLMConfig(id: string): Promise<import('./types').DbCompanyLLMConfig | null>
+  abstract findCompanyLLMConfigsByCompany(companyId: string): Promise<import('./types').DbCompanyLLMConfig[]>
+  abstract updateCompanyLLMConfig(id: string, patch: Partial<import('./types').UpdateCompanyLLMConfigPatch>): Promise<import('./types').DbCompanyLLMConfig>
+  abstract deleteCompanyLLMConfig(id: string): Promise<void>
 }

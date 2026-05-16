@@ -279,6 +279,10 @@ export class PrismaStore extends IStore {
     return this.db.requirement.findUnique({ where: { id } }) as any
   }
 
+  async findCompanyLLMConfig(id: string) {
+    return this.db.companyLLMConfig.findUnique({ where: { id } }) as any
+  }
+
   // ── CompanyMember ──────────────────────────────────────────────────────────
 
   async addMember(input: AddMemberInput): Promise<DbCompanyMember> {

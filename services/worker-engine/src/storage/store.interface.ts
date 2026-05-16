@@ -133,6 +133,9 @@ export abstract class IStore {
   abstract findProjectRepos(projectId: string): Promise<import('./types').DbProjectRepoLink[]>
   abstract findRequirement(id: string): Promise<import('./types').DbRequirement | null>
 
+  // M5.x: 公司共有 LLM 配置 (worker-engine 解析 cognition.modelSource='company' 时用)
+  abstract findCompanyLLMConfig(id: string): Promise<import('./types').DbCompanyLLMConfig | null>
+
   // ── CompanyMember ──────────────────────────────────────────────────────────
   abstract addMember(input: AddMemberInput): Promise<DbCompanyMember>
   abstract updateMember(id: string, data: { role?: string; title?: string; workspacePath?: string }): Promise<DbCompanyMember>

@@ -158,7 +158,9 @@ export interface EmbeddingConfig {
 
 export interface Cognition {
   mode: CognitionMode
-  modelSource: ModelSource   // 'personal'（独立） | 'company'（公司统一，E2+）
+  modelSource: ModelSource   // 'personal'（独立） | 'company'（公司统一）
+  /** M5.x: modelSource='company' 时指向 CompanyLLMConfig.id; 否则不存在. */
+  companyLlmConfigId?: string
   llm?: LLMCognitionConfig   // mode === 'LLM' 时存在
   watchLLM?: WatchLLMConfig  // 独立审视模型配置（未设置则继承主模型）
   rule?: RuleCognitionConfig // mode === 'RULE' 时存在（E4+）

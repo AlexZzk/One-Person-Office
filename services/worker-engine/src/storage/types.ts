@@ -35,6 +35,8 @@ export type DbCognition = {
   updatedAt: Date
   mode: string
   modelSource: string
+  // M5.x: modelSource='company' 时指向 CompanyLLMConfig.id
+  companyLlmConfigId: string | null
   llmProvider: string | null
   llmModel: string | null
   llmToken: string | null
@@ -524,4 +526,22 @@ export type DbRequirement = {
   description: string | null
   status: string
   assigneePersonId: string | null
+}
+
+// ─── M5.x: 公司共有 LLM 配置 (worker-engine 只读) ────────────────────────────
+
+export type DbCompanyLLMConfig = {
+  id: string
+  companyId: string
+  label: string
+  provider: string
+  model: string
+  token: string | null
+  baseUrl: string | null
+  authToken: string | null
+  skipSsl: boolean
+  bypassProxy: boolean
+  noProxy: string | null
+  timeoutMs: number | null
+  maxTokens: number | null
 }

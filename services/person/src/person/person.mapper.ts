@@ -26,6 +26,7 @@ export function toCognitionDto(c: DbCognition): CognitionDto {
     const result: CognitionDto = {
       mode: 'LLM',
       modelSource,
+      ...(c.companyLlmConfigId && { companyLlmConfigId: c.companyLlmConfigId }),
       llm: {
         provider: c.llmProvider ?? '',
         model: c.llmModel ?? '',

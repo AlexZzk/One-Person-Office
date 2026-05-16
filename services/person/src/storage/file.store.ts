@@ -323,6 +323,11 @@ export class FileStore extends IStore {
     return { ...c, members }
   }
 
+  async findCompanyLLMConfig(id: string) {
+    const all = (this.data as any).companyLLMConfigs ?? {}
+    return all[id] ?? null
+  }
+
   async updateCompany(id: string, data: UpdateCompanyInput): Promise<DbCompany> {
     const c = this.data.companies[id]
     Object.assign(c, { ...data, updatedAt: this.now() })

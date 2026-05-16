@@ -1197,4 +1197,45 @@ export class FileStore extends IStore {
     delete slot[id]
     this.save()
   }
+
+  // ─── M5.x: 公司共有 LLM 配置 (file.store 走简易 JSON map) ──────────────
+
+  async createCompanyLLMConfig(input: any) {
+    const slot = ((this.data as any).companyLLMConfigs ??= {})
+    const id = this.id()
+    const row = {
+      id, companyId: input.companyId, label: input.label, provider: input.provider, model: input.model,
+      token: input.token ?? null, baseUrl: input.baseUrl ?? null, authToken: input.authToken ?? null,
+      skipSsl: input.skipSsl ?? false, bypassProxy: input.bypassProxy ?? false, noProxy: input.noProxy ?? null,
+      timeoutMs: input.timeoutMs ?? null, maxTokens: input.maxTokens ?? null, notes: input.notes ?? null,
+      createdAt: this.now(), updatedAt: this.now(),
+    }
+    slot[id] = row
+    this.save()
+    return row
+  }
+
+  async findCompanyLLMConfig(id: string) {
+    return ((this.data as any).companyLLMConfigs ?? {})[id] ?? null
+  }
+
+  async findCompanyLLMConfigsByCompany(companyId: string) {
+    const all = (this.data as any).companyLLMConfigs ?? {}
+    return Object.values(all).filter((r: any) => r?.companyId === companyId) as any
+  }
+
+  async updateCompanyLLMConfig(id: string, patch: any) {
+    const slot = ((this.data as any).companyLLMConfigs ?? {})
+    const row = slot[id]
+    if (!row) throw new Error(`CompanyLLMConfig ${id} not found`)
+    Object.assign(row, patch, { updatedAt: this.now() })
+    this.save()
+    return row
+  }
+
+  async deleteCompanyLLMConfig(id: string) {
+    const slot = ((this.data as any).companyLLMConfigs ?? {})
+    delete slot[id]
+    this.save()
+  }
 }

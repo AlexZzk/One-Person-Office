@@ -246,6 +246,10 @@ export class PrismaStore extends IStore {
     return c as unknown as DbCompanyWithMembers | null
   }
 
+  async findCompanyLLMConfig(id: string) {
+    return this.db.companyLLMConfig.findUnique({ where: { id } }) as any
+  }
+
   async updateCompany(id: string, data: UpdateCompanyInput): Promise<DbCompany> {
     return this.db.company.update({
       where: { id },
@@ -615,6 +619,7 @@ export class PrismaStore extends IStore {
   private extraCognitionFields(src: Partial<CognitionCreateInput & CognitionUpdateInput>) {
     return {
       ...(src.modelSource !== undefined && { modelSource: src.modelSource }),
+      ...(src.companyLlmConfigId !== undefined && { companyLlmConfigId: src.companyLlmConfigId }),
       ...(src.customBaseUrl !== undefined && { customBaseUrl: src.customBaseUrl }),
       ...(src.customAuthToken !== undefined && { customAuthToken: src.customAuthToken }),
       ...(src.customModelAlias !== undefined && { customModelAlias: src.customModelAlias }),

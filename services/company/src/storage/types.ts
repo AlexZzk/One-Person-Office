@@ -575,3 +575,55 @@ export interface CreateProjectInput {
   description?: string
   createdByPersonId: string
 }
+
+// ─── M5.x: 公司共有 LLM 配置 ──────────────────────────────────────────────────
+
+export type DbCompanyLLMConfig = {
+  id: string
+  companyId: string
+  label: string
+  provider: string             // "anthropic" | "openai" | "custom"
+  model: string
+  token: string | null
+  baseUrl: string | null
+  authToken: string | null
+  skipSsl: boolean
+  bypassProxy: boolean
+  noProxy: string | null
+  timeoutMs: number | null
+  maxTokens: number | null
+  notes: string | null
+  createdAt: Date
+  updatedAt: Date
+}
+
+export interface CreateCompanyLLMConfigInput {
+  companyId: string
+  label: string
+  provider: string
+  model: string
+  token?: string | null
+  baseUrl?: string | null
+  authToken?: string | null
+  skipSsl?: boolean
+  bypassProxy?: boolean
+  noProxy?: string | null
+  timeoutMs?: number | null
+  maxTokens?: number | null
+  notes?: string | null
+}
+
+export interface UpdateCompanyLLMConfigPatch {
+  label: string
+  provider: string
+  model: string
+  token: string | null
+  baseUrl: string | null
+  authToken: string | null
+  skipSsl: boolean
+  bypassProxy: boolean
+  noProxy: string | null
+  timeoutMs: number | null
+  maxTokens: number | null
+  notes: string | null
+}

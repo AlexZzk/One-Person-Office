@@ -360,6 +360,11 @@ export class FileStore extends IStore {
     return all[id] ?? null
   }
 
+  async findCompanyLLMConfig(id: string) {
+    const all = (this.data as any).companyLLMConfigs ?? {}
+    return all[id] ?? null
+  }
+
   // ── CompanyMember ──────────────────────────────────────────────────────────
 
   async addMember(input: AddMemberInput): Promise<DbCompanyMember> {
