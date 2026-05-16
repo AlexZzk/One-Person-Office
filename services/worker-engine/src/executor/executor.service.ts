@@ -1162,6 +1162,7 @@ export class ExecutorService {
         : `任务「${todo.title}」已完成。\n${result}`
 
       // ── 尝试定位原始 Chat（任务由哪个 Chat 触发的）
+      // 修复: session 隔离 — 必须用 todo.sessionId 而不是 ensureSession 取的"任意 active session"
       let targetChatId: string | null = null
       let sessionId: string | null = null
 
@@ -1172,7 +1173,7 @@ export class ExecutorService {
           const isParticipant = sourceChat.participants.some(p => p.personId === person.id)
           if (isParticipant) {
             targetChatId = sourceChat.id
-            sessionId = await this.ensureSession(sourceChat.id, person.id)
+            sessionId = await this.resolveTodoTargetSession(sourceChat.id, todo, person)
           }
         }
       }
@@ -1181,7 +1182,7 @@ export class ExecutorService {
       if (!targetChatId) {
         const chat = await this.findOrCreateDirectChat(person.id, todo.sourcePersonId)
         targetChatId = chat.id
-        sessionId = await this.ensureSession(chat.id, person.id)
+        sessionId = await this.resolveTodoTargetSession(chat.id, todo, person)
       }
 
       // targetChatId 经过上面两条路径后必然为 string（逻辑保证），TS 需要显式守卫
@@ -1229,7 +1230,7 @@ export class ExecutorService {
         const taskChat = await this.store.findChat(todo.chatId).catch(() => null)
         if (taskChat) {
           targetChatId = taskChat.id
-          sessionId = todo.sessionId ?? await this.ensureSession(taskChat.id, person.id)
+          sessionId = await this.resolveTodoTargetSession(taskChat.id, todo, person)
         }
       }
 
@@ -1240,7 +1241,7 @@ export class ExecutorService {
           const isParticipant = sourceChat.participants.some(p => p.personId === person.id)
           if (isParticipant) {
             targetChatId = sourceChat.id
-            sessionId = await this.ensureSession(sourceChat.id, person.id)
+            sessionId = await this.resolveTodoTargetSession(sourceChat.id, todo, person)
           }
         }
       }
@@ -1249,7 +1250,7 @@ export class ExecutorService {
       if (!targetChatId && todo.sourcePersonId) {
         const chat = await this.findOrCreateDirectChat(person.id, todo.sourcePersonId)
         targetChatId = chat.id
-        sessionId = await this.ensureSession(chat.id, person.id)
+        sessionId = await this.resolveTodoTargetSession(chat.id, todo, person)
       }
 
       if (!targetChatId) return
@@ -1425,6 +1426,34 @@ export class ExecutorService {
     }
     const s = await this.store.createChatSession({ chatId, topic: 'default', createdByPersonId })
     return s.id
+  }
+
+  /**
+   * 为 todo 完成 / 暂缓回报选定正确的 session.
+   *
+   * Session 是话题边界. 用户在 Session A 闲聊, 在 Session B 派任务,
+   * 任务完成时必须回到 Session B 通知, 不能跑去 A. 修复要点:
+   *   1. 若 todo.sessionId 有值且该 session 仍属于 targetChatId → 直接用 todo.sessionId
+   *      (不管该 session 是 active 还是已 closed; closed 也能写记录, 业务上视为
+   *      "这条任务回报属于那条已结束的话题")
+   *   2. 否则回退到 ensureSession (取最近 active, 或新建一个)
+   *
+   * 之前 bug: 完成回报直接调 ensureSession, 它只挑 active session, 与 todo
+   * 是哪个 session 派的无关 → 跨 session 串话.
+   */
+  private async resolveTodoTargetSession(
+    targetChatId: string,
+    todo: DbTodo,
+    person: DbPersonWithRelations,
+  ): Promise<string | null> {
+    if (todo.sessionId) {
+      // todo.chatId 与 targetChatId 一致时, sessionId 必属于该 chat
+      if (todo.chatId === targetChatId) return todo.sessionId
+      // 否则保险起见再核对 sessionId 是否归属 targetChatId
+      const sessions = await this.store.findChatSessions(targetChatId).catch(() => [])
+      if (sessions.some(s => s.id === todo.sessionId)) return todo.sessionId
+    }
+    return this.ensureSession(targetChatId, person.id)
   }
 
   /**
