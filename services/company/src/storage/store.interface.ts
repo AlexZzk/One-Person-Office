@@ -183,7 +183,7 @@ export abstract class IStore {
   abstract createProject(input: CreateProjectInput): Promise<DbProject>
   abstract findProjects(companyId: string, status?: string): Promise<DbProject[]>
   abstract findProject(id: string): Promise<DbProject | null>
-  abstract updateProject(id: string, data: { name?: string; description?: string; status?: string }): Promise<DbProject>
+  abstract updateProject(id: string, data: { name?: string; description?: string; status?: string; archiveTagName?: string | null }): Promise<DbProject>
   abstract deleteProject(id: string): Promise<void>
 
   // M0.5: ProjectDocument / PersonalProjectCopy / PersonalDocument 已删除

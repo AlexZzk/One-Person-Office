@@ -33,6 +33,9 @@ export interface ProjectDTO {
    * 后续可通过 listProjectFiles API 取实际值)。
    */
   documentCount: number
+  /** M5.3 Phase 5: 归档时打的 git tag (例: project/myapp/2026-05-16); active 项目无此字段 */
+  archiveTagName?: string
+  pmPersonId?: string
   createdAt: Date
   updatedAt: Date
 }

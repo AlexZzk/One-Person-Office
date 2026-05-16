@@ -856,8 +856,8 @@ export class PrismaStore extends IStore {
     return this.db.project.findUnique({ where: { id } }) as unknown as import('./types').DbProject | null
   }
 
-  async updateProject(id: string, data: { name?: string; description?: string; status?: string }): Promise<import('./types').DbProject> {
-    return this.db.project.update({ where: { id }, data }) as unknown as import('./types').DbProject
+  async updateProject(id: string, data: { name?: string; description?: string; status?: string; archiveTagName?: string | null }): Promise<import('./types').DbProject> {
+    return this.db.project.update({ where: { id }, data: data as any }) as unknown as import('./types').DbProject
   }
 
   async deleteProject(id: string): Promise<void> {

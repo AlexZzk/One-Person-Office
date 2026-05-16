@@ -941,7 +941,7 @@ export class FileStore extends IStore {
     return ((this.data as any).projects ?? {})[id] ?? null
   }
 
-  async updateProject(id: string, data: { name?: string; description?: string; status?: string }): Promise<import('./types').DbProject> {
+  async updateProject(id: string, data: { name?: string; description?: string; status?: string; archiveTagName?: string | null }): Promise<import('./types').DbProject> {
     const p = ((this.data as any).projects ?? {})[id]
     if (!p) throw new Error(`Project ${id} not found`)
     Object.assign(p, data, { updatedAt: this.now() })

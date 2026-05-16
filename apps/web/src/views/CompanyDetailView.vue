@@ -474,6 +474,11 @@
         <div v-if="archiveDetail.project.description" class="archive-meta-row">
           <span>描述：</span>{{ archiveDetail.project.description }}
         </div>
+        <div v-if="archiveDetail.project.archiveTagName" class="archive-meta-row">
+          <span>归档 git tag：</span>
+          <code class="archive-tag">{{ archiveDetail.project.archiveTagName }}</code>
+          <span class="archive-tag-hint">(已打在所有关联 CodeRepo 的 defaultBranch HEAD)</span>
+        </div>
 
         <p class="archive-section-title">聊天 ({{ archiveDetail.chats.length }})</p>
         <div v-if="!archiveDetail.chats.length" class="archive-empty">无聊天记录</div>
@@ -2508,6 +2513,15 @@ watch(activeMainTab, (tab) => {
   margin: 4px 0;
   color: var(--color-text-secondary);
 }
+.archive-tag {
+  font-family: 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  background: var(--color-bg-secondary);
+  padding: 1px 6px; border-radius: 3px;
+  color: var(--color-text-primary);
+}
+.archive-tag-hint { color: var(--color-text-tertiary); font-size: 11px; margin-left: 6px; }
+
 .archive-empty {
   color: var(--color-text-tertiary);
   font-size: 12px;
