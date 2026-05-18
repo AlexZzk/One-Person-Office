@@ -35,6 +35,10 @@
                 {{ company.memberCount }} 人
               </el-tag>
             </div>
+            <el-button size="small" style="margin-top: 10px" type="primary" plain
+              @click="$router.push(`/companies/${company.id}/office`)">
+              🏢 进入虚拟办公室
+            </el-button>
           </div>
         </div>
 

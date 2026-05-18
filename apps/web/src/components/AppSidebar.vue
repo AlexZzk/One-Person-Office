@@ -91,10 +91,6 @@ const navGroups = computed<Array<{ label: string; items: NavItem[] }>>(() => [
     label: '即将推出',
     items: [
       {
-        path: '/office', label: '虚拟办公室', icon: ChatDotRound,
-        disabled: true, badge: { text: '计划中', type: 'warning' as const },
-      },
-      {
         path: '/analytics', label: '数据分析', icon: DataAnalysis,
         disabled: true, badge: { text: '计划中', type: 'warning' as const },
       },
