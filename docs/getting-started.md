@@ -107,6 +107,9 @@ pnpm dev:gateway
 
 # 终端 5 — 前端 UI（:3000）
 pnpm dev:web
+
+# 终端 6 — 虚拟办公室（:8084，可选；不启动只是 /companies/:id/office 页面显示离线）
+pnpm dev:office
 ```
 
 ---
@@ -130,22 +133,27 @@ pnpm dev:gateway
 
 # 终端 5 — 前端 UI（:3000）
 pnpm dev:web
+
+# 终端 6 — 虚拟办公室（:8084，可选；锦上添花模块，挂了主应用照常用）
+pnpm dev:office
 ```
 
 ---
 
-**启动顺序说明**：先启动 Person / Company / Worker，再启动 Gateway，最后启动前端。
+**启动顺序说明**：先启动 Person / Company / Worker，再启动 Gateway，最后启动前端。虚拟办公室 (`dev:office`) 顺序无关，随时启停。
 
 启动成功后的终端输出示例：
 
 ```
-[person-service]  running on port 8081
-[company-service] Running on :8083
-[worker-engine]   running on port 8082
-[gateway-service] running on port 8080
-  → person-service:  http://localhost:8081
-  → company-service: http://localhost:8083
-  → worker-engine:   http://localhost:8082
+[person-service]          running on port 8081
+[company-service]         Running on :8083
+[worker-engine]           running on port 8082
+[virtual-office-service]  Running on :8084
+[gateway-service]         running on port 8080
+  → person-service:        http://localhost:8081
+  → company-service:       http://localhost:8083
+  → worker-engine:         http://localhost:8082
+  → virtual-office-service:http://localhost:8084
 ➜  Local:   http://localhost:3000/
 ```
 
@@ -347,6 +355,7 @@ Gateway（:8080）— 反向代理路由层
     ├── /persons  /chats  /tools  → Person 服务（:8081）
     ├── /companies               → Company 服务（:8083）
     ├── /workers                 → Worker Engine（:8082，后台调度）
+    ├── /office                  → Virtual Office（:8084，可选 / 锦上添花）
     └── /health                  → Gateway 自身健康检查
     │
     ├── Person 服务（:8081）
@@ -358,14 +367,20 @@ Gateway（:8080）— 反向代理路由层
     ├── Company 服务（:8083）
     │       └── P1: 公司 / 成员 / 工作空间 / 项目管理
     │
-    └── Worker Engine（:8082，后台，无前端直接调用）
-            └── 每 30s 扫描 idle AI Person → 派发 Todo 自主执行
+    ├── Worker Engine（:8082，后台，无前端直接调用）
+    │       └── 每 30s 扫描 idle AI Person → 派发 Todo 自主执行
+    │
+    └── Virtual Office（:8084，可选）— 独立失败模块
+            ├── 只读上游 Person /chats + Company /dashboard 合成实时 snapshot
+            ├── 不接 Prisma；OfficeConfig 存 services/virtual-office/data/
+            └── 启停不影响其他服务；网页 /companies/:id/office 离线时显示占位
     │
     ▼  (可选)
 PostgreSQL（:5432）+ pgvector
 ```
 
-**日常开发需启动 4 个进程**：`dev:person:file` + `dev:company` + `dev:gateway` + `dev:web`
+**日常开发最少启动 4 个进程**：`dev:person:file` + `dev:company` + `dev:gateway` + `dev:web`
+**加 +1 看虚拟办公室**：`dev:office`（可后启可不启）
 
 不需要：Docker（可选）、Redis（E4+）、PostgreSQL（文件模式下不需要）
 
@@ -389,9 +404,14 @@ pnpm dev:worker:file     # Worker Engine（文件，:8082）
 # ── 通用 ───────────────────────────────────────────────────
 pnpm dev:gateway         # Gateway（:8080，两种模式通用）
 pnpm dev:web             # 前端 UI（:3000）
+
+# ── 可选模块 ───────────────────────────────────────────────
+pnpm dev:office          # 虚拟办公室（:8084，挂了主应用照常用; 无文件模式区分,
+                         # 它本身就是 file-based 配置, 不依赖主数据库）
 ```
 
-> 推荐启动顺序：person → company → (worker) → gateway → web
+> 推荐启动顺序：person → company → (worker) → gateway → web → (office)
+> 虚拟办公室顺序无关；先启后启或不启都行。
 
 ### 数据库
 
@@ -547,6 +567,7 @@ pnpm db:push
 | **8081** | Person 服务（NestJS） | ✅ 可用 | /persons /chats /tools（通过 Gateway 访问） |
 | **8083** | Company 服务（NestJS） | ✅ 可用 | /companies（通过 Gateway 访问） |
 | **8082** | Worker Engine（NestJS） | ✅ 可用 | 后台调度，/workers（通过 Gateway 访问） |
+| **8084** | Virtual Office（NestJS） | ✅ 可用（**可选**） | /office 虚拟办公室；锦上添花模块，挂了主应用照常用 |
 | **5432** | PostgreSQL | 🔜 可选 | 启用数据库时需要 |
 | **6379** | Redis | 🔜 E4+ | 任务队列 |
 
@@ -564,9 +585,17 @@ STORAGE_ADAPTER=file        # 文件存储模式（无需数据库）
 DATABASE_URL=postgresql://clawoffice:password@localhost:5432/clawoffice
 
 # 各服务端口（可选，有默认值）
-PERSON_PORT=8081
 GATEWAY_PORT=8080
+EMPLOYEE_PORT=8081          # Person 服务端口
 WORKER_ENGINE_PORT=8082
+COMPANY_PORT=8083
+VIRTUAL_OFFICE_PORT=8084    # 虚拟办公室 (可选)
+
+# 服务间内部地址（Gateway 用来反向代理；容器化时换成容器名）
+PERSON_SERVICE_URL=http://localhost:8081
+WORKER_ENGINE_URL=http://localhost:8082
+COMPANY_SERVICE_URL=http://localhost:8083
+VIRTUAL_OFFICE_URL=http://localhost:8084
 ```
 
 首次安装复制模板：

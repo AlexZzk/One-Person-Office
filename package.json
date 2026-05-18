@@ -12,6 +12,7 @@
     "dev:company:file": "cross-env STORAGE_ADAPTER=file pnpm --filter @claw/company-service dev",
     "dev:worker": "pnpm --filter @claw/worker-engine dev",
     "dev:worker:file": "cross-env STORAGE_ADAPTER=file pnpm --filter @claw/worker-engine dev",
+    "dev:office": "pnpm --filter @claw/virtual-office-service dev",
     "dev:web": "pnpm --filter @claw/web dev",
     "infra:up": "docker compose -f infra/docker-compose.yml up -d",
     "infra:down": "docker compose -f infra/docker-compose.yml down",
