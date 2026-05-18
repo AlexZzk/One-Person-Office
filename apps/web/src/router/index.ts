@@ -48,6 +48,13 @@ const router = createRouter({
           component: () => import('@/views/CompanyDetailView.vue'),
         },
         {
+          // 虚拟办公室独立模块: 路由懒加载 + 顶层 ErrorBoundary; 即使整个
+          // VirtualOffice 目录被删, 主应用照常运行 (route 不存在只是 404)
+          path: 'companies/:id/office',
+          name: 'CompanyVirtualOffice',
+          component: () => import('@/views/VirtualOffice/VirtualOfficeView.vue'),
+        },
+        {
           path: 'tools',
           name: 'Tools',
           component: () => import('@/views/ToolsView.vue'),

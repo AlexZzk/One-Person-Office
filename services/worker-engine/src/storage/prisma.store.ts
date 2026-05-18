@@ -512,8 +512,9 @@ export class PrismaStore extends IStore {
   }
 
   async findCoordinationGroupChat(parentTodoId: string): Promise<DbChatWithDetails | null> {
+    // name 形如 '_coord:<parentTodoId>|<标题截断>', 前缀匹配查回
     const chat = await this.db.chat.findFirst({
-      where: { type: 'group', name: `_coord:${parentTodoId}` },
+      where: { type: 'group', name: { startsWith: `_coord:${parentTodoId}` } },
       include: this.CHAT_WITH_DETAILS,
     })
     return chat as unknown as DbChatWithDetails | null

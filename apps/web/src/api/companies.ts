@@ -335,8 +335,8 @@ export interface CodeRepoDTO {
 export interface CreateCodeRepoBody {
   name: string
   description?: string
-  /** API 只接受 standard / project; archive 是系统专属由 createProject 自动创建 */
-  kind?: 'standard' | 'project'
+  /** API 只接受 standard / project / docs; archive 是系统专属由 createProject 自动创建 */
+  kind?: 'standard' | 'project' | 'docs'
   defaultBranch?: string
   createdByPersonId: string
   source?: { type: 'empty' } | { type: 'git-url'; url: string }
@@ -350,7 +350,7 @@ export function createCodeRepo(companyId: string, body: CreateCodeRepoBody) {
   return client.post<CodeRepoDTO>(`/companies/${companyId}/code-repos`, body).then((r) => r.data)
 }
 
-export function updateCodeRepo(companyId: string, repoId: string, patch: Partial<{ name: string; description: string | null; kind: 'standard' | 'project'; defaultBranch: string; status: CodeRepoStatus }>) {
+export function updateCodeRepo(companyId: string, repoId: string, patch: Partial<{ name: string; description: string | null; kind: 'standard' | 'project' | 'docs'; defaultBranch: string; status: CodeRepoStatus }>) {
   return client.patch<CodeRepoDTO>(`/companies/${companyId}/code-repos/${repoId}`, patch).then((r) => r.data)
 }
 

@@ -38,6 +38,7 @@ async function bootstrap() {
     'http://localhost:8081'
   const companyUrl = process.env.COMPANY_SERVICE_URL ?? 'http://localhost:8083'
   const workerUrl = process.env.WORKER_ENGINE_URL ?? 'http://localhost:8082'
+  const virtualOfficeUrl = process.env.VIRTUAL_OFFICE_URL ?? 'http://localhost:8084'
 
   const expressApp = app.getHttpAdapter().getInstance()
 
@@ -105,13 +106,16 @@ async function bootstrap() {
   expressApp.use(makeProxy(personUrl, 'person-service', ['/persons', '/chats', '/tools']))
   expressApp.use(makeProxy(companyUrl, 'company-service', ['/companies']))
   expressApp.use(makeProxy(workerUrl, 'worker-engine', ['/workers']))
+  // virtual-office 独立服务; 不可达时 http-proxy 自己返回 502, 不影响主应用
+  expressApp.use(makeProxy(virtualOfficeUrl, 'virtual-office-service', ['/office']))
 
   const port = process.env.GATEWAY_PORT ?? 8080
   await app.listen(port)
   console.log(`[gateway-service] running on port ${port}`)
-  console.log(`  → person-service:  ${personUrl}`)
-  console.log(`  → company-service: ${companyUrl}`)
-  console.log(`  → worker-engine:   ${workerUrl}`)
+  console.log(`  → person-service:        ${personUrl}`)
+  console.log(`  → company-service:       ${companyUrl}`)
+  console.log(`  → worker-engine:         ${workerUrl}`)
+  console.log(`  → virtual-office-service:${virtualOfficeUrl}`)
 }
 
 bootstrap()

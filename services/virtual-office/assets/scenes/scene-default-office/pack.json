@@ -1,0 +1,89 @@
+{
+  "id": "scene-default-office",
+  "kind": "scene",
+  "name": "默认办公室",
+  "version": "1.0.0",
+  "creator": "claw-internal",
+  "license": "CC0",
+  "sourceCredit": "Hand-drawn SVG placeholder; replace with OpenGameArt pixel pack later (see roadmap M5+).",
+  "background": "background.svg",
+  "preview": "background.svg",
+  "layout": {
+    "width": 1280,
+    "height": 800,
+    "tileSize": 32,
+    "rooms": [
+      {
+        "id": "open-area",
+        "kind": "work-area",
+        "label": "办公区",
+        "bounds": { "x": 32, "y": 32, "w": 1216, "h": 416 }
+      },
+      {
+        "id": "meeting-a",
+        "kind": "meeting",
+        "label": "会议室 A",
+        "bounds": { "x": 32, "y": 480, "w": 380, "h": 288 },
+        "capacity": 6
+      },
+      {
+        "id": "meeting-b",
+        "kind": "meeting",
+        "label": "会议室 B",
+        "bounds": { "x": 450, "y": 480, "w": 380, "h": 288 },
+        "capacity": 6
+      },
+      {
+        "id": "tea-room",
+        "kind": "tea-room",
+        "label": "茶水间",
+        "bounds": { "x": 868, "y": 480, "w": 380, "h": 288 }
+      }
+    ],
+    "anchors": [
+      { "id": "desk-1",  "kind": "desk", "x": 128,  "y": 128 },
+      { "id": "desk-2",  "kind": "desk", "x": 256,  "y": 128 },
+      { "id": "desk-3",  "kind": "desk", "x": 384,  "y": 128 },
+      { "id": "desk-4",  "kind": "desk", "x": 512,  "y": 128 },
+      { "id": "desk-5",  "kind": "desk", "x": 640,  "y": 128 },
+      { "id": "desk-6",  "kind": "desk", "x": 768,  "y": 128 },
+      { "id": "desk-7",  "kind": "desk", "x": 896,  "y": 128 },
+      { "id": "desk-8",  "kind": "desk", "x": 1024, "y": 128 },
+      { "id": "desk-9",  "kind": "desk", "x": 1152, "y": 128 },
+      { "id": "desk-10", "kind": "desk", "x": 128,  "y": 288 },
+      { "id": "desk-11", "kind": "desk", "x": 256,  "y": 288 },
+      { "id": "desk-12", "kind": "desk", "x": 384,  "y": 288 },
+      { "id": "desk-13", "kind": "desk", "x": 512,  "y": 288 },
+      { "id": "desk-14", "kind": "desk", "x": 640,  "y": 288 },
+      { "id": "desk-15", "kind": "desk", "x": 768,  "y": 288 },
+      { "id": "desk-16", "kind": "desk", "x": 896,  "y": 288 },
+      { "id": "desk-17", "kind": "desk", "x": 1024, "y": 288 },
+      { "id": "desk-18", "kind": "desk", "x": 1152, "y": 288 },
+
+      { "id": "meeting-a-seat-1", "kind": "meeting-seat", "roomId": "meeting-a", "x": 122, "y": 600 },
+      { "id": "meeting-a-seat-2", "kind": "meeting-seat", "roomId": "meeting-a", "x": 192, "y": 600 },
+      { "id": "meeting-a-seat-3", "kind": "meeting-seat", "roomId": "meeting-a", "x": 262, "y": 600 },
+      { "id": "meeting-a-seat-4", "kind": "meeting-seat", "roomId": "meeting-a", "x": 332, "y": 600 },
+      { "id": "meeting-a-seat-5", "kind": "meeting-seat", "roomId": "meeting-a", "x": 157, "y": 680 },
+      { "id": "meeting-a-seat-6", "kind": "meeting-seat", "roomId": "meeting-a", "x": 297, "y": 680 },
+
+      { "id": "meeting-b-seat-1", "kind": "meeting-seat", "roomId": "meeting-b", "x": 540, "y": 600 },
+      { "id": "meeting-b-seat-2", "kind": "meeting-seat", "roomId": "meeting-b", "x": 610, "y": 600 },
+      { "id": "meeting-b-seat-3", "kind": "meeting-seat", "roomId": "meeting-b", "x": 680, "y": 600 },
+      { "id": "meeting-b-seat-4", "kind": "meeting-seat", "roomId": "meeting-b", "x": 750, "y": 600 },
+      { "id": "meeting-b-seat-5", "kind": "meeting-seat", "roomId": "meeting-b", "x": 575, "y": 680 },
+      { "id": "meeting-b-seat-6", "kind": "meeting-seat", "roomId": "meeting-b", "x": 715, "y": 680 },
+
+      { "id": "wander-1", "kind": "walk-point", "x": 600, "y": 460 },
+      { "id": "wander-2", "kind": "walk-point", "x": 900, "y": 460 },
+      { "id": "tea-1",    "kind": "walk-point", "x": 1058, "y": 624 }
+    ]
+  },
+  "ownership": {
+    "owner": null,
+    "tradable": true,
+    "chain": null,
+    "contractAddress": null,
+    "tokenId": null
+  }
+}

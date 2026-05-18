@@ -951,15 +951,161 @@ export class CompanyService {
     await this.assertExists(companyId)
     await this.assertProjectBelongsToCompany(companyId, projectId)
     const before = await this.store.findProject(projectId).catch(() => null)
-    const updated = await this.store.updateProject(projectId, { name: dto.name, description: dto.description, status: dto.status })
+    let updated = await this.store.updateProject(projectId, { name: dto.name, description: dto.description, status: dto.status })
 
-    // M3.3: 项目首次归档时触发跨需求反思。失败静默,不回滚业务变更。
+    // M5.3 Phase 5: 项目首次归档 → 自动打 git tag + 写 cross-repo manifest
+    //   - 给每个关联 CodeRepo 在其 defaultBranch HEAD 打标签 'project/<slug>/<YYYY-MM-DD>'
+    //   - 生成 project-level manifest 列出所有 repo 的 taggedSha / 需求清单 / merged PR 清单
+    //   - 把 archiveTagName 回写到 Project.archiveTagName
+    //   失败容忍: tag 失败仅记 warn (例如重复打标签), manifest 失败仅记 warn, 归档主路径不回滚.
+    let archiveTagName: string | null = null
+    if (dto.status === 'archived' && before?.status !== 'archived') {
+      try {
+        const { tagName, manifestPath } = await this.archiveProjectAssets(companyId, updated)
+        archiveTagName = tagName
+        if (tagName) {
+          updated = await this.store.updateProject(projectId, { archiveTagName: tagName } as any).catch(() => updated)
+        }
+        this.logger.log(`[M5.3 Phase 5] project ${projectId} archived: tag=${tagName} manifest=${manifestPath}`)
+      } catch (err: any) {
+        this.logger.warn(`[M5.3 Phase 5] archiveProjectAssets failed pid=${projectId}: ${err?.message ?? err}`)
+      }
+    }
+
+    // M3.3: 项目首次归档时触发跨需求反思. 失败静默, 不回滚业务变更.
     if (dto.status === 'archived' && before?.status !== 'archived') {
       void this.triggerProjectArchiveReflection(companyId, projectId)
         .catch(err => this.logger.warn(`[M3.3] project archive reflect failed pid=${projectId}: ${err?.message ?? err}`))
     }
 
-    return this.toProjectDto(updated, 0)
+    const dto2: any = this.toProjectDto(updated, 0)
+    if (archiveTagName) dto2.archiveTagName = archiveTagName
+    return dto2
+  }
+
+  /**
+   * M5.3 Phase 5: 项目归档 — 给所有关联 CodeRepo 打 tag, 写跨仓 manifest.
+   *
+   * Tag 格式: 'project/<sanitizedSlug>/<YYYY-MM-DD>' (UTC). 同一天多次归档同名会失败,
+   * 这里 try-catch 跳过, 第一次成功的 tag 为准.
+   *
+   * Manifest 路径: {workspaceRoot}/deliveries/{companyId}/project-{projectId}-archive.json
+   * 内容: project 元信息 + 各 codeRepo 的 (bareRepoPath / taggedSha / branch) +
+   *       requirement 摘要 + merged PR 摘要 + 生成时间.
+   *
+   * 返回: { tagName, manifestPath } — 任一可能为 null (失败 / 无 workspaceRoot).
+   */
+  private async archiveProjectAssets(
+    companyId: string,
+    project: import('../storage/types').DbProject,
+  ): Promise<{ tagName: string | null; manifestPath: string | null }> {
+    const root = await this.getCompanyWorkspaceRoot(companyId).catch(() => null)
+    if (!root) return { tagName: null, manifestPath: null }
+
+    const slug = this.toSlug(project.name)
+    const day = new Date().toISOString().slice(0, 10)  // YYYY-MM-DD UTC
+    const tagName = `project/${slug}/${day}`
+
+    // 1. 收集本项目所有 ProjectRepo + CodeRepo (含 kind='archive')
+    const projectRepos = await this.store.findProjectRepos(project.id).catch(() => [])
+    const repoDetails: Array<{
+      codeRepoId: string
+      codeRepoName: string
+      kind: string
+      bareRepoPath: string
+      defaultBranch: string
+      taggedSha: string | null
+      tagError?: string
+    }> = []
+    for (const pr of projectRepos) {
+      const repo = await this.store.findCodeRepo(pr.codeRepoId).catch(() => null)
+      if (!repo) continue
+      // 打 tag (defaultBranch HEAD); 重复 / 失败仅记 warn
+      let taggedSha: string | null = null
+      let tagError: string | undefined
+      try {
+        const sha = (await execAsync(`git -C "${repo.bareRepoPath}" rev-parse "${repo.defaultBranch}"`)).stdout.trim()
+        taggedSha = sha || null
+        if (taggedSha) {
+          await execAsync(`git -C "${repo.bareRepoPath}" tag "${tagName}" "${taggedSha}"`)
+            .catch(err => { tagError = err?.message?.slice(0, 160) })
+        }
+      } catch (err: any) {
+        tagError = err?.message?.slice(0, 160)
+      }
+      repoDetails.push({
+        codeRepoId: repo.id,
+        codeRepoName: repo.name,
+        kind: repo.kind,
+        bareRepoPath: repo.bareRepoPath,
+        defaultBranch: repo.defaultBranch,
+        taggedSha,
+        ...(tagError ? { tagError } : {}),
+      })
+    }
+
+    // 2. 收集需求摘要
+    const requirements = await (this.store as any).findRequirements?.({
+      companyId, projectId: project.id,
+    }).catch(() => []) ?? []
+    const requirementSummary = requirements.map((r: any) => ({
+      id: r.id,
+      title: r.title,
+      status: r.status,
+      assigneePersonId: r.assigneePersonId ?? null,
+      codeRepoId: r.codeRepoId ?? null,
+      completedAt: r.completedAt instanceof Date ? r.completedAt.toISOString() : r.completedAt ?? null,
+    }))
+
+    // 3. 收集 merged PR 摘要 (项目级, 不限单仓; listWorkspacePushRequests 按 companyId 过 status)
+    //    这里取 merged + 关联到此 project 的 PR.
+    const mergedPRs = await this.store.listAllWorkspacePushRequests({
+      companyId, status: 'merged', projectId: project.id,
+    }).catch(() => [])
+    const prSummary = mergedPRs.map((pr: any) => ({
+      id: pr.id,
+      summary: pr.summary,
+      sourceBranch: pr.sourceBranch,
+      targetRef: pr.targetRef,
+      mergedAt: pr.mergedAt instanceof Date ? pr.mergedAt.toISOString() : pr.mergedAt ?? null,
+      mergedByPersonId: pr.mergedByPersonId ?? null,
+      personId: pr.personId,
+    }))
+
+    // 4. 写 manifest
+    const manifest = {
+      kind: 'project-archive',
+      projectId: project.id,
+      projectName: project.name,
+      companyId,
+      archiveTagName: tagName,
+      archivedAt: new Date().toISOString(),
+      pmPersonId: (project as any).pmPersonId ?? null,
+      repos: repoDetails,
+      requirements: requirementSummary,
+      mergedPushRequests: prSummary,
+      counts: {
+        repos: repoDetails.length,
+        requirements: requirementSummary.length,
+        mergedPRs: prSummary.length,
+      },
+    }
+    let manifestPath: string | null = null
+    try {
+      const outDir = joinPath(root, 'deliveries', companyId)
+      await mkdir(outDir, { recursive: true })
+      manifestPath = joinPath(outDir, `project-${project.id}-archive.json`)
+      await writeFile(manifestPath, JSON.stringify(manifest, null, 2), 'utf-8')
+    } catch (err: any) {
+      this.logger.warn(`[M5.3 Phase 5] write manifest failed: ${err?.message ?? err}`)
+      manifestPath = null
+    }
+
+    return { tagName: repoDetails.some(r => r.taggedSha) ? tagName : null, manifestPath }
+  }
+
+  private toSlug(s: string): string {
+    return (s ?? '').toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/(^-+|-+$)/g, '') || 'project'
   }
 
   /**
@@ -1743,6 +1889,9 @@ export class CompanyService {
       status: project.status as 'active' | 'archived',
       createdByPersonId: project.createdByPersonId,
       documentCount,
+      // M5.3 Phase 5: archived 项目带回 tag 名 (web 用于在档案页给出 git tag 提示)
+      ...((project as any).archiveTagName ? { archiveTagName: (project as any).archiveTagName } : {}),
+      ...((project as any).pmPersonId ? { pmPersonId: (project as any).pmPersonId } : {}),
       createdAt: project.createdAt,
       updatedAt: project.updatedAt,
     }

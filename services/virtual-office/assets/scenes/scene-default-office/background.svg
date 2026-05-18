@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800" shape-rendering="crispEdges">
+  <!-- 像素风默认办公室 placeholder; 后期替换为 OpenGameArt 真实美术 -->
+  <defs>
+    <pattern id="floor" patternUnits="userSpaceOnUse" width="64" height="64">
+      <rect width="64" height="64" fill="#3a3f4b"/>
+      <rect x="0" y="0" width="32" height="32" fill="#42485a"/>
+      <rect x="32" y="32" width="32" height="32" fill="#42485a"/>
+    </pattern>
+    <pattern id="floorMeeting" patternUnits="userSpaceOnUse" width="64" height="64">
+      <rect width="64" height="64" fill="#2d3a4f"/>
+      <rect x="0" y="0" width="32" height="32" fill="#34435c"/>
+      <rect x="32" y="32" width="32" height="32" fill="#34435c"/>
+    </pattern>
+    <pattern id="floorTea" patternUnits="userSpaceOnUse" width="64" height="64">
+      <rect width="64" height="64" fill="#3d3a2d"/>
+      <rect x="0" y="0" width="32" height="32" fill="#48452f"/>
+      <rect x="32" y="32" width="32" height="32" fill="#48452f"/>
+    </pattern>
+  </defs>
+
+  <!-- 整体墙体底色 -->
+  <rect width="1280" height="800" fill="#1f232c"/>
+
+  <!-- 办公区地板 -->
+  <rect x="32" y="32" width="1216" height="416" fill="url(#floor)" stroke="#5a6275" stroke-width="2"/>
+  <text x="48" y="62" font-family="monospace" font-size="14" fill="#8a93a7">OPEN WORK AREA</text>
+
+  <!-- 工位 (3 行 × 9 列, 仅画外观, 真实位置由 anchors 决定) -->
+  <g fill="#4b556e" stroke="#6b7691" stroke-width="2">
+    <!-- row 1 y=128 -->
+    <rect x="100" y="108" width="56" height="40" rx="3"/>
+    <rect x="228" y="108" width="56" height="40" rx="3"/>
+    <rect x="356" y="108" width="56" height="40" rx="3"/>
+    <rect x="484" y="108" width="56" height="40" rx="3"/>
+    <rect x="612" y="108" width="56" height="40" rx="3"/>
+    <rect x="740" y="108" width="56" height="40" rx="3"/>
+    <rect x="868" y="108" width="56" height="40" rx="3"/>
+    <rect x="996" y="108" width="56" height="40" rx="3"/>
+    <rect x="1124" y="108" width="56" height="40" rx="3"/>
+    <!-- row 2 y=288 -->
+    <rect x="100" y="268" width="56" height="40" rx="3"/>
+    <rect x="228" y="268" width="56" height="40" rx="3"/>
+    <rect x="356" y="268" width="56" height="40" rx="3"/>
+    <rect x="484" y="268" width="56" height="40" rx="3"/>
+    <rect x="612" y="268" width="56" height="40" rx="3"/>
+    <rect x="740" y="268" width="56" height="40" rx="3"/>
+    <rect x="868" y="268" width="56" height="40" rx="3"/>
+    <rect x="996" y="268" width="56" height="40" rx="3"/>
+    <rect x="1124" y="268" width="56" height="40" rx="3"/>
+  </g>
+  <!-- 屏幕高光 -->
+  <g fill="#6c8bff" opacity="0.4">
+    <rect x="106" y="114" width="44" height="20"/>
+    <rect x="234" y="114" width="44" height="20"/>
+    <rect x="362" y="114" width="44" height="20"/>
+    <rect x="490" y="114" width="44" height="20"/>
+    <rect x="618" y="114" width="44" height="20"/>
+    <rect x="746" y="114" width="44" height="20"/>
+    <rect x="874" y="114" width="44" height="20"/>
+    <rect x="1002" y="114" width="44" height="20"/>
+    <rect x="1130" y="114" width="44" height="20"/>
+    <rect x="106" y="274" width="44" height="20"/>
+    <rect x="234" y="274" width="44" height="20"/>
+    <rect x="362" y="274" width="44" height="20"/>
+    <rect x="490" y="274" width="44" height="20"/>
+    <rect x="618" y="274" width="44" height="20"/>
+    <rect x="746" y="274" width="44" height="20"/>
+    <rect x="874" y="274" width="44" height="20"/>
+    <rect x="1002" y="274" width="44" height="20"/>
+    <rect x="1130" y="274" width="44" height="20"/>
+  </g>
+
+  <!-- 会议室 A -->
+  <rect x="32" y="480" width="380" height="288" fill="url(#floorMeeting)" stroke="#6b7691" stroke-width="2"/>
+  <text x="48" y="510" font-family="monospace" font-size="14" fill="#8aa3c7">MEETING ROOM A</text>
+  <!-- 会议桌 -->
+  <ellipse cx="222" cy="640" rx="120" ry="60" fill="#5a4a3a" stroke="#6e5b48" stroke-width="3"/>
+
+  <!-- 会议室 B -->
+  <rect x="450" y="480" width="380" height="288" fill="url(#floorMeeting)" stroke="#6b7691" stroke-width="2"/>
+  <text x="466" y="510" font-family="monospace" font-size="14" fill="#8aa3c7">MEETING ROOM B</text>
+  <ellipse cx="640" cy="640" rx="120" ry="60" fill="#5a4a3a" stroke="#6e5b48" stroke-width="3"/>
+
+  <!-- 茶水间 -->
+  <rect x="868" y="480" width="380" height="288" fill="url(#floorTea)" stroke="#7d6e4a" stroke-width="2"/>
+  <text x="884" y="510" font-family="monospace" font-size="14" fill="#c8b88a">TEA ROOM</text>
+  <!-- 吧台 / 咖啡机 -->
+  <rect x="900" y="540" width="320" height="40" fill="#6d5d3e" stroke="#857149" stroke-width="2"/>
+  <rect x="940" y="510" width="32" height="34" fill="#a08660" stroke="#857149" stroke-width="2"/>
+  <rect x="1000" y="510" width="32" height="34" fill="#a08660" stroke="#857149" stroke-width="2"/>
+  <rect x="1060" y="510" width="32" height="34" fill="#a08660" stroke="#857149" stroke-width="2"/>
+  <!-- 植物 -->
+  <g>
+    <circle cx="920" cy="700" r="20" fill="#3a7d4a"/>
+    <rect x="912" y="700" width="16" height="20" fill="#5e4a30"/>
+    <circle cx="1180" cy="700" r="20" fill="#3a7d4a"/>
+    <rect x="1172" y="700" width="16" height="20" fill="#5e4a30"/>
+  </g>
+</svg>

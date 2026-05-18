@@ -35,6 +35,10 @@
                 {{ company.memberCount }} 人
               </el-tag>
             </div>
+            <el-button size="small" style="margin-top: 10px" type="primary" plain
+              @click="$router.push(`/companies/${company.id}/office`)">
+              🏢 进入虚拟办公室
+            </el-button>
           </div>
         </div>
 
@@ -474,6 +478,11 @@
         <div v-if="archiveDetail.project.description" class="archive-meta-row">
           <span>描述：</span>{{ archiveDetail.project.description }}
         </div>
+        <div v-if="archiveDetail.project.archiveTagName" class="archive-meta-row">
+          <span>归档 git tag：</span>
+          <code class="archive-tag">{{ archiveDetail.project.archiveTagName }}</code>
+          <span class="archive-tag-hint">(已打在所有关联 CodeRepo 的 defaultBranch HEAD)</span>
+        </div>
 
         <p class="archive-section-title">聊天 ({{ archiveDetail.chats.length }})</p>
         <div v-if="!archiveDetail.chats.length" class="archive-empty">无聊天记录</div>
@@ -517,9 +526,13 @@
         <el-form-item label="类型">
           <el-radio-group v-model="createRepoForm.kind">
             <el-radio-button label="project">项目仓</el-radio-button>
+            <el-radio-button label="docs">文档仓</el-radio-button>
             <el-radio-button label="standard">标准库</el-radio-button>
           </el-radio-group>
-          <div class="form-help-text">标准库可被多个项目复用；项目仓也允许复用但通常用于一次性场景。</div>
+          <div class="form-help-text">
+            项目仓：代码 / 资源；文档仓：纯文档项目, 或多角色项目里 PM/设计/规格文档独立的仓；
+            标准库：公司级跨项目复用. 三者机制完全一致, 仅分类不同.
+          </div>
         </el-form-item>
         <el-form-item label="默认分支">
           <el-input v-model="createRepoForm.defaultBranch" placeholder="main" />
@@ -988,6 +1001,7 @@ import {
 import type { RequirementDTO, RequirementStatus } from '@/api/requirements'
 import {
   listCompanyLLMConfigs, createCompanyLLMConfig, updateCompanyLLMConfig, deleteCompanyLLMConfig,
+  listCompanyLLMConfigReferences,
   PROVIDER_LABELS,
 } from '@/api/llm-configs'
 import type {
@@ -1109,7 +1123,7 @@ const creatingRepo     = ref(false)
 const createRepoForm   = ref({
   name: '',
   description: '',
-  kind: 'project' as 'standard' | 'project',
+  kind: 'project' as 'standard' | 'project' | 'docs',
   defaultBranch: 'main',
   sourceType: 'empty' as 'empty' | 'git-url',
   gitUrl: '',
@@ -1542,17 +1556,35 @@ async function handleSaveLLMConfig() {
 
 async function handleDeleteLLMConfig(cfg: CompanyLLMConfigDTO) {
   if (!company.value) return
+
+  // 1. 先查谁还在用
+  let refs: Array<{ personId: string; personName: string }> = []
+  try {
+    refs = await listCompanyLLMConfigReferences(company.value.id, cfg.id)
+  } catch { /* 查失败不阻塞, 后端 delete 仍会再校验 */ }
+
+  // 2. 据是否有引用走不同提示
+  const refsText = refs.length
+    ? `当前有 ${refs.length} 个 AI Person 在用此配置:\n  · ${refs.map(r => r.personName).join('\n  · ')}\n\n强制删除后这些 Person 的 LLM 调用会立刻失败 (UnprocessableEntity), 你需要分别把它们改回 personal 或换其它公司模型.`
+    : `没有 Person 引用此配置, 可安全删除.`
   try {
     await ElMessageBox.confirm(
-      `删除模型配置 "${cfg.label}"? 引用它的 AI Person 会失效, 需要改回 personal 配置或选其它公司模型.`,
-      '删除模型配置',
-      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
+      `删除模型配置 "${cfg.label}"?\n\n${refsText}`,
+      refs.length ? '危险: 强制删除会破坏 AI Person' : '删除模型配置',
+      {
+        type: refs.length ? 'error' : 'warning',
+        confirmButtonText: refs.length ? '强制删除' : '删除',
+        cancelButtonText: '取消',
+        dangerouslyUseHTMLString: false,
+      },
     )
   } catch { return }
+
   try {
-    await deleteCompanyLLMConfig(company.value.id, cfg.id)
+    // 有引用 → 走 force 路径 (后端校验保险); 无引用 → 普通 delete
+    await deleteCompanyLLMConfig(company.value.id, cfg.id, { force: refs.length > 0 })
     llmConfigs.value = llmConfigs.value.filter(c => c.id !== cfg.id)
-    ElMessage.success('模型配置已删除')
+    ElMessage.success(refs.length ? '已强制删除, 请尽快修复受影响的 Person' : '模型配置已删除')
   } catch (err: any) {
     ElMessage.error(err?.response?.data?.message ?? '删除失败')
   }
@@ -1989,11 +2021,12 @@ async function handleDeleteRepo(r: CodeRepoDTO) {
 }
 
 const REPO_KIND_LABEL: Record<string, string> = {
-  standard: '标准库', project: '项目仓', archive: '归档仓',
+  standard: '标准库', project: '项目仓', docs: '文档仓', archive: '归档仓',
 }
 function repoKindLabel(k: string) { return REPO_KIND_LABEL[k] ?? k }
 function repoKindType(k: string): 'success' | 'primary' | 'info' | 'warning' {
   if (k === 'standard') return 'success'
+  if (k === 'docs')     return 'warning'
   if (k === 'archive')  return 'info'
   return 'primary'
 }
@@ -2484,6 +2517,15 @@ watch(activeMainTab, (tab) => {
   margin: 4px 0;
   color: var(--color-text-secondary);
 }
+.archive-tag {
+  font-family: 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  background: var(--color-bg-secondary);
+  padding: 1px 6px; border-radius: 3px;
+  color: var(--color-text-primary);
+}
+.archive-tag-hint { color: var(--color-text-tertiary); font-size: 11px; margin-left: 6px; }
+
 .archive-empty {
   color: var(--color-text-tertiary);
   font-size: 12px;

@@ -183,7 +183,7 @@ export abstract class IStore {
   abstract createProject(input: CreateProjectInput): Promise<DbProject>
   abstract findProjects(companyId: string, status?: string): Promise<DbProject[]>
   abstract findProject(id: string): Promise<DbProject | null>
-  abstract updateProject(id: string, data: { name?: string; description?: string; status?: string }): Promise<DbProject>
+  abstract updateProject(id: string, data: { name?: string; description?: string; status?: string; archiveTagName?: string | null }): Promise<DbProject>
   abstract deleteProject(id: string): Promise<void>
 
   // M0.5: ProjectDocument / PersonalProjectCopy / PersonalDocument 已删除
@@ -350,4 +350,6 @@ export abstract class IStore {
   abstract findCompanyLLMConfigsByCompany(companyId: string): Promise<import('./types').DbCompanyLLMConfig[]>
   abstract updateCompanyLLMConfig(id: string, patch: Partial<import('./types').UpdateCompanyLLMConfigPatch>): Promise<import('./types').DbCompanyLLMConfig>
   abstract deleteCompanyLLMConfig(id: string): Promise<void>
+  /** 删除前查谁还在引用此 LLM 配置 (Cognition.companyLlmConfigId). 返回 person 简要信息. */
+  abstract findPersonsReferencingLLMConfig(configId: string): Promise<Array<{ personId: string; personName: string }>>
 }

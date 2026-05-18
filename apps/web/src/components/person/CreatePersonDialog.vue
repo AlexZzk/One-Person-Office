@@ -49,40 +49,31 @@
         </el-row>
       </template>
 
-      <!-- Step 2: SOUL -->
+      <!-- Step 2: SOUL Markdown (导入文件 / 粘贴内容; 与 PersonsView 导入页统一) -->
       <template v-if="currentStep === 1">
-        <el-form-item label="背景故事">
+        <el-alert
+          type="info"
+          :closable="false"
+          show-icon
+          title="粘贴或上传 SOUL Markdown 文件"
+          description="建议包含 frontmatter (name/description) + 身份卡 / 核心心智模型 / 决策启发式 / 表达DNA / 使用说明. 留空也可, 创建后到 SOUL 工作台再写."
+          style="margin-bottom: 12px"
+        />
+        <el-form-item label="上传本地文件">
+          <input type="file" accept=".md,.markdown,.txt" @change="handleSoulFilePick" />
+          <div class="field-hint" style="margin-top: 4px">支持 .md / .markdown / .txt</div>
+        </el-form-item>
+        <el-form-item label="内容 (可粘贴或编辑)">
           <el-input
-            v-model="form.backstory"
+            v-model="form.soulMarkdown"
             type="textarea"
-            :rows="3"
-            placeholder="描述这个人的背景，会成为 AI Persona 的一部分…"
+            :rows="12"
+            placeholder="# 我是谁&#10;&#10;## 核心心智模型&#10;&#10;## 决策启发式&#10;&#10;## 表达 DNA"
           />
         </el-form-item>
-
-        <el-form-item label="性格标签">
-          <el-tag
-            v-for="(tag, i) in form.personality"
-            :key="tag"
-            closable
-            @close="form.personality.splice(i, 1)"
-            class="personality-tag"
-          >{{ tag }}</el-tag>
-          <el-input
-            v-if="personalityInputVisible"
-            ref="personalityInputEl"
-            v-model="personalityInput"
-            size="small"
-            style="width: 100px"
-            @keyup.enter="addPersonality"
-            @blur="addPersonality"
-          />
-          <el-button v-else size="small" @click="showPersonalityInput">+ 添加</el-button>
-        </el-form-item>
-
-        <el-form-item label="沟通风格">
-          <el-input v-model="form.communicationStyle" placeholder="如：简洁直接，喜欢用数据说话" />
-        </el-form-item>
+        <div v-if="form.soulMarkdown.trim()" class="field-hint" style="color: var(--el-color-success)">
+          ✓ 已收到 {{ form.soulMarkdown.length }} 字符. 创建 Person 后会保存为 SOUL Profile.
+        </div>
       </template>
 
       <!-- Step 3: Cognition (AI only) -->
@@ -161,10 +152,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, nextTick } from 'vue'
+import { ref, computed } from 'vue'
 import { InfoFilled } from '@element-plus/icons-vue'
-import type { FormInstance } from 'element-plus'
+import { ElMessage, type FormInstance } from 'element-plus'
 import { usePersonsStore } from '@/stores/persons'
+import { saveSoulProfile } from '@/api/persons'
 import type { PersonDTO } from '@claw/shared'
 
 const props = defineProps<{ modelValue: boolean }>()
@@ -182,19 +174,14 @@ const personsStore = usePersonsStore()
 const formRef = ref<FormInstance>()
 const currentStep = ref(0)
 const submitting  = ref(false)
-const steps = ['身份', 'SOUL 性格', '大脑配置']
-
-const personalityInputVisible = ref(false)
-const personalityInput = ref('')
-const personalityInputEl = ref<{ focus: () => void }>()
+const steps = ['身份', 'SOUL', '大脑配置']
 
 const form = ref({
   cognitiveType: 'AI' as 'AI' | 'HUMAN',
   name: '',
   role: '',
-  backstory: '',
-  personality: [] as string[],
-  communicationStyle: '',
+  /** SOUL Markdown 内容 (创建成功后通过 saveSoulProfile 单独入库) */
+  soulMarkdown: '',
   provider: 'anthropic',
   model: '',
   token: '',
@@ -233,14 +220,15 @@ async function handleSubmit() {
   submitting.value = true
   try {
     const hasCognition = form.value.cognitiveType === 'AI' && form.value.model
+    // 旧版的 soul.backstory / personality / values / communicationStyle 不再在创建对话框收集,
+    // 由 SOUL Markdown profile 统一表达 (创建成功后单独 POST 上传).
+    // 老字段保留 schema 但置空, PersonsView 的 SoulMarkdownView 会优先用 markdown profile.
     const person = await personsStore.create({
       cognitiveType: form.value.cognitiveType,
       identity: { name: form.value.name, role: form.value.role },
       soul: {
-        backstory: form.value.backstory || undefined,
-        personality: form.value.personality,
+        personality: [],
         values: [],
-        communicationStyle: form.value.communicationStyle || undefined,
       },
       ...(hasCognition && {
         cognition: {
@@ -248,7 +236,7 @@ async function handleSubmit() {
           provider: form.value.provider,
           model: form.value.model,
           token: form.value.token || undefined,
-          // custom provider 透传 (新建时只采集核心 4 项, 更细的去大脑配置里改)
+          // custom provider 透传 (新建时只采集核心几项, 更细的去大脑配置里改)
           ...(form.value.provider === 'custom' ? {
             customBaseUrl: form.value.customBaseUrl,
             ...(form.value.customAuthToken ? { customAuthToken: form.value.customAuthToken } : {}),
@@ -258,31 +246,44 @@ async function handleSubmit() {
         },
       }),
     })
+
+    // 若用户在 SOUL step 提供了 Markdown 内容, 创建成功后单独保存为 SOUL Profile
+    const md = form.value.soulMarkdown.trim()
+    if (md) {
+      try {
+        await saveSoulProfile(person.id, { content: md, format: 'markdown' })
+      } catch (err: any) {
+        ElMessage.warning(`Person 已创建, 但 SOUL 保存失败: ${err?.response?.data?.message ?? err?.message ?? '请到 SOUL 工作台再试'}`)
+      }
+    }
+
     emit('created', person)
   } finally {
     submitting.value = false
   }
 }
 
-function showPersonalityInput() {
-  personalityInputVisible.value = true
-  nextTick(() => personalityInputEl.value?.focus())
-}
-
-function addPersonality() {
-  const val = personalityInput.value.trim()
-  if (val && !form.value.personality.includes(val)) {
-    form.value.personality.push(val)
+function handleSoulFilePick(evt: Event) {
+  const file = (evt.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  if (file.size > 200 * 1024) {
+    ElMessage.warning('文件超过 200KB, 请截短后再试')
+    return
   }
-  personalityInput.value = ''
-  personalityInputVisible.value = false
+  const reader = new FileReader()
+  reader.onload = () => {
+    form.value.soulMarkdown = String(reader.result ?? '')
+  }
+  reader.onerror = () => ElMessage.error('读文件失败')
+  reader.readAsText(file, 'utf-8')
 }
 
 function resetForm() {
   currentStep.value = 0
   form.value = {
-    cognitiveType: 'AI', name: '', role: '', backstory: '',
-    personality: [], communicationStyle: '', provider: 'anthropic', model: '', token: '',
+    cognitiveType: 'AI', name: '', role: '',
+    soulMarkdown: '',
+    provider: 'anthropic', model: '', token: '',
     customBaseUrl: '', customAuthToken: '', customSkipSsl: false, customBypassProxy: false,
   }
 }

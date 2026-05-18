@@ -534,9 +534,10 @@ export class ExecutorService {
     result: string,
     workspace?: WorkspaceContext,
   ): Promise<void> {
-    // M0.8 / M5.3 Phase 4: 任务完成前若 git 工作区有变更, 自动补一次 workspace-pr
-    const autoCommitPath = workspace?.codeRepoWorkspacePath ?? workspace?.projectWorkspacePath
-    if (autoCommitPath && workspace && (workspace.codeRepoId || workspace.projectId)) {
+    // M0.8 / M5.3 Phase 6: 任务完成前若 git 工作区有变更, 自动补一次 workspace-pr
+    // 必须有 codeRepo (projectId 已不再决定路径).
+    const autoCommitPath = workspace?.codeRepoWorkspacePath
+    if (autoCommitPath && workspace && workspace.codeRepoId) {
       try {
         const { stdout } = await execAsync(`git -C "${autoCommitPath}" status --porcelain`)
         if (stdout.trim()) {
@@ -736,9 +737,10 @@ export class ExecutorService {
 
   /** use_tool: 调用已授权工具
    *
-   * M0.2: 对 file-write 工具自动注入 _workspaceRoot 沙箱根（来自当前任务关联的项目）。
-   *   - 任务有 project → _workspaceRoot = workspace.projectWorkspacePath
-   *   - 任务无 project → 直接拒绝(handler 也会再校验一次,双重保险)
+   * M0.2 / M5.3 Phase 6: 对 file-write 工具自动注入 _workspaceRoot 沙箱根.
+   *   - 任务有 codeRepo → _workspaceRoot = workspace.codeRepoWorkspacePath
+   *   - 任务无 codeRepo (standalone) → _workspaceRoot = workersBasePath/_local/<slug>
+   *   - 都没有 → 拒绝 (handler 也会再校验一次, 双重保险)
    *   - LLM 即使在 input 里塞 _workspaceRoot 也会被这里覆盖
    */
   private async handleUseTool(
@@ -752,19 +754,15 @@ export class ExecutorService {
       return 'TOOL_FAILED: No toolId provided'
     }
 
-    // M0.2: 沙箱注入(file-write 专属;其他工具不受影响)
-    // M5.3 Phase 4: 优先 codeRepoWorkspacePath; 退而 projectWorkspacePath; 最后 _local fallback
+    // M0.2 / M5.3 Phase 6: 沙箱注入 (file-write 专属). 优先 codeRepoWorkspacePath;
+    // standalone 任务无 codeRepo 时退 workersBasePath/_local/<slug>.
     let input: Record<string, unknown> = { ...(action.input ?? {}) }
     if (action.toolId === 'file-write') {
-      // 不允许 LLM 自己设置 _workspaceRoot;一律由执行器覆盖
       delete (input as any)._workspaceRoot
       const fallbackLocalRoot = workspace?.workersBasePath
         ? `${workspace.workersBasePath}/_local/${this.toSlug(todo.title || 'task')}`
         : null
-      const writeRoot =
-        workspace?.codeRepoWorkspacePath
-        ?? workspace?.projectWorkspacePath
-        ?? fallbackLocalRoot
+      const writeRoot = workspace?.codeRepoWorkspacePath ?? fallbackLocalRoot
       if (!writeRoot) {
         this.logger.warn(`[Executor] use_tool BLOCKED file-write without workspace root person=${person.name}`)
         return 'TOOL_FAILED: file-write requires a workspace root, but no company workspace is available for this person.'
@@ -772,12 +770,9 @@ export class ExecutorService {
       input._workspaceRoot = writeRoot
     }
 
-    // M0.7 / M5.3 Phase 4: workspace-pr 关键参数由执行器注入
+    // M0.7 / M5.3 Phase 6: workspace-pr 关键参数由执行器注入 (须有 codeRepo)
     if (action.toolId === 'workspace-pr' && workspace) {
-      input.workspacePath =
-        workspace.codeRepoWorkspacePath
-        ?? workspace.projectWorkspacePath
-        ?? input.workspacePath
+      input.workspacePath = workspace.codeRepoWorkspacePath ?? input.workspacePath
       input.companyId = workspace.companyId
       if (workspace.codeRepoId) input.codeRepoId = workspace.codeRepoId
       if (workspace.projectId) input.projectId = workspace.projectId
@@ -1502,9 +1497,12 @@ export class ExecutorService {
       const memberIds = new Set<string>([delegator.id, newAssignee.id])
       for (const s of siblings) memberIds.add(s.personId)
 
+      // name 编码: '_coord:<parentTodoId>|<父任务标题截断>'.
+      // findCoordinationGroupChat 走前缀匹配; 前端展示时拆出 title 显示 "协作: <title>".
+      const safeTitle = (parentTodo.title ?? '协作任务').replace(/[\r\n|]/g, ' ').slice(0, 60)
       group = await this.store.createChat({
         type: 'group',
-        name: `_coord:${parentTodo.id}`,
+        name: `_coord:${parentTodo.id}|${safeTitle}`,
         participantIds: Array.from(memberIds),
         createdByPersonId: delegator.id,
         ...(parentTodo.projectId ? { projectId: parentTodo.projectId } : {}),
@@ -1710,14 +1708,12 @@ export class ExecutorService {
         companyServiceUrl,
       }
 
-      // 项目上下文 (供 prompt 描述 + 老路径兼容)
+      // M5.3 Phase 6: 项目上下文只供 prompt 描述 (业务归属), 不再决定文件路径.
+      // 文件路径全部由 codeRepoWorkspacePath / codeRepoBareRepoPath 提供.
       if (project) {
-        const safeName = this.sanitizeProjectName(project.name)
         ctx.projectId = project.id
         ctx.projectName = project.name
         ctx.projectDescription = project.description ?? undefined
-        ctx.projectWorkspacePath = `${workersBasePath}/${safeName}`
-        ctx.projectBareRepoPath = `${workspaceRoot.replace(/\/$/, '')}/share/${safeName}`
       }
 
       // M5.3 Phase 4: 代码仓上下文 (主键, 写文件 / PR 都走这里)
@@ -1791,16 +1787,12 @@ export class ExecutorService {
     person: DbPersonWithRelations,
     todo: DbTodo,
   ): Promise<boolean> {
-    // M5.3 Phase 4: 若有 codeRepoId 优先 clone 代码仓; 否则回退老 project clone
-    if (!workspace.codeRepoId && !workspace.projectId) return true
+    // M5.3 Phase 6: 只克隆 codeRepo. 任务无 codeRepo 不需要 clone (闲聊 / standalone).
+    if (!workspace.codeRepoId) return true
     const url = `${workspace.companyServiceUrl}/companies/${workspace.companyId}/workspace/clone`
-    const body = workspace.codeRepoId
-      ? { codeRepoId: workspace.codeRepoId, personId: person.id }
-      : { projectId: workspace.projectId, personId: person.id }
-    const label = workspace.codeRepoId
-      ? `codeRepo=${workspace.codeRepoName}`
-      : `project=${workspace.projectName}`
-    const targetPath = workspace.codeRepoWorkspacePath ?? workspace.projectWorkspacePath
+    const body = { codeRepoId: workspace.codeRepoId, personId: person.id }
+    const label = `codeRepo=${workspace.codeRepoName}`
+    const targetPath = workspace.codeRepoWorkspacePath
     try {
       const res = await fetch(url, {
         method: 'POST',

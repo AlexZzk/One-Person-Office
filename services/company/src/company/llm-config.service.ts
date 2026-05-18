@@ -83,10 +83,22 @@ export class CompanyLLMConfigService {
     return this.toDto(updated, { maskSecrets: true })
   }
 
-  async remove(companyId: string, id: string) {
+  async remove(companyId: string, id: string, opts: { force?: boolean } = {}) {
     await this.assertConfigInCompany(companyId, id)
+    const refs = await this.store.findPersonsReferencingLLMConfig(id)
+    if (refs.length && !opts.force) {
+      throw new ConflictException(
+        `该模型配置正被 ${refs.length} 个 Person 引用: ${refs.map(r => r.personName).join(', ')}. ` +
+        `请先把它们改回 personal 模型 / 换其它公司配置, 或带 ?force=1 强制删除 (强删后这些 Person 的 LLM 调用会立刻失败).`,
+      )
+    }
     await this.store.deleteCompanyLLMConfig(id)
-    this.logger.log(`[CompanyLLMConfig] deleted id=${id}`)
+    this.logger.log(`[CompanyLLMConfig] deleted id=${id}${opts.force ? ' (forced)' : ''} priorRefs=${refs.length}`)
+  }
+
+  async listReferences(companyId: string, id: string) {
+    await this.assertConfigInCompany(companyId, id)
+    return this.store.findPersonsReferencingLLMConfig(id)
   }
 
   // ── helpers ──────────────────────────────────────────────────────────
