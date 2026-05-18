@@ -1,6 +1,18 @@
 // 与 services/virtual-office/src/office/dto/snapshot.dto.ts 保持一致
 // (前端不直接 import 后端类型, 避免跨服务耦合, 本地复制一份)
 
+/**
+ * 后端 resolveAssetUri 返回的是 '/office/asset-file/...' (不带 /api 前缀);
+ * 前端 PixiJS 直接 fetch 时需要走 Vite proxy 的 /api 前缀, 此函数统一拼前缀.
+ * Production 部署如果 gateway 暴露在不同前缀, 改这一处就够.
+ */
+export function apiUrl(officePath: string): string {
+  if (!officePath) return officePath
+  if (officePath.startsWith('http')) return officePath
+  if (officePath.startsWith('/api/')) return officePath
+  return `/api${officePath.startsWith('/') ? '' : '/'}${officePath}`
+}
+
 export type PresenceState = 'at-desk' | 'walking-to' | 'in-meeting' | 'wandering' | 'offline'
 export type AnimationKind = 'idle' | 'walk' | 'typing' | 'talking'
 

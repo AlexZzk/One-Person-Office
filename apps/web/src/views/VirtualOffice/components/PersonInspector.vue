@@ -9,7 +9,7 @@
     <div v-if="member" class="inspector">
       <div class="inspector-head">
         <div class="inspector-avatar">
-          <img :src="member.appearance.bodyUri" :alt="member.name" />
+          <img :src="apiUrl(member.appearance.bodyUri)" :alt="member.name" />
         </div>
         <div class="inspector-name-block">
           <div class="inspector-name">{{ member.name }}</div>
@@ -79,6 +79,7 @@
 <script setup lang="ts">
 import { ArrowRight } from '@element-plus/icons-vue'
 import type { MemberPresenceDto } from '../types'
+import { apiUrl } from '../types'
 
 defineProps<{
   visible: boolean

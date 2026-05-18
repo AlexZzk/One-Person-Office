@@ -9,6 +9,7 @@ import {
   TextStyle,
 } from 'pixi.js'
 import type { SnapshotDto, MemberPresenceDto } from '../types'
+import { apiUrl } from '../types'
 
 interface RendererCallbacks {
   onMemberClick?: (member: MemberPresenceDto) => void
@@ -72,7 +73,7 @@ export class SceneRenderer {
     // 场景变了 → 重新加载背景
     if (snap.scene.id !== this.currentSceneId) {
       this.currentSceneId = snap.scene.id
-      await this.loadBackground(snap.scene.backgroundUri)
+      await this.loadBackground(apiUrl(snap.scene.backgroundUri))
       this.drawRoomOverlays(snap)
     } else {
       // 仅刷新房间高亮 (活跃会议室)
@@ -184,13 +185,14 @@ class AvatarSprite {
     s.container.addChild(s.nameTag)
 
     // 头像贴图
+    const bodyUrl = apiUrl(m.appearance.bodyUri)
     try {
-      const tex: Texture = await Assets.load(m.appearance.bodyUri)
+      const tex: Texture = await Assets.load(bodyUrl)
       s.sprite = new Sprite(tex)
       s.sprite.anchor.set(0.5, 1) // 锚点在脚底
       s.container.addChild(s.sprite)
     } catch (err) {
-      console.warn('[AvatarSprite] body load failed:', m.appearance.bodyUri, err)
+      console.warn('[AvatarSprite] body load failed:', bodyUrl, err)
       // 兜底: 画一个方块
       const fallback = new Graphics()
       fallback.rect(-12, -36, 24, 36).fill({ color: 0x888888 })

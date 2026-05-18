@@ -156,12 +156,37 @@ export class PrismaStore extends IStore {
     create: CognitionCreateInput,
     update: CognitionUpdateInput,
   ): Promise<DbCognition> {
-    const result = await this.db.cognition.upsert({
-      where: { personId },
-      create: { personId, mode: create.mode, llmProvider: create.llmProvider, llmModel: create.llmModel, llmToken: create.llmToken, ruleConfig: create.ruleConfig, ...this.extraCognitionFields(create) } as any,
-      update: { ...(update.mode && { mode: update.mode }), ...(update.llmProvider !== undefined && { llmProvider: update.llmProvider }), ...(update.llmModel !== undefined && { llmModel: update.llmModel }), ...(update.llmToken !== undefined && { llmToken: update.llmToken }), ...(update.ruleConfig !== undefined && { ruleConfig: update.ruleConfig }), ...this.extraCognitionFields(update) } as any,
-    })
-    return result as unknown as DbCognition
+    const createData: any = {
+      personId,
+      mode: create.mode,
+      llmProvider: create.llmProvider,
+      llmModel: create.llmModel,
+      llmToken: create.llmToken,
+      ruleConfig: create.ruleConfig,
+      ...this.extraCognitionFields(create),
+    }
+    const updateData: any = {
+      ...(update.mode && { mode: update.mode }),
+      ...(update.llmProvider !== undefined && { llmProvider: update.llmProvider }),
+      ...(update.llmModel !== undefined && { llmModel: update.llmModel }),
+      ...(update.llmToken !== undefined && { llmToken: update.llmToken }),
+      ...(update.ruleConfig !== undefined && { ruleConfig: update.ruleConfig }),
+      ...this.extraCognitionFields(update),
+    }
+    try {
+      return await this.db.cognition.upsert({ where: { personId }, create: createData, update: updateData }) as unknown as DbCognition
+    } catch (err: any) {
+      // M5.x: stale Prisma client 没 companyLlmConfigId 字段时, 剥离重试 — 让其他
+      // 字段 (custom auth token 之类) 仍能保存. 用户应跑 pnpm db:push 修根因.
+      const msg = err?.message ?? ''
+      if (msg.includes('companyLlmConfigId')) {
+        delete createData.companyLlmConfigId
+        delete updateData.companyLlmConfigId
+        console.warn('[upsertCognition] Prisma client missing companyLlmConfigId field; stripped and retried. Run `pnpm db:push` to fix.')
+        return await this.db.cognition.upsert({ where: { personId }, create: createData, update: updateData }) as unknown as DbCognition
+      }
+      throw err
+    }
   }
 
   async deleteCognition(personId: string): Promise<void> {
@@ -247,7 +272,13 @@ export class PrismaStore extends IStore {
   }
 
   async findCompanyLLMConfig(id: string) {
-    return this.db.companyLLMConfig.findUnique({ where: { id } }) as any
+    const m = (this.db as any).companyLLMConfig
+    if (!m) {
+      throw new Error(
+        'Prisma client 缺少 CompanyLLMConfig 模型 — 请在根目录跑 `pnpm db:push` 后重启服务.',
+      )
+    }
+    return m.findUnique({ where: { id } })
   }
 
   async updateCompany(id: string, data: UpdateCompanyInput): Promise<DbCompany> {
@@ -617,9 +648,17 @@ export class PrismaStore extends IStore {
   // ── Helpers ────────────────────────────────────────────────────────────────
 
   private extraCognitionFields(src: Partial<CognitionCreateInput & CognitionUpdateInput>) {
+    // 切回 personal 时 FE 显式传 '' 清空 companyLlmConfigId; 转成 null 让 Prisma 实际清表.
+    // 同时 undefined / '' 都不写入, 防止 stale Prisma client (未 db:push) 抛 "Unknown argument".
+    const companyLlmCfg =
+      src.companyLlmConfigId === undefined
+        ? undefined
+        : src.companyLlmConfigId === ''
+          ? null
+          : src.companyLlmConfigId
     return {
       ...(src.modelSource !== undefined && { modelSource: src.modelSource }),
-      ...(src.companyLlmConfigId !== undefined && { companyLlmConfigId: src.companyLlmConfigId }),
+      ...(companyLlmCfg !== undefined && { companyLlmConfigId: companyLlmCfg }),
       ...(src.customBaseUrl !== undefined && { customBaseUrl: src.customBaseUrl }),
       ...(src.customAuthToken !== undefined && { customAuthToken: src.customAuthToken }),
       ...(src.customModelAlias !== undefined && { customModelAlias: src.customModelAlias }),
