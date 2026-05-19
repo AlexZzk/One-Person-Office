@@ -1,0 +1,104 @@
+{
+  "id": "scene-modern-office",
+  "kind": "scene",
+  "name": "现代办公室",
+  "version": "1.0.0",
+  "creator": "claw-internal",
+  "license": "CC0",
+  "sourceCredit": "Hand-crafted Gather Town style pixel SVG; later replaceable with real pixel art packs (e.g. itch.io Modern Interiors by LimeZu, CC-BY).",
+  "background": "background.svg",
+  "preview": "background.svg",
+  "layout": {
+    "width": 1280,
+    "height": 800,
+    "tileSize": 32,
+    "rooms": [
+      { "id": "open-area", "kind": "work-area", "label": "办公区",   "bounds": { "x": 32, "y": 32,  "w": 1216, "h": 416 } },
+      { "id": "meeting-a", "kind": "meeting",   "label": "会议室 A", "bounds": { "x": 32, "y": 454, "w": 380,  "h": 314 }, "capacity": 6 },
+      { "id": "meeting-b", "kind": "meeting",   "label": "会议室 B", "bounds": { "x": 418,"y": 454, "w": 412,  "h": 314 }, "capacity": 6 },
+      { "id": "tea-room",  "kind": "tea-room",  "label": "茶水间",   "bounds": { "x": 836,"y": 454, "w": 412,  "h": 314 } }
+    ],
+    "anchors": [
+      { "id": "desk-1",  "kind": "desk", "x": 200,  "y": 220 },
+      { "id": "desk-2",  "kind": "desk", "x": 380,  "y": 220 },
+      { "id": "desk-3",  "kind": "desk", "x": 560,  "y": 220 },
+      { "id": "desk-4",  "kind": "desk", "x": 740,  "y": 220 },
+      { "id": "desk-5",  "kind": "desk", "x": 920,  "y": 220 },
+      { "id": "desk-6",  "kind": "desk", "x": 1100, "y": 220 },
+      { "id": "desk-7",  "kind": "desk", "x": 200,  "y": 380 },
+      { "id": "desk-8",  "kind": "desk", "x": 380,  "y": 380 },
+      { "id": "desk-9",  "kind": "desk", "x": 560,  "y": 380 },
+      { "id": "desk-10", "kind": "desk", "x": 740,  "y": 380 },
+      { "id": "desk-11", "kind": "desk", "x": 920,  "y": 380 },
+      { "id": "desk-12", "kind": "desk", "x": 1100, "y": 380 },
+
+      { "id": "meeting-a-seat-1", "kind": "meeting-seat", "roomId": "meeting-a", "x": 158, "y": 580 },
+      { "id": "meeting-a-seat-2", "kind": "meeting-seat", "roomId": "meeting-a", "x": 222, "y": 580 },
+      { "id": "meeting-a-seat-3", "kind": "meeting-seat", "roomId": "meeting-a", "x": 286, "y": 580 },
+      { "id": "meeting-a-seat-4", "kind": "meeting-seat", "roomId": "meeting-a", "x": 158, "y": 700 },
+      { "id": "meeting-a-seat-5", "kind": "meeting-seat", "roomId": "meeting-a", "x": 222, "y": 700 },
+      { "id": "meeting-a-seat-6", "kind": "meeting-seat", "roomId": "meeting-a", "x": 286, "y": 700 },
+
+      { "id": "meeting-b-seat-1", "kind": "meeting-seat", "roomId": "meeting-b", "x": 540, "y": 580 },
+      { "id": "meeting-b-seat-2", "kind": "meeting-seat", "roomId": "meeting-b", "x": 624, "y": 580 },
+      { "id": "meeting-b-seat-3", "kind": "meeting-seat", "roomId": "meeting-b", "x": 708, "y": 580 },
+      { "id": "meeting-b-seat-4", "kind": "meeting-seat", "roomId": "meeting-b", "x": 540, "y": 700 },
+      { "id": "meeting-b-seat-5", "kind": "meeting-seat", "roomId": "meeting-b", "x": 624, "y": 700 },
+      { "id": "meeting-b-seat-6", "kind": "meeting-seat", "roomId": "meeting-b", "x": 708, "y": 700 },
+
+      { "id": "wander-1", "kind": "walk-point", "x": 640, "y": 280 },
+      { "id": "wander-2", "kind": "walk-point", "x": 320, "y": 280 },
+      { "id": "wander-3", "kind": "walk-point", "x": 960, "y": 280 },
+      { "id": "tea-walk", "kind": "walk-point", "x": 1040, "y": 660 }
+    ],
+    "furniture": [
+      { "assetId": "furniture-desk-standard", "x": 200,  "y": 220 },
+      { "assetId": "furniture-desk-standard", "x": 380,  "y": 220 },
+      { "assetId": "furniture-desk-standard", "x": 560,  "y": 220 },
+      { "assetId": "furniture-desk-standard", "x": 740,  "y": 220 },
+      { "assetId": "furniture-desk-standard", "x": 920,  "y": 220 },
+      { "assetId": "furniture-desk-standard", "x": 1100, "y": 220 },
+      { "assetId": "furniture-desk-standard", "x": 200,  "y": 380 },
+      { "assetId": "furniture-desk-standard", "x": 380,  "y": 380 },
+      { "assetId": "furniture-desk-standard", "x": 560,  "y": 380 },
+      { "assetId": "furniture-desk-standard", "x": 740,  "y": 380 },
+      { "assetId": "furniture-desk-standard", "x": 920,  "y": 380 },
+      { "assetId": "furniture-desk-standard", "x": 1100, "y": 380 },
+
+      { "assetId": "furniture-whiteboard",    "x": 640,  "y": 60  },
+
+      { "assetId": "furniture-plant-monstera","x": 80,   "y": 100 },
+      { "assetId": "furniture-plant-monstera","x": 1200, "y": 100 },
+      { "assetId": "furniture-plant-small",   "x": 80,   "y": 430 },
+      { "assetId": "furniture-plant-small",   "x": 1200, "y": 430 },
+
+      { "assetId": "furniture-meeting-table-round", "x": 222, "y": 640 },
+      { "assetId": "furniture-meeting-chair", "x": 158, "y": 575 },
+      { "assetId": "furniture-meeting-chair", "x": 222, "y": 575 },
+      { "assetId": "furniture-meeting-chair", "x": 286, "y": 575 },
+      { "assetId": "furniture-meeting-chair", "x": 158, "y": 695, "flipX": true },
+      { "assetId": "furniture-meeting-chair", "x": 222, "y": 695, "flipX": true },
+      { "assetId": "furniture-meeting-chair", "x": 286, "y": 695, "flipX": true },
+
+      { "assetId": "furniture-meeting-table-round", "x": 624, "y": 640 },
+      { "assetId": "furniture-meeting-chair", "x": 540, "y": 575 },
+      { "assetId": "furniture-meeting-chair", "x": 624, "y": 575 },
+      { "assetId": "furniture-meeting-chair", "x": 708, "y": 575 },
+      { "assetId": "furniture-meeting-chair", "x": 540, "y": 695, "flipX": true },
+      { "assetId": "furniture-meeting-chair", "x": 624, "y": 695, "flipX": true },
+      { "assetId": "furniture-meeting-chair", "x": 708, "y": 695, "flipX": true },
+
+      { "assetId": "furniture-coffee-machine", "x": 880,  "y": 540 },
+      { "assetId": "furniture-coffee-machine", "x": 940,  "y": 540 },
+      { "assetId": "furniture-plant-monstera", "x": 1190, "y": 720 },
+      { "assetId": "furniture-plant-small",    "x": 870,  "y": 720 }
+    ]
+  },
+  "ownership": {
+    "owner": null,
+    "tradable": true,
+    "chain": null,
+    "contractAddress": null,
+    "tokenId": null
+  }
+}

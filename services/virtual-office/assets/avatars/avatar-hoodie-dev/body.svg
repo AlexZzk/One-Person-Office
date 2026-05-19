@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 32x48 卫衣 + 帽子 + 耳机 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="48" viewBox="0 0 32 48" shape-rendering="crispEdges">
+  <!-- 帽子 (棒球帽 / 卫衣帽) -->
+  <rect x="9"  y="2"  width="14" height="5" fill="#2a4a3a"/>
+  <rect x="9"  y="2"  width="14" height="1" fill="#1e3a2c"/>
+  <rect x="5"  y="6"  width="22" height="2" fill="#2a4a3a"/>
+  <!-- 脸 -->
+  <rect x="11" y="7"  width="10" height="7" fill="#e8b894"/>
+  <!-- 眼 (闭着 / 专注) -->
+  <rect x="13" y="10" width="2"  height="1" fill="#1a1a1a"/>
+  <rect x="17" y="10" width="2"  height="1" fill="#1a1a1a"/>
+  <!-- 嘴 -->
+  <rect x="14" y="12" width="4"  height="1" fill="#8a4838"/>
+  <!-- 耳机 -->
+  <rect x="9"  y="9"  width="2"  height="3" fill="#1a1a22"/>
+  <rect x="21" y="9"  width="2"  height="3" fill="#1a1a22"/>
+  <rect x="9"  y="7"  width="14" height="2" fill="#1a1a22" opacity="0.6"/>
+  <!-- 脖子 -->
+  <rect x="13" y="14" width="6"  height="2" fill="#cf9d78"/>
+  <!-- 卫衣 (深灰) -->
+  <rect x="8"  y="16" width="16" height="14" fill="#3a3a44"/>
+  <rect x="8"  y="16" width="16" height="2"  fill="#2a2a36"/>
+  <!-- 卫衣帽兜 (后颈处叠层) -->
+  <rect x="9"  y="16" width="14" height="3" fill="#2e2e3a"/>
+  <!-- 拉链 -->
+  <rect x="15" y="16" width="2"  height="14" fill="#1a1a22"/>
+  <!-- 帽绳 -->
+  <rect x="14" y="19" width="1"  height="3" fill="#f0eee0"/>
+  <rect x="17" y="19" width="1"  height="3" fill="#f0eee0"/>
+  <!-- 手臂 -->
+  <rect x="6"  y="17" width="3"  height="13" fill="#3a3a44"/>
+  <rect x="23" y="17" width="3"  height="13" fill="#3a3a44"/>
+  <!-- 手 -->
+  <rect x="6"  y="30" width="3"  height="3"  fill="#e8b894"/>
+  <rect x="23" y="30" width="3"  height="3"  fill="#e8b894"/>
+  <!-- 短裤 / 休闲裤 -->
+  <rect x="9"  y="30" width="14" height="12" fill="#4a4a3a"/>
+  <rect x="15" y="32" width="2"  height="10" fill="#3a3a2c"/>
+  <!-- 板鞋 -->
+  <rect x="8"  y="42" width="7"  height="5"  fill="#a04040"/>
+  <rect x="17" y="42" width="7"  height="5"  fill="#a04040"/>
+  <rect x="8"  y="42" width="7"  height="1"  fill="#f0eee0"/>
+  <rect x="17" y="42" width="7"  height="1"  fill="#f0eee0"/>
+</svg>

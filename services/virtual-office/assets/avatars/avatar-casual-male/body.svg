@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 32x48 像素风休闲男 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="48" viewBox="0 0 32 48" shape-rendering="crispEdges">
+  <!-- 头发 (棕短) -->
+  <rect x="10" y="2"  width="12" height="3" fill="#3a2516"/>
+  <rect x="9"  y="3"  width="14" height="3" fill="#4a3220"/>
+  <!-- 脸 -->
+  <rect x="11" y="6"  width="10" height="8" fill="#f5d4a8"/>
+  <!-- 头发额前 -->
+  <rect x="11" y="6"  width="10" height="2" fill="#4a3220"/>
+  <!-- 眼 -->
+  <rect x="13" y="9"  width="2"  height="2" fill="#1a1a1a"/>
+  <rect x="17" y="9"  width="2"  height="2" fill="#1a1a1a"/>
+  <!-- 嘴 -->
+  <rect x="14" y="12" width="4"  height="1" fill="#a06848"/>
+  <!-- 脖子 -->
+  <rect x="13" y="14" width="6"  height="2" fill="#dcc090"/>
+  <!-- T 恤 (浅蓝) -->
+  <rect x="8"  y="16" width="16" height="14" fill="#5e9fd6"/>
+  <rect x="8"  y="16" width="16" height="2"  fill="#4a82b3"/>
+  <!-- 衣领 V -->
+  <rect x="14" y="16" width="4"  height="3" fill="#dcc090"/>
+  <!-- 手臂 -->
+  <rect x="6"  y="17" width="3"  height="12" fill="#5e9fd6"/>
+  <rect x="23" y="17" width="3"  height="12" fill="#5e9fd6"/>
+  <!-- 手 -->
+  <rect x="6"  y="29" width="3"  height="3"  fill="#f5d4a8"/>
+  <rect x="23" y="29" width="3"  height="3"  fill="#f5d4a8"/>
+  <!-- 牛仔裤 (深蓝) -->
+  <rect x="9"  y="30" width="14" height="12" fill="#3a4a72"/>
+  <rect x="9"  y="30" width="14" height="2"  fill="#2e3a5c"/>
+  <!-- 裤腿分隔 -->
+  <rect x="15" y="32" width="2"  height="10" fill="#2e3a5c"/>
+  <!-- 鞋 (深色运动鞋) -->
+  <rect x="8"  y="42" width="7"  height="5"  fill="#1a1a22"/>
+  <rect x="17" y="42" width="7"  height="5"  fill="#1a1a22"/>
+  <rect x="8"  y="46" width="7"  height="1"  fill="#ffffff" opacity="0.6"/>
+  <rect x="17" y="46" width="7"  height="1"  fill="#ffffff" opacity="0.6"/>
+</svg>

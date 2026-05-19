@@ -58,9 +58,19 @@ export class OfficeService {
       await this.configStore.save(cfg)
     }
 
-    const scenePack = await this.assets.getPack(cfg.activeSceneId)
+    let scenePack = await this.assets.getPack(cfg.activeSceneId)
     if (!scenePack || scenePack.kind !== 'scene' || !scenePack.layout) {
-      throw new NotFoundException(`Active scene "${cfg.activeSceneId}" not found or has no layout`)
+      // 老 OfficeConfig 指向已删除的 scene (例: scene-default-office) → 自动回落到默认
+      const defaults = this.configStore.defaults(companyId)
+      this.logger.warn(`[Snapshot] activeSceneId="${cfg.activeSceneId}" not found; falling back to "${defaults.activeSceneId}"`)
+      cfg.activeSceneId = defaults.activeSceneId
+      // 老 desk 编号 (desk-7..18) 在新 scene (desk-1..12) 中无效, 一并清空让重新分配
+      cfg.deskAssignments = {}
+      await this.configStore.save(cfg)
+      scenePack = await this.assets.getPack(cfg.activeSceneId)
+      if (!scenePack || scenePack.kind !== 'scene' || !scenePack.layout) {
+        throw new NotFoundException(`Default scene "${cfg.activeSceneId}" missing — virtual-office assets corrupted`)
+      }
     }
 
     const dashboard = await this.companyClient.getDashboard(companyId)

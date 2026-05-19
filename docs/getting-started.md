@@ -118,6 +118,11 @@ pnpm dev:office
 
 **前提**：PostgreSQL 已运行，且已执行 `pnpm db:push`。
 
+> ⚠️ **重要 — 每次拉新代码后必跑**：
+> 项目 schema 经常迭代（最近新增 `CompanyLLMConfig` 模型 + `Cognition.companyLlmConfigId` 字段）。
+> Prisma client 与 schema 不一致时会报 "Cannot read properties of undefined" / "Unknown argument" 类错误。
+> 解决：在仓库根目录跑 `pnpm db:push`（自动 push schema + 重新生成 client），然后**重启所有 Nest 服务**。
+
 ```bash
 # 终端 1 — Person 服务（数据库，:8081）
 pnpm dev:person

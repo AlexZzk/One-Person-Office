@@ -1,0 +1,12 @@
+{
+  "id": "furniture-whiteboard",
+  "kind": "furniture",
+  "name": "白板 (壁挂)",
+  "version": "1.0.0",
+  "creator": "claw-internal",
+  "license": "CC0",
+  "sourceCredit": "Hand-crafted pixel SVG placeholder",
+  "preview": "sprite.svg",
+  "sprite": { "image": "sprite.svg", "width": 120, "height": 48, "anchorX": 0.5, "anchorY": 0.5 },
+  "ownership": { "owner": null, "tradable": true, "chain": null, "contractAddress": null, "tokenId": null }
+}

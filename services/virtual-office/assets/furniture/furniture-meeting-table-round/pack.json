@@ -1,0 +1,12 @@
+{
+  "id": "furniture-meeting-table-round",
+  "kind": "furniture",
+  "name": "圆形会议桌",
+  "version": "1.0.0",
+  "creator": "claw-internal",
+  "license": "CC0",
+  "sourceCredit": "Hand-crafted pixel SVG placeholder",
+  "preview": "sprite.svg",
+  "sprite": { "image": "sprite.svg", "width": 200, "height": 120, "anchorX": 0.5, "anchorY": 0.5 },
+  "ownership": { "owner": null, "tradable": true, "chain": null, "contractAddress": null, "tokenId": null }
+}

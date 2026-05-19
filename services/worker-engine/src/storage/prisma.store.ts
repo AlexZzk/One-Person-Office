@@ -281,7 +281,13 @@ export class PrismaStore extends IStore {
   }
 
   async findCompanyLLMConfig(id: string) {
-    return this.db.companyLLMConfig.findUnique({ where: { id } }) as any
+    const m = (this.db as any).companyLLMConfig
+    if (!m) {
+      throw new Error(
+        'Prisma client 缺少 CompanyLLMConfig 模型 — 请在根目录跑 `pnpm db:push` 后重启服务.',
+      )
+    }
+    return m.findUnique({ where: { id } })
   }
 
   // ── CompanyMember ──────────────────────────────────────────────────────────

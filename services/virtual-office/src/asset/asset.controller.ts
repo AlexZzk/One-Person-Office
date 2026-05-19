@@ -41,6 +41,18 @@ export class AssetController {
     return pack
   }
 
+  @Get('furniture')
+  async listFurniture() {
+    return this.resolver.listPacks('furniture')
+  }
+
+  @Get('furniture/:id')
+  async getFurniture(@Param('id') id: string) {
+    const pack = await this.resolver.getPack(id)
+    if (!pack || pack.kind !== 'furniture') throw new NotFoundException(`Furniture pack ${id} not found`)
+    return pack
+  }
+
   /**
    * 静态文件: /office/asset-file/<packId>/<...path>
    *

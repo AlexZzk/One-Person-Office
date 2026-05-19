@@ -1090,8 +1090,27 @@ export class PrismaStore extends IStore {
 
   // ─── M5.x: 公司共有 LLM 配置 ────────────────────────────────────────────
 
+  /**
+   * 用前先校验 Prisma client 是否已包含 CompanyLLMConfig 模型.
+   * 拉了新 schema 但忘记跑 `pnpm db:push` (它会同时 push + prisma generate),
+   * 旧 client 没有这个模型, this.db.companyLLMConfig === undefined,
+   * 直接调用会抛 "Cannot read properties of undefined (reading 'findMany')".
+   * 这里给一个清晰可操作的错误.
+   */
+  private llmConfigModel() {
+    const m = (this.db as any).companyLLMConfig
+    if (!m) {
+      throw new Error(
+        'Prisma client 缺少 CompanyLLMConfig 模型 — schema 更新后未重新生成 client. ' +
+        '请在仓库根目录运行 `pnpm db:push` (会同时执行 prisma db push + prisma generate), ' +
+        '然后重启 company-service.',
+      )
+    }
+    return m
+  }
+
   async createCompanyLLMConfig(input: any) {
-    return this.db.companyLLMConfig.create({
+    return this.llmConfigModel().create({
       data: {
         companyId: input.companyId,
         label: input.label,
@@ -1107,26 +1126,26 @@ export class PrismaStore extends IStore {
         maxTokens: input.maxTokens ?? null,
         notes: input.notes ?? null,
       },
-    }) as any
+    })
   }
 
   async findCompanyLLMConfig(id: string) {
-    return this.db.companyLLMConfig.findUnique({ where: { id } }) as any
+    return this.llmConfigModel().findUnique({ where: { id } })
   }
 
   async findCompanyLLMConfigsByCompany(companyId: string) {
-    return this.db.companyLLMConfig.findMany({
+    return this.llmConfigModel().findMany({
       where: { companyId },
       orderBy: { createdAt: 'asc' },
-    }) as any
+    })
   }
 
   async updateCompanyLLMConfig(id: string, patch: any) {
-    return this.db.companyLLMConfig.update({ where: { id }, data: patch }) as any
+    return this.llmConfigModel().update({ where: { id }, data: patch })
   }
 
   async deleteCompanyLLMConfig(id: string) {
-    await this.db.companyLLMConfig.delete({ where: { id } })
+    await this.llmConfigModel().delete({ where: { id } })
   }
 
   async findPersonsReferencingLLMConfig(configId: string) {

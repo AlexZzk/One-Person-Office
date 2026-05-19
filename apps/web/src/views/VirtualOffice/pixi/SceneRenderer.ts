@@ -8,7 +8,9 @@ import {
   Text,
   TextStyle,
 } from 'pixi.js'
-import type { SnapshotDto, MemberPresenceDto } from '../types'
+import type { SnapshotDto, MemberPresenceDto, SceneFurniturePlacement } from '../types'
+import { apiUrl } from '../types'
+import { getFurniturePack } from '../composables/useFurnitureCache'
 
 interface RendererCallbacks {
   onMemberClick?: (member: MemberPresenceDto) => void
@@ -26,6 +28,7 @@ export class SceneRenderer {
   private app: Application | null = null
   private bgSprite: Sprite | null = null
   private roomLayer = new Container()
+  private furnitureLayer = new Container()
   private avatarLayer = new Container()
   private overlayLayer = new Container()
   private avatars = new Map<string, AvatarSprite>()
@@ -52,6 +55,8 @@ export class SceneRenderer {
     canvas.style.display = 'block'
     parent.appendChild(canvas)
 
+    // 渲染顺序: bg < furniture < room overlay < avatar < text overlay
+    this.app.stage.addChild(this.furnitureLayer)
     this.app.stage.addChild(this.roomLayer)
     this.app.stage.addChild(this.avatarLayer)
     this.app.stage.addChild(this.overlayLayer)
@@ -64,15 +69,17 @@ export class SceneRenderer {
       this.app = null
     }
     this.avatars.clear()
+    this.furnitureLayer.removeChildren()
   }
 
   async setSnapshot(snap: SnapshotDto) {
     if (!this.app || this.destroyed) return
 
-    // 场景变了 → 重新加载背景
+    // 场景变了 → 重新加载背景 + 重摆家具
     if (snap.scene.id !== this.currentSceneId) {
       this.currentSceneId = snap.scene.id
-      await this.loadBackground(snap.scene.backgroundUri)
+      await this.loadBackground(apiUrl(snap.scene.backgroundUri))
+      await this.loadFurniture(snap.scene.layout.furniture ?? [])
       this.drawRoomOverlays(snap)
     } else {
       // 仅刷新房间高亮 (活跃会议室)
@@ -101,6 +108,46 @@ export class SceneRenderer {
         this.avatars.delete(pid)
       }
     }
+  }
+
+  /**
+   * 把场景里所有 furniture 摆放渲染到 furnitureLayer.
+   * 每件家具是一个独立 AssetPack (kind='furniture'), 通过 manifest.sprite 拿到
+   * 实际贴图 + 锚点; 失败的家具仅 console.warn, 不阻塞场景渲染.
+   */
+  private async loadFurniture(placements: SceneFurniturePlacement[]) {
+    this.furnitureLayer.removeChildren()
+    if (!placements.length) return
+
+    // 并行加载所有 manifest + 贴图
+    const items = await Promise.all(placements.map(async (p) => {
+      const pack = await getFurniturePack(p.assetId).catch(() => null)
+      if (!pack?.sprite) return null
+      const url = apiUrl(pack.sprite.image)
+      const tex = await Assets.load(url).catch((err) => {
+        console.warn(`[SceneRenderer] furniture texture failed: ${url}`, err)
+        return null
+      }) as Texture | null
+      if (!tex) return null
+      return { placement: p, pack, texture: tex }
+    }))
+
+    // 按 (y, z) 排序: y 大的更靠下, 视觉上更前; z 微调用
+    items
+      .filter((x): x is NonNullable<typeof x> => !!x)
+      .sort((a, b) => (a.placement.y + (a.placement.z ?? 0)) - (b.placement.y + (b.placement.z ?? 0)))
+      .forEach(({ placement, pack, texture }) => {
+        const sprite = new Sprite(texture)
+        const ax = pack.sprite!.anchorX
+        const ay = pack.sprite!.anchorY
+        sprite.anchor.set(ax, ay)
+        sprite.x = placement.x
+        sprite.y = placement.y
+        if (placement.scale) sprite.scale.set(placement.scale)
+        if (placement.rotation) sprite.angle = placement.rotation
+        if (placement.flipX) sprite.scale.x = -(sprite.scale.x || 1)
+        this.furnitureLayer.addChild(sprite)
+      })
   }
 
   private async loadBackground(uri: string) {
@@ -184,13 +231,14 @@ class AvatarSprite {
     s.container.addChild(s.nameTag)
 
     // 头像贴图
+    const bodyUrl = apiUrl(m.appearance.bodyUri)
     try {
-      const tex: Texture = await Assets.load(m.appearance.bodyUri)
+      const tex: Texture = await Assets.load(bodyUrl)
       s.sprite = new Sprite(tex)
       s.sprite.anchor.set(0.5, 1) // 锚点在脚底
       s.container.addChild(s.sprite)
     } catch (err) {
-      console.warn('[AvatarSprite] body load failed:', m.appearance.bodyUri, err)
+      console.warn('[AvatarSprite] body load failed:', bodyUrl, err)
       // 兜底: 画一个方块
       const fallback = new Graphics()
       fallback.rect(-12, -36, 24, 36).fill({ color: 0x888888 })

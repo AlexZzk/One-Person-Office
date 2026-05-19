@@ -1,0 +1,18 @@
+{
+  "id": "furniture-desk-standard",
+  "kind": "furniture",
+  "name": "标准办公桌 (含显示器)",
+  "version": "1.0.0",
+  "creator": "claw-internal",
+  "license": "CC0",
+  "sourceCredit": "Hand-crafted pixel SVG placeholder",
+  "preview": "sprite.svg",
+  "sprite": {
+    "image": "sprite.svg",
+    "width": 80,
+    "height": 56,
+    "anchorX": 0.5,
+    "anchorY": 0.85
+  },
+  "ownership": { "owner": null, "tradable": true, "chain": null, "contractAddress": null, "tokenId": null }
+}
