@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { exec } from 'child_process'
+import { existsSync, statSync } from 'fs'
 import { promisify } from 'util'
 import type { IToolHandler, ToolOutput } from '../interfaces/tool-handler.interface'
 
@@ -12,27 +13,42 @@ export interface ShellInput {
   env?: Record<string, string>
 }
 
-function buildShellErrorMessage(err: any, command: string): string {
+function buildShellErrorMessage(err: any, command: string, cwd: string | undefined): string {
   const parts: string[] = []
-  if (typeof err?.message === 'string' && err.message.trim()) {
-    parts.push(err.message.trim())
-  } else {
-    parts.push('Command execution failed')
+  const msg = typeof err?.message === 'string' ? err.message.trim() : ''
+
+  // ── ENOENT 误导诊断: Node 在 Windows 上 cwd 不存在 / ComSpec 缺失时,
+  //    错误文本是 "spawn cmd.exe ENOENT", 看起来像 shell 不见, 实则多半是 cwd.
+  //    Unix 类似 "spawn /bin/sh ENOENT" 多半是 PATH 严重损坏 (容器极简镜像).
+  const isEnoentShell = /ENOENT/.test(msg) &&
+    /(cmd\.exe|powershell|\/bin\/sh|\/bin\/bash|\/usr\/bin\/env)/i.test(msg)
+  if (isEnoentShell) {
+    parts.push(msg)
+    if (cwd && !existsSync(cwd)) {
+      parts.push(`hint=cwd does not exist: "${cwd}". This is the actual cause — the shell IS available, ` +
+        `but Node cannot start a process in a non-existent directory. ` +
+        `Make sure your code repo / project workspace has been cloned first (workspace-clone API), ` +
+        `or omit "cwd" to use the worker process's default directory.`)
+    } else if (process.platform === 'win32') {
+      parts.push('hint=Windows shell lookup failed. Check that %SystemRoot%\\System32 is in PATH ' +
+        'and ComSpec env var points to cmd.exe.')
+    } else {
+      parts.push('hint=Shell binary not found in PATH. If running in a minimal container, ensure /bin/sh exists.')
+    }
+    return parts.join(' | ')
   }
 
-  if (typeof err?.code !== 'undefined') {
-    parts.push(`exitCode=${String(err.code)}`)
-  }
-  if (typeof err?.signal !== 'undefined' && err.signal) {
-    parts.push(`signal=${String(err.signal)}`)
-  }
+  parts.push(msg || 'Command execution failed')
+
+  if (typeof err?.code !== 'undefined') parts.push(`exitCode=${String(err.code)}`)
+  if (typeof err?.signal !== 'undefined' && err.signal) parts.push(`signal=${String(err.signal)}`)
 
   const stderr = String(err?.stderr ?? '').trim()
   const stdout = String(err?.stdout ?? '').trim()
   if (stderr) parts.push(`stderr=${stderr}`)
   if (stdout) parts.push(`stdout=${stdout}`)
 
-  // 常见场景：在 bash 环境里误用 Windows 路径，导致命令解析失败
+  // 常见场景: 在 bash 环境里误用 Windows 路径
   if (/[A-Za-z]:\\/.test(command) && process.platform !== 'win32') {
     parts.push(
       'hint=Detected Windows-style path (e.g. D:\\...) in a non-Windows shell. ' +
@@ -130,16 +146,67 @@ export class ShellRunnerHandler implements IToolHandler {
       }
     }
 
-    this.logger.log(`[shell] executing: ${command.slice(0, 200)}`)
+    // ── cwd 预校验: 不存在 / 不是目录 → 立即返回明确错误, 不走 exec
+    //    Node 在 Windows 上 cwd 不存在时报 "spawn cmd.exe ENOENT" 会误导 AI 以为
+    //    shell 工具坏了, 让它去 defer 任务. 这里提前给清晰原因.
+    let effectiveCwd: string
+    if (cwd !== undefined && cwd !== null && cwd !== '') {
+      if (!existsSync(cwd)) {
+        this.logger.warn(`[shell] REJECT cwd does not exist: "${cwd}"`)
+        return {
+          data: {
+            success: false,
+            code: 'CWD_NOT_FOUND',
+            error: `cwd "${cwd}" does not exist. The shell tool works — but cannot run a command in a missing directory. ` +
+              `Likely cause: your code repo / project workspace hasn't been cloned yet. ` +
+              `Make sure the repo workspace exists (workspace-clone API is auto-invoked before task execution; ` +
+              `if this still fails, the task may be bound to a stale codeRepoId). ` +
+              `As a quick workaround, omit cwd to run in the worker process's default directory.`,
+            command,
+          },
+        }
+      }
+      try {
+        if (!statSync(cwd).isDirectory()) {
+          return {
+            data: {
+              success: false,
+              code: 'CWD_NOT_A_DIRECTORY',
+              error: `cwd "${cwd}" exists but is not a directory.`,
+              command,
+            },
+          }
+        }
+      } catch {
+        // statSync 异常 (权限等) → 让 exec 自己撞墙再走错误路径
+      }
+      effectiveCwd = cwd
+    } else {
+      effectiveCwd = process.cwd()
+    }
+
+    this.logger.log(`[shell] executing: ${command.slice(0, 200)} (cwd=${effectiveCwd})`)
     const startedAt = Date.now()
 
+    // ── Windows 兜底: 显式指定 shell, 避免 ComSpec 异常时 Node 找不到 cmd.exe
+    const execOpts: Parameters<typeof execAsync>[1] = {
+      cwd: effectiveCwd,
+      timeout,
+      env: env ? { ...process.env, ...env } : undefined,
+      maxBuffer: 10 * 1024 * 1024, // 10MB
+    }
+    if (process.platform === 'win32') {
+      const comspec = process.env.ComSpec || process.env.COMSPEC
+      if (comspec && existsSync(comspec)) {
+        (execOpts as any).shell = comspec
+      } else if (existsSync('C:\\Windows\\System32\\cmd.exe')) {
+        (execOpts as any).shell = 'C:\\Windows\\System32\\cmd.exe'
+      }
+      // 否则保持 Node 默认 — 让其报标准 ENOENT, buildShellErrorMessage 会加 hint
+    }
+
     try {
-      const { stdout, stderr } = await execAsync(command, {
-        cwd: cwd ?? process.cwd(),
-        timeout,
-        env: env ? { ...process.env, ...env } : undefined,
-        maxBuffer: 10 * 1024 * 1024, // 10MB
-      })
+      const { stdout, stderr } = await execAsync(command, execOpts)
 
       const duration = Date.now() - startedAt
       this.logger.log(`[shell] completed in ${duration}ms`)
@@ -147,15 +214,15 @@ export class ShellRunnerHandler implements IToolHandler {
       return {
         data: {
           success: true,
-          stdout: stdout.trim(),
-          stderr: stderr.trim(),
+          stdout: String(stdout).trim(),
+          stderr: String(stderr).trim(),
           duration,
           command,
         },
       }
     } catch (err: any) {
       const duration = Date.now() - startedAt
-      const enrichedError = buildShellErrorMessage(err, command)
+      const enrichedError = buildShellErrorMessage(err, command, effectiveCwd)
       this.logger.warn(`[shell] failed in ${duration}ms: ${enrichedError}`)
       return {
         data: {
