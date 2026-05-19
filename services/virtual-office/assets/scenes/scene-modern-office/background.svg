@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Gather Town 风格办公室 — 仅地板 + 墙体 + 房间分区, 家具走 furniture[] 单独引用 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="800" viewBox="0 0 1280 800" shape-rendering="crispEdges">
+  <defs>
+    <!-- 木地板: 32x32 一块, 错缝拼接 -->
+    <pattern id="woodFloor" patternUnits="userSpaceOnUse" width="128" height="64">
+      <rect width="128" height="64" fill="#8b6f47"/>
+      <rect x="0"  y="0"  width="64" height="32" fill="#9a7d52" stroke="#7a6038" stroke-width="1"/>
+      <rect x="64" y="0"  width="64" height="32" fill="#8b6f47" stroke="#7a6038" stroke-width="1"/>
+      <rect x="0"  y="32" width="32" height="32" fill="#8b6f47" stroke="#7a6038" stroke-width="1"/>
+      <rect x="32" y="32" width="64" height="32" fill="#9a7d52" stroke="#7a6038" stroke-width="1"/>
+      <rect x="96" y="32" width="32" height="32" fill="#8b6f47" stroke="#7a6038" stroke-width="1"/>
+      <!-- 木纹细节 -->
+      <line x1="14"  y1="6"  x2="58"  y2="6"  stroke="#7a6038" stroke-width="1" opacity="0.4"/>
+      <line x1="70"  y1="22" x2="122" y2="22" stroke="#7a6038" stroke-width="1" opacity="0.4"/>
+      <line x1="6"   y1="50" x2="28"  y2="50" stroke="#7a6038" stroke-width="1" opacity="0.4"/>
+      <line x1="38"  y1="42" x2="92"  y2="42" stroke="#7a6038" stroke-width="1" opacity="0.4"/>
+    </pattern>
+
+    <!-- 茶水间瓷砖地: 32x32 棋盘 -->
+    <pattern id="tileFloor" patternUnits="userSpaceOnUse" width="64" height="64">
+      <rect width="64" height="64" fill="#e8d8b8"/>
+      <rect x="0"  y="0"  width="32" height="32" fill="#dcc89e" stroke="#b8a47e" stroke-width="1"/>
+      <rect x="32" y="0"  width="32" height="32" fill="#e8d8b8" stroke="#b8a47e" stroke-width="1"/>
+      <rect x="0"  y="32" width="32" height="32" fill="#e8d8b8" stroke="#b8a47e" stroke-width="1"/>
+      <rect x="32" y="32" width="32" height="32" fill="#dcc89e" stroke="#b8a47e" stroke-width="1"/>
+    </pattern>
+
+    <!-- 会议室地毯: 灰蓝色细纹 -->
+    <pattern id="carpet" patternUnits="userSpaceOnUse" width="16" height="16">
+      <rect width="16" height="16" fill="#4a5a78"/>
+      <rect x="0" y="0" width="16" height="2" fill="#3e4d68"/>
+      <rect x="0" y="8" width="16" height="2" fill="#566a8c"/>
+    </pattern>
+  </defs>
+
+  <!-- 整体墙体外框 (浅米色, baseboard 深一些) -->
+  <rect width="1280" height="800" fill="#cfc8b8"/>
+
+  <!-- ─── 开放办公区 (顶部) — 木地板 ─── -->
+  <rect x="32" y="32" width="1216" height="416" fill="url(#woodFloor)"/>
+  <!-- 北墙装饰带 (踢脚线) -->
+  <rect x="32" y="32" width="1216" height="6" fill="#6b6b75"/>
+  <!-- 左右墙踢脚 -->
+  <rect x="32" y="32" width="6" height="416" fill="#6b6b75"/>
+  <rect x="1242" y="32" width="6" height="416" fill="#6b6b75"/>
+
+  <!-- 区域标牌 -->
+  <rect x="50" y="48" width="200" height="22" fill="rgba(50,50,60,0.85)" rx="3"/>
+  <text x="60" y="64" font-family="monospace" font-size="13" fill="#f5e8d2" font-weight="bold">📋 OPEN WORK AREA</text>
+
+  <!-- ─── 房间分隔墙 (开放区 vs 会议室/茶水间) ─── -->
+  <rect x="32" y="448" width="1216" height="6" fill="#6b6b75"/>
+
+  <!-- ─── 会议室 A (左下) — 地毯 ─── -->
+  <rect x="32" y="454" width="380" height="314" fill="url(#carpet)"/>
+  <!-- A 室南/西墙踢脚 -->
+  <rect x="32" y="762" width="380" height="6" fill="#6b6b75"/>
+  <rect x="32" y="454" width="6" height="314" fill="#6b6b75"/>
+  <!-- A 与 B 之间的隔断 -->
+  <rect x="412" y="454" width="6" height="314" fill="#6b6b75"/>
+  <!-- 区域标牌 -->
+  <rect x="50" y="468" width="180" height="22" fill="rgba(50,50,60,0.85)" rx="3"/>
+  <text x="60" y="484" font-family="monospace" font-size="13" fill="#f5e8d2" font-weight="bold">🗣 MEETING A</text>
+
+  <!-- ─── 会议室 B (中下) — 地毯 ─── -->
+  <rect x="418" y="454" width="412" height="314" fill="url(#carpet)"/>
+  <rect x="418" y="762" width="412" height="6" fill="#6b6b75"/>
+  <rect x="830" y="454" width="6" height="314" fill="#6b6b75"/>
+  <rect x="50" y="468" width="180" height="22" fill="rgba(50,50,60,0.85)" rx="3" transform="translate(386,0)"/>
+  <text x="446" y="484" font-family="monospace" font-size="13" fill="#f5e8d2" font-weight="bold">🗣 MEETING B</text>
+
+  <!-- ─── 茶水间 (右下) — 瓷砖地 ─── -->
+  <rect x="836" y="454" width="412" height="314" fill="url(#tileFloor)"/>
+  <rect x="836" y="762" width="412" height="6" fill="#6b6b75"/>
+  <rect x="1242" y="454" width="6" height="314" fill="#6b6b75"/>
+  <rect x="854" y="468" width="180" height="22" fill="rgba(50,50,60,0.85)" rx="3"/>
+  <text x="864" y="484" font-family="monospace" font-size="13" fill="#f5e8d2" font-weight="bold">☕ TEA ROOM</text>
+
+  <!-- 茶水间 / 会议室之间的隔断 (轻提示, 已有外框) -->
+  <line x1="836" y1="454" x2="836" y2="762" stroke="#6b6b75" stroke-width="6"/>
+
+  <!-- 工作区中央装饰 — 长地毯 (引导视觉) -->
+  <rect x="240" y="232" width="800" height="16" fill="#5a6f8c" opacity="0.25"/>
+</svg>

@@ -1,0 +1,12 @@
+{
+  "id": "furniture-plant-small",
+  "kind": "furniture",
+  "name": "小盆栽",
+  "version": "1.0.0",
+  "creator": "claw-internal",
+  "license": "CC0",
+  "sourceCredit": "Hand-crafted pixel SVG placeholder",
+  "preview": "sprite.svg",
+  "sprite": { "image": "sprite.svg", "width": 32, "height": 40, "anchorX": 0.5, "anchorY": 0.9 },
+  "ownership": { "owner": null, "tradable": true, "chain": null, "contractAddress": null, "tokenId": null }
+}

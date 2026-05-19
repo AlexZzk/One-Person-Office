@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 48x56 咖啡机 + 吧台底 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="56" viewBox="0 0 48 56" shape-rendering="crispEdges">
+  <!-- 吧台木底 -->
+  <rect x="0"  y="40" width="48" height="14" fill="#7a5e3a"/>
+  <rect x="0"  y="40" width="48" height="2"  fill="#5c4528"/>
+  <rect x="0"  y="52" width="48" height="2"  fill="#3a2818"/>
+  <!-- 木纹 -->
+  <line x1="6"  y1="48" x2="40" y2="48" stroke="#5c4528" stroke-width="1" opacity="0.5"/>
+
+  <!-- 咖啡机机身 (银灰) -->
+  <rect x="10" y="10" width="28" height="32" fill="#a8a8b4"/>
+  <rect x="10" y="10" width="28" height="2"  fill="#6a6a78"/>
+  <rect x="10" y="40" width="28" height="2"  fill="#6a6a78"/>
+  <rect x="10" y="10" width="2"  height="32" fill="#7e7e8a"/>
+  <rect x="36" y="10" width="2"  height="32" fill="#7e7e8a"/>
+  <!-- 顶部显示屏 -->
+  <rect x="14" y="14" width="20" height="6" fill="#1a1a22"/>
+  <rect x="16" y="16" width="16" height="2" fill="#3aa050"/>
+  <rect x="16" y="16" width="6"  height="2" fill="#5ec870"/>
+  <!-- 按钮 -->
+  <rect x="14" y="22" width="4"  height="4" fill="#c4423a"/>
+  <rect x="20" y="22" width="4"  height="4" fill="#3aa050"/>
+  <rect x="26" y="22" width="4"  height="4" fill="#3a4aa0"/>
+  <rect x="32" y="22" width="2"  height="4" fill="#2a2a36"/>
+  <!-- 出水嘴 -->
+  <rect x="22" y="28" width="4"  height="6" fill="#3a3a44"/>
+  <rect x="20" y="32" width="8"  height="2" fill="#1a1a22"/>
+  <!-- 杯子 (出杯口下) -->
+  <rect x="20" y="36" width="8"  height="4" fill="#e8d8b8"/>
+  <rect x="20" y="36" width="8"  height="1" fill="#7a4818"/>
+  <!-- 咖啡豆装饰 (左上贴纸) -->
+  <ellipse cx="14" cy="36" rx="2" ry="3" fill="#3a2010"/>
+  <rect x="13" y="35" width="2" height="1" fill="#5a3018"/>
+</svg>

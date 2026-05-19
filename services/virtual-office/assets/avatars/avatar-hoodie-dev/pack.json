@@ -1,0 +1,21 @@
+{
+  "id": "avatar-hoodie-dev",
+  "kind": "avatar",
+  "name": "卫衣码农",
+  "version": "1.0.0",
+  "creator": "claw-internal",
+  "license": "CC0",
+  "sourceCredit": "Hand-crafted pixel SVG placeholder",
+  "preview": "body.svg",
+  "spriteSheet": {
+    "frameWidth": 32,
+    "frameHeight": 48,
+    "animations": {
+      "idle":    { "row": 0, "frames": 1 },
+      "walk":    { "row": 0, "frames": 1 },
+      "typing":  { "row": 0, "frames": 1 },
+      "talking": { "row": 0, "frames": 1 }
+    }
+  },
+  "ownership": { "owner": null, "tradable": true, "chain": null, "contractAddress": null, "tokenId": null }
+}

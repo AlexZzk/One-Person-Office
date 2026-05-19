@@ -27,7 +27,12 @@ export interface ComputeResult {
   configChanged: boolean
 }
 
-const DEFAULT_AVATAR_BODIES = ['avatar-default-male', 'avatar-default-female']
+const DEFAULT_AVATAR_BODIES = [
+  'avatar-casual-male',
+  'avatar-casual-female',
+  'avatar-formal-suit',
+  'avatar-hoodie-dev',
+]
 
 /**
  * 位置状态机. 设计见 docs (虚拟办公室设计文档).
@@ -64,7 +69,15 @@ export class PresenceService {
     const wanderPoints = input.layout.anchors.filter(a => a.kind === 'walk-point')
     const meetingRooms = input.layout.rooms.filter(r => r.kind === 'meeting')
 
-    // 1) 给新成员分配 desk / appearance
+    // 1) 给新成员分配 desk / appearance; 清理指向不存在 anchor 的 stale 分配
+    //    (老场景 desk-15 在新场景里不存在 → 必须重分配)
+    const validDeskIds = new Set(desksAnchors.map(a => a.id))
+    for (const [pid, anchorId] of Object.entries(input.config.deskAssignments)) {
+      if (!validDeskIds.has(anchorId)) {
+        delete input.config.deskAssignments[pid]
+        configChanged = true
+      }
+    }
     const usedDesks = new Set(Object.values(input.config.deskAssignments))
     for (const m of input.members) {
       if (!input.config.deskAssignments[m.personId]) {
@@ -75,11 +88,14 @@ export class PresenceService {
           configChanged = true
         }
       }
-      if (!input.config.personAppearance[m.personId]) {
+      const cur = input.config.personAppearance[m.personId]
+      // 老 bodyAssetId (例如已删的 avatar-default-male) → 重置到默认池
+      const validBody = cur && DEFAULT_AVATAR_BODIES.includes(cur.bodyAssetId)
+      if (!cur || !validBody) {
         const idx = simpleHash(m.personId) % DEFAULT_AVATAR_BODIES.length
         input.config.personAppearance[m.personId] = {
           bodyAssetId: DEFAULT_AVATAR_BODIES[idx],
-          outfitAssetIds: [],
+          outfitAssetIds: cur?.outfitAssetIds ?? [],
         }
         configChanged = true
       }

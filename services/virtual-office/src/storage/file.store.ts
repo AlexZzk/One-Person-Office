@@ -67,7 +67,7 @@ export class OfficeConfigStore {
   defaults(companyId: string): OfficeConfig {
     return {
       companyId,
-      activeSceneId: 'scene-default-office',
+      activeSceneId: 'scene-modern-office',
       deskAssignments: {},
       personAppearance: {},
       meetingIdleTimeoutMin: 10,

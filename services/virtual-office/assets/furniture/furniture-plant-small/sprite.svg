@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 32x40 小绿植 (球形叶丛 + 陶瓷盆) -->
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="40" viewBox="0 0 32 40" shape-rendering="crispEdges">
+  <!-- 叶丛 (圆球) -->
+  <circle cx="16" cy="14" r="11" fill="#2e6e3e"/>
+  <circle cx="13" cy="11" r="6"  fill="#3a8050"/>
+  <circle cx="19" cy="14" r="5"  fill="#3a8050"/>
+  <circle cx="16" cy="18" r="4"  fill="#256032"/>
+  <!-- 小亮点 -->
+  <rect x="11" y="9"  width="2" height="2" fill="#5ea072"/>
+  <rect x="18" y="12" width="2" height="2" fill="#5ea072"/>
+  <!-- 花盆 -->
+  <rect x="10" y="26" width="12" height="10" fill="#cfc8b8"/>
+  <rect x="10" y="26" width="12" height="2"  fill="#a09988"/>
+  <rect x="8"  y="26" width="16" height="2"  fill="#a09988"/>
+  <!-- 投影 -->
+  <ellipse cx="16" cy="38" rx="10" ry="2" fill="#1a1a22" opacity="0.3"/>
+</svg>

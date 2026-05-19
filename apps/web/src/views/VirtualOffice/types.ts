@@ -62,12 +62,36 @@ export interface SceneRoom {
   capacity?: number
 }
 
+export interface SceneFurniturePlacement {
+  assetId: string
+  x: number
+  y: number
+  scale?: number
+  rotation?: number
+  flipX?: boolean
+  z?: number
+}
+
 export interface SceneLayout {
   width: number
   height: number
   tileSize?: number
   rooms: SceneRoom[]
   anchors: Array<{ id: string; x: number; y: number; kind: string; roomId?: string }>
+  furniture?: SceneFurniturePlacement[]
+}
+
+export interface FurniturePackManifest {
+  id: string
+  kind: 'furniture'
+  name: string
+  sprite?: {
+    image: string       // 完整 URI (后端已 resolveAssetUri 过); 仍需 apiUrl 包前缀
+    width: number
+    height: number
+    anchorX: number
+    anchorY: number
+  }
 }
 
 export interface SnapshotDto {

@@ -13,7 +13,7 @@
  * 该 URL 由本服务的 /office/asset-file/:packId/* 端点静态托管.
  */
 
-export type AssetKind = 'scene' | 'avatar'
+export type AssetKind = 'scene' | 'avatar' | 'furniture'
 
 export interface AssetPackInfo {
   id: string
@@ -30,6 +30,7 @@ export interface AssetPackManifest extends AssetPackInfo {
   background?: string                 // scene: 主背景图相对路径
   layout?: SceneLayout                // scene: 房间布局
   spriteSheet?: AvatarSpriteSheet     // avatar: sprite 切帧定义
+  sprite?: FurnitureSprite            // furniture: 单件家具贴图描述
   ownership: AssetOwnership
   files: string[]                     // pack 内所有可访问相对路径 (供前端 prefetch)
 }
@@ -41,6 +42,25 @@ export interface SceneLayout {
   rooms: SceneRoom[]
   /** 命名锚点; deskAssignments 引用这里的 id */
   anchors: SceneAnchor[]
+  /** Gather Town 风家具摆放 — 每件家具是独立 AssetPack (kind='furniture'). */
+  furniture?: SceneFurniturePlacement[]
+}
+
+/** 在场景中摆一件家具 (引用 AssetPack id, 可缩放 / 旋转 / 翻转). */
+export interface SceneFurniturePlacement {
+  /** kind='furniture' 的 AssetPack id, 例 'furniture-desk-standard' */
+  assetId: string
+  /** 摆放坐标 (像素, 左上角原点) */
+  x: number
+  y: number
+  /** 渲染缩放, 默认 1 */
+  scale?: number
+  /** 旋转角度 (度), 默认 0 */
+  rotation?: number
+  /** 水平翻转, 默认 false */
+  flipX?: boolean
+  /** 渲染 z-index 微调 (-100 ~ 100), 默认 0; 默认家具均在 avatar 下方 */
+  z?: number
 }
 
 export interface SceneRoom {
@@ -74,6 +94,18 @@ export interface AvatarSpriteSheet {
     typing: { row: number; frames: number }
     talking: { row: number; frames: number }
   }
+}
+
+/** 家具单件贴图描述. 当前只支持单帧静态贴图; 后续可扩 sprite sheet (e.g. 旋转风扇). */
+export interface FurnitureSprite {
+  /** 主图相对路径 */
+  image: string
+  /** 实际宽高 (像素), 用于场景摆放定位 */
+  width: number
+  height: number
+  /** 锚点 (0~1 的比例; 0.5,1 = 底部居中, 适合"贴地"家具) */
+  anchorX: number
+  anchorY: number
 }
 
 export interface AssetOwnership {

@@ -1,0 +1,12 @@
+{
+  "id": "furniture-coffee-machine",
+  "kind": "furniture",
+  "name": "咖啡机 (吧台)",
+  "version": "1.0.0",
+  "creator": "claw-internal",
+  "license": "CC0",
+  "sourceCredit": "Hand-crafted pixel SVG placeholder",
+  "preview": "sprite.svg",
+  "sprite": { "image": "sprite.svg", "width": 48, "height": 56, "anchorX": 0.5, "anchorY": 0.9 },
+  "ownership": { "owner": null, "tradable": true, "chain": null, "contractAddress": null, "tokenId": null }
+}

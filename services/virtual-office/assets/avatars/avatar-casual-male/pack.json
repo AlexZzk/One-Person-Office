@@ -1,12 +1,12 @@
 {
-  "id": "avatar-default-male",
+  "id": "avatar-casual-male",
   "kind": "avatar",
-  "name": "默认男性 (蓝)",
+  "name": "休闲男 (T恤+牛仔)",
   "version": "1.0.0",
   "creator": "claw-internal",
   "license": "CC0",
-  "sourceCredit": "Hand-drawn SVG placeholder",
-  "preview": "preview.svg",
+  "sourceCredit": "Hand-crafted pixel SVG (placeholder); replaceable with itch.io 'Modern Interiors / Characters' by LimeZu (CC-BY).",
+  "preview": "body.svg",
   "spriteSheet": {
     "frameWidth": 32,
     "frameHeight": 48,
@@ -17,11 +17,5 @@
       "talking": { "row": 0, "frames": 1 }
     }
   },
-  "ownership": {
-    "owner": null,
-    "tradable": true,
-    "chain": null,
-    "contractAddress": null,
-    "tokenId": null
-  }
+  "ownership": { "owner": null, "tradable": true, "chain": null, "contractAddress": null, "tokenId": null }
 }

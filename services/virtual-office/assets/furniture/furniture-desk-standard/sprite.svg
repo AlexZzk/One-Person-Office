@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 80x56 顶视角办公桌, 含显示器 + 键盘 + 简易椅靠 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="80" height="56" viewBox="0 0 80 56" shape-rendering="crispEdges">
+  <!-- 桌面 (椭圆木色 + 矩形主体) -->
+  <rect x="8"  y="12" width="64" height="24" fill="#a07d52"/>
+  <rect x="8"  y="12" width="64" height="2"  fill="#7e5e3a"/>
+  <rect x="8"  y="34" width="64" height="2"  fill="#5c4528"/>
+  <!-- 桌面木纹 -->
+  <line x1="14" y1="18" x2="60" y2="18" stroke="#8e6c44" stroke-width="1" opacity="0.5"/>
+  <line x1="14" y1="26" x2="58" y2="26" stroke="#8e6c44" stroke-width="1" opacity="0.5"/>
+  <line x1="14" y1="32" x2="64" y2="32" stroke="#8e6c44" stroke-width="1" opacity="0.5"/>
+
+  <!-- 显示器底座 -->
+  <rect x="34" y="10" width="12" height="3"  fill="#2a2a36"/>
+  <rect x="36" y="6"  width="8"  height="4"  fill="#2a2a36"/>
+  <!-- 显示器屏 -->
+  <rect x="26" y="-4" width="28" height="14" fill="#1a1a22"/>
+  <rect x="28" y="-2" width="24" height="10" fill="#4a9fd6"/>
+  <!-- 屏幕"内容"装饰 -->
+  <rect x="30" y="0"  width="14" height="1"  fill="#ffffff" opacity="0.7"/>
+  <rect x="30" y="3"  width="20" height="1"  fill="#ffffff" opacity="0.5"/>
+  <rect x="30" y="5"  width="10" height="1"  fill="#ffffff" opacity="0.5"/>
+
+  <!-- 键盘 -->
+  <rect x="28" y="22" width="24" height="4" fill="#1a1a22"/>
+  <rect x="29" y="23" width="22" height="1" fill="#3a3a44"/>
+  <!-- 鼠标 -->
+  <rect x="54" y="23" width="4"  height="4" fill="#1a1a22"/>
+
+  <!-- 笔筒 / 装饰物 (左) -->
+  <rect x="14" y="20" width="6"  height="8" fill="#5e7d6e"/>
+  <rect x="14" y="20" width="6"  height="1" fill="#7a9d8a"/>
+  <rect x="15" y="17" width="1"  height="4" fill="#a04040"/>
+  <rect x="17" y="16" width="1"  height="5" fill="#4060a0"/>
+
+  <!-- 椅子靠背 (从桌后露出一点) -->
+  <rect x="32" y="40" width="16" height="10" fill="#2a2a36"/>
+  <rect x="32" y="40" width="16" height="2"  fill="#1a1a22"/>
+  <!-- 椅子座 (在桌下) -->
+  <rect x="30" y="48" width="20" height="6"  fill="#3a3a44"/>
+  <!-- 椅子轮支架 -->
+  <rect x="38" y="54" width="4"  height="2"  fill="#1a1a22"/>
+</svg>

@@ -39,7 +39,12 @@ export class LocalAssetResolver implements AssetResolver {
   }
 
   async listPacks(kind: AssetKind): Promise<AssetPackInfo[]> {
-    const dir = join(this.assetsRoot, kind === 'scene' ? 'scenes' : 'avatars')
+    const subDir = ({
+      scene: 'scenes',
+      avatar: 'avatars',
+      furniture: 'furniture',
+    } as Record<AssetKind, string>)[kind]
+    const dir = join(this.assetsRoot, subDir)
     let entries: string[] = []
     try {
       entries = await readdir(dir)
@@ -70,9 +75,8 @@ export class LocalAssetResolver implements AssetResolver {
   }
 
   async getPack(packId: string): Promise<AssetPackManifest | null> {
-    // packId 形如 'scene-default-office' / 'avatar-default-male';
-    // 在 scenes 或 avatars 下查
-    for (const sub of ['scenes', 'avatars']) {
+    // packId 在 scenes / avatars / furniture 三个子目录里查
+    for (const sub of ['scenes', 'avatars', 'furniture']) {
       const packPath = join(this.assetsRoot, sub, packId)
       const s = await stat(packPath).catch(() => null)
       if (!s?.isDirectory()) continue
@@ -98,7 +102,7 @@ export class LocalAssetResolver implements AssetResolver {
       return null
     }
 
-    for (const sub of ['scenes', 'avatars']) {
+    for (const sub of ['scenes', 'avatars', 'furniture']) {
       const packPath = join(this.assetsRoot, sub, packId)
       const filePath = join(packPath, safeRel)
       // 二次确认: 文件路径必须仍在包目录内
@@ -133,8 +137,15 @@ export class LocalAssetResolver implements AssetResolver {
         sourceCredit: json.sourceCredit ?? null,
         previewUri: json.preview ? this.resolveAssetUri(packId, json.preview) : null,
         ...(json.background && { background: this.resolveAssetUri(packId, json.background) }),
-        ...(json.layout && { layout: json.layout }),
+        ...(json.layout && { layout: this.expandSceneLayout(json.layout) }),
         ...(json.spriteSheet && { spriteSheet: json.spriteSheet }),
+        ...(json.sprite && {
+          sprite: {
+            ...json.sprite,
+            // 单图 furniture: image 路径转成完整 uri
+            image: this.resolveAssetUri(packId, json.sprite.image),
+          },
+        }),
         ownership: json.ownership ?? { owner: null, tradable: false },
         files: files.map(f => this.resolveAssetUri(packId, f)),
       }
@@ -142,6 +153,22 @@ export class LocalAssetResolver implements AssetResolver {
     } catch (err: any) {
       this.logger.warn(`[AssetResolver] readManifest ${packPath} failed: ${err?.message}`)
       return null
+    }
+  }
+
+  /**
+   * Scene 的 layout.furniture[] 用 assetId 引用家具包. 这里保持原样透传 —
+   * 真正去解析家具贴图由前端按需 fetch /office/furniture/:id (节省首屏体积).
+   * 这里只是把 layout 原结构返回, 顺手做基本字段防御.
+   */
+  private expandSceneLayout(layout: any) {
+    return {
+      width: Number(layout?.width) || 1280,
+      height: Number(layout?.height) || 800,
+      tileSize: Number(layout?.tileSize) || 32,
+      rooms: Array.isArray(layout?.rooms) ? layout.rooms : [],
+      anchors: Array.isArray(layout?.anchors) ? layout.anchors : [],
+      furniture: Array.isArray(layout?.furniture) ? layout.furniture : [],
     }
   }
 
