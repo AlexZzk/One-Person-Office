@@ -389,6 +389,11 @@ PostgreSQL（:5432）+ pgvector
 
 不需要：Docker（可选）、Redis（E4+）、PostgreSQL（文件模式下不需要）
 
+> 🏢 **虚拟办公室资产替换 / 扩展 / Web3 接入预留**：
+> 见 [`docs/virtual-office-assets.md`](./virtual-office-assets.md) —
+> 场景 / 头像 / 家具如何作为独立 AssetPack 组织、添加、替换；
+> 以及未来接 Web3 时 `AssetResolver` 接口如何热替换为链上版本。
+
 ---
 
 ## 6. 常用命令速查

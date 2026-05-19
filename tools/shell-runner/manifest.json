@@ -34,7 +34,7 @@
     "type": "object",
     "properties": {
       "success": { "type": "boolean" },
-      "code": { "type": "string", "description": "DANGEROUS_COMMAND when blocked by safety list" },
+      "code": { "type": "string", "description": "DANGEROUS_COMMAND (blocked by safety list) | CWD_NOT_FOUND (cwd dir missing — likely repo not cloned yet) | CWD_NOT_A_DIRECTORY" },
       "needsApproval": { "type": "boolean", "description": "true if blocked; future workflow allows CEO approval" },
       "stdout": { "type": "string" },
       "stderr": { "type": "string" },
