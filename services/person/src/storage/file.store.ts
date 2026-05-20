@@ -595,9 +595,13 @@ export class FileStore extends IStore {
     return chats.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()).map(c => this.attachChatDetails(c))
   }
 
-  async updateChat(id: string, data: { name?: string }): Promise<DbChat> {
+  async updateChat(id: string, data: { name?: string; type?: string }): Promise<DbChat> {
     const c = this.data.chats[id]
-    Object.assign(c, { ...(data.name !== undefined && { name: data.name }), updatedAt: this.now() })
+    Object.assign(c, {
+      ...(data.name !== undefined && { name: data.name }),
+      ...(data.type !== undefined && { type: data.type }),
+      updatedAt: this.now(),
+    })
     this.save()
     return c
   }
@@ -638,6 +642,14 @@ export class FileStore extends IStore {
 
   async findChatSessions(chatId: string): Promise<DbChatSession[]> {
     return Object.values(this.data.chatSessions).filter((s: any) => s.chatId === chatId).sort((a: any, b: any) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) as DbChatSession[]
+  }
+
+  async updateChatSession(sessionId: string, data: { topic?: string }): Promise<DbChatSession> {
+    const s = this.data.chatSessions[sessionId]
+    if (!s) throw new Error(`ChatSession ${sessionId} not found`)
+    Object.assign(s, { ...(data.topic !== undefined && { topic: data.topic }) })
+    this.save()
+    return s
   }
 
   async closeChatSession(sessionId: string): Promise<DbChatSession> {

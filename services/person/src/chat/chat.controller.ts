@@ -33,7 +33,7 @@ import {
   Query,
 } from '@nestjs/common'
 import { ChatService } from './chat.service'
-import { CreateChatDto, CreateChatSessionDto } from './dto/create-chat.dto'
+import { CreateChatDto, CreateChatSessionDto, PromoteToGroupDto } from './dto/create-chat.dto'
 import { SendChatMessageDto } from './dto/send-chat-message.dto'
 
 @Controller()
@@ -80,6 +80,12 @@ export class ChatController {
   @Delete('chats/:id/participants/:personId')
   removeParticipant(@Param('id') chatId: string, @Param('personId') personId: string) {
     return this.chatService.removeParticipant(chatId, personId)
+  }
+
+  /** 把 1v1 私聊升级为群聊 (或往现有群里新增成员), 自动用 LLM 给新人生成前情提要 */
+  @Post('chats/:id/promote-to-group')
+  promoteToGroup(@Param('id') chatId: string, @Body() dto: PromoteToGroupDto) {
+    return this.chatService.promoteToGroup(chatId, dto)
   }
 
   // ── Sessions (direct chat only) ────────────────────────────────────────────

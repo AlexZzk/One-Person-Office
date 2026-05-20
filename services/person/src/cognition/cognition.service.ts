@@ -551,6 +551,114 @@ export class CognitionService {
     return result.content
   }
 
+  // ─── 主题命名 + 群聊背景摘要 (供 ChatService 调用) ─────────────────────────
+
+  /**
+   * 用 LLM 给 chat / session 起一个 6–14 字的中文主题名.
+   * 取最近最多 8 条消息作为依据; 失败时返回空串(ChatService 自行回退).
+   */
+  async summarizeForTopic(personId: string, chatId: string, sessionId: string | null): Promise<string> {
+    const person = await this.store.findPerson(personId)
+    if (!person?.cognition || person.cognition.mode !== 'LLM') return ''
+    const effective = await this.resolveEffectiveLlmConfig(person.cognition, person.name).catch(() => null)
+    if (!effective) return ''
+
+    const messages = await this.store.findChatMessages(chatId, {
+      sessionId: sessionId ?? undefined,
+      limit: 8,
+    }).catch(() => [])
+    if (messages.length === 0) return ''
+
+    const lines: string[] = []
+    for (const m of messages) {
+      const speaker = await this.store.findPersonBasic(m.fromPersonId).catch(() => null)
+      lines.push(`${speaker?.name ?? '?'}: ${(m.content ?? '').slice(0, 200)}`)
+    }
+
+    const customOptions =
+      effective.provider === 'custom' && effective.baseUrl
+        ? {
+            baseUrl: effective.baseUrl,
+            skipSsl: effective.skipSsl ?? false,
+            bypassProxy: effective.bypassProxy ?? false,
+            noProxy: effective.noProxy || undefined,
+            authToken: effective.authToken || undefined,
+          }
+        : undefined
+
+    const provider = createLLMProvider(effective.provider, customOptions)
+    try {
+      const result = await provider.call({
+        model: effective.model,
+        apiKey: effective.token ?? '',
+        systemPrompt:
+          '你是会话主题命名器。请根据对话内容用中文产出 6 到 14 字的主题名,概括讨论的核心话题或目标,' +
+          '禁止包含引号 / 标点 / 角色名 / 情绪修饰; 仅输出主题名本身,不要解释,不要换行。',
+        messages: [],
+        userMessage: `请给以下对话起一个简短主题名:\n\n${lines.join('\n')}`,
+        maxTokens: 64,
+        timeoutMs: effective.timeoutMs ?? undefined,
+      })
+      let topic = (result.content ?? '').trim().replace(/^["'《「『]+|["'》」』]+$/g, '')
+      // 防止 LLM 输出多行或太长
+      topic = topic.split(/[\n\r]/)[0].slice(0, 24)
+      return topic
+    } catch (err: any) {
+      this.logger.warn(`[CHAT] summarizeForTopic failed person=${personId}: ${err?.message}`)
+      return ''
+    }
+  }
+
+  /**
+   * 1v1 升级群聊 / 新成员加入群时, 给新人产出一段前情提要(3–5 句).
+   * 用最近最多 30 条消息作为依据。失败返回空串。
+   */
+  async summarizeChatForNewcomers(personId: string, chatId: string): Promise<string> {
+    const person = await this.store.findPerson(personId)
+    if (!person?.cognition || person.cognition.mode !== 'LLM') return ''
+    const effective = await this.resolveEffectiveLlmConfig(person.cognition, person.name).catch(() => null)
+    if (!effective) return ''
+
+    const messages = await this.store.findChatMessages(chatId, { limit: 30 }).catch(() => [])
+    if (messages.length === 0) return ''
+
+    const lines: string[] = []
+    for (const m of messages) {
+      const speaker = await this.store.findPersonBasic(m.fromPersonId).catch(() => null)
+      lines.push(`${speaker?.name ?? '?'}: ${(m.content ?? '').slice(0, 400)}`)
+    }
+
+    const customOptions =
+      effective.provider === 'custom' && effective.baseUrl
+        ? {
+            baseUrl: effective.baseUrl,
+            skipSsl: effective.skipSsl ?? false,
+            bypassProxy: effective.bypassProxy ?? false,
+            noProxy: effective.noProxy || undefined,
+            authToken: effective.authToken || undefined,
+          }
+        : undefined
+
+    const provider = createLLMProvider(effective.provider, customOptions)
+    try {
+      const result = await provider.call({
+        model: effective.model,
+        apiKey: effective.token ?? '',
+        systemPrompt:
+          '你是协作沟通助手。请用 3 到 5 句中文,向"刚被拉进群"的同事介绍当前已经讨论到了哪里:' +
+          '主题、已达成的共识、当前卡点 / 待办、谁负责什么。不要寒暄,不要列举每条消息,直接给上下文摘要。',
+        messages: [],
+        userMessage: `这是历史对话, 请生成前情提要:\n\n${lines.join('\n')}`,
+        maxTokens: 512,
+        timeoutMs: effective.timeoutMs ?? undefined,
+      })
+      return (result.content ?? '').trim()
+    } catch (err: any) {
+      this.logger.warn(`[CHAT] summarizeChatForNewcomers failed person=${personId}: ${err?.message}`)
+      return ''
+    }
+  }
+
   // ─── 任务执行模式 Prompt 构建 ────────────────────────────────────────────────
 
   private async buildTaskSystemPrompt(

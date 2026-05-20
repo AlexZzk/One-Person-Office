@@ -543,8 +543,14 @@ export class PrismaStore extends IStore {
     return chats as unknown as DbChatWithDetails[]
   }
 
-  async updateChat(id: string, data: { name?: string }): Promise<DbChat> {
-    return this.db.chat.update({ where: { id }, data: { ...(data.name !== undefined && { name: data.name }) } }) as unknown as DbChat
+  async updateChat(id: string, data: { name?: string; type?: string }): Promise<DbChat> {
+    return this.db.chat.update({
+      where: { id },
+      data: {
+        ...(data.name !== undefined && { name: data.name }),
+        ...(data.type !== undefined && { type: data.type }),
+      },
+    }) as unknown as DbChat
   }
 
   async addChatParticipant(chatId: string, personId: string, role = 'member'): Promise<DbChatParticipant> {
@@ -569,8 +575,22 @@ export class PrismaStore extends IStore {
     return this.db.chatSession.findMany({ where: { chatId }, orderBy: { createdAt: 'asc' } }) as unknown as DbChatSession[]
   }
 
+  async updateChatSession(sessionId: string, data: { topic?: string }): Promise<DbChatSession> {
+    return this.db.chatSession.update({
+      where: { id: sessionId },
+      data: { ...(data.topic !== undefined && { topic: data.topic }) },
+    }) as unknown as DbChatSession
+  }
+
   async closeChatSession(sessionId: string): Promise<DbChatSession> {
     return this.db.chatSession.update({ where: { id: sessionId }, data: { status: 'closed', closedAt: new Date() } }) as unknown as DbChatSession
+  }
+
+  async findChildTodos(parentTodoId: string): Promise<DbTodo[]> {
+    return this.db.todoItem.findMany({
+      where: { parentTodoId },
+      orderBy: { createdAt: 'asc' },
+    }) as unknown as DbTodo[]
   }
 
   async createChatMessage(input: CreateChatMessageInput): Promise<DbChatMessage> {

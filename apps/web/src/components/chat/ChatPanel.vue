@@ -61,6 +61,11 @@
         <el-button v-if="chat.type === 'group'" size="small" text title="添加成员" @click="showAddMember = true">
           <el-icon><UserFilled /></el-icon>
         </el-button>
+
+        <!-- Direct chat: promote to group -->
+        <el-button v-if="chat.type === 'direct'" size="small" text title="升级为群聊 / 拉人" @click="showPromote = true">
+          <el-icon><UserFilled /></el-icon>
+        </el-button>
       </div>
     </div>
 
@@ -200,6 +205,40 @@
         <el-button type="primary" @click="handleAddMember" :disabled="!addMemberPersonId">添加</el-button>
       </template>
     </el-dialog>
+
+    <!-- Promote-to-group dialog (direct only) -->
+    <el-dialog v-model="showPromote" title="升级为群聊" width="480px">
+      <p style="margin: 0 0 12px; color: var(--el-text-color-regular); font-size: 13px;">
+        当前为 1v1 私聊。新成员可看到完整历史消息, 系统会用 LLM 自动生成一段前情提要并发到群里。
+      </p>
+      <el-select
+        v-model="promoteAddIds"
+        multiple
+        placeholder="选择要拉入的成员 (可多选)"
+        style="width:100%"
+      >
+        <el-option
+          v-for="p in availableToAdd"
+          :key="p.id"
+          :label="`${p.identity.name} (${p.identity.role})`"
+          :value="p.id"
+        />
+      </el-select>
+      <el-input
+        v-model="promoteGroupName"
+        placeholder="群聊名称 (可空, 留空时后台用 LLM 自动起一个)"
+        style="margin-top: 12px;"
+      />
+      <template #footer>
+        <el-button @click="showPromote = false">取消</el-button>
+        <el-button
+          type="primary"
+          :disabled="!promoteAddIds.length || !supervisorPersonId"
+          :loading="promoting"
+          @click="handlePromoteToGroup"
+        >升级为群聊</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -256,6 +295,10 @@ const newSessionTopic  = ref('')
 const creatingSession  = ref(false)
 const showAddMember    = ref(false)
 const addMemberPersonId = ref<string | null>(null)
+const showPromote      = ref(false)
+const promoteAddIds    = ref<string[]>([])
+const promoteGroupName = ref('')
+const promoting        = ref(false)
 
 // Inline @mention state (group chats only)
 const mentionQuery       = ref<string | null>(null)
@@ -521,6 +564,25 @@ async function handleAddMember() {
   showAddMember.value = false
   addMemberPersonId.value = null
   emit('refreshChats')
+}
+
+async function handlePromoteToGroup() {
+  if (!props.supervisorPersonId || promoteAddIds.value.length === 0) return
+  promoting.value = true
+  try {
+    await chatsApi.promoteToGroup(props.chat.id, {
+      addParticipantIds: promoteAddIds.value,
+      byPersonId: props.supervisorPersonId,
+      name: promoteGroupName.value.trim() || undefined,
+    })
+    showPromote.value = false
+    promoteAddIds.value = []
+    promoteGroupName.value = ''
+    await loadMessages({ silent: true })
+    emit('refreshChats')
+  } finally {
+    promoting.value = false
+  }
 }
 
 // ── Init & watchers ────────────────────────────────────────────────────────

@@ -20,8 +20,10 @@ export interface TaskExecutionContext {
   sourcePersonName?: string
   /** 最近的相关消息（文本列表，已格式化） */
   recentMessages?: string[]
-  /** 本次执行循环中已完成的步骤历史 */
+  /** 本次执行循环中已完成的步骤历史 (可能已被外层压缩, 只剩最近若干步) */
   executionHistory?: Array<{ step: number; thought: string; action: string; result?: string }>
+  /** 历史步骤被压缩时的滚动摘要 (Executor.maybeCompressHistory 注入) */
+  historySummary?: string
   /** 任务从 waiting_reply 恢复时，收到的回复内容（ask_colleague 返回的消息） */
   resumedWithReply?: { fromPersonName: string; content: string }
   /** 工作空间上下文（编码类任务必须注入） */
@@ -634,8 +636,16 @@ export class ExecutionCognitionService {
       parts.push('')
     }
 
+    if (ctx.historySummary) {
+      parts.push('--- Earlier Steps (Summarized) ---')
+      parts.push(ctx.historySummary)
+      parts.push('')
+    }
+
     if (ctx.executionHistory && ctx.executionHistory.length > 0) {
-      parts.push('--- Steps Already Taken This Session ---')
+      parts.push(ctx.historySummary
+        ? '--- Recent Steps (verbatim) ---'
+        : '--- Steps Already Taken This Session ---')
       let hasFailure = false
       for (const h of ctx.executionHistory) {
         parts.push(`Step ${h.step}: ${h.action}`)
@@ -703,5 +713,61 @@ export class ExecutionCognitionService {
     parts.push('What is your next action?')
 
     return parts.join('\n')
+  }
+
+  /**
+   * 多步执行历史超阈值时, 把"已完成的步骤"压成一段英文摘要, 让后续步骤的 LLM 调用不带超长上下文.
+   *
+   *   - 摘要要保留: 已读过的关键文件 / 已知事实 / 已经走过的错误路径 / 当前进展
+   *   - prevSummary 非空时滚动叠加(把它当作"更早的部分", 新一批 toCompress 追加在后面)
+   *   - 限制 maxTokens=512, 失败往上抛由调用方决定降级策略
+   */
+  async summarizeTaskHistory(
+    personId: string,
+    todoTitle: string,
+    steps: Array<{ step: number; thought: string; action: string; result?: string }>,
+    prevSummary: string | undefined,
+  ): Promise<string> {
+    const person = await this.store.findPerson(personId)
+    if (!person?.cognition || person.cognition.mode !== 'LLM') return prevSummary ?? ''
+    const effective = await this.resolveEffectiveLlmConfig(person.cognition, person.name)
+
+    const customOptions =
+      effective.provider === 'custom' && effective.baseUrl
+        ? {
+            baseUrl: effective.baseUrl,
+            skipSsl: effective.skipSsl ?? false,
+            bypassProxy: effective.bypassProxy ?? false,
+            noProxy: effective.noProxy || undefined,
+            authToken: effective.authToken || undefined,
+          }
+        : undefined
+
+    const provider = createLLMProvider(effective.provider, customOptions)
+
+    const stepLines: string[] = []
+    if (prevSummary) {
+      stepLines.push('Previous summary (already-compressed earlier steps):')
+      stepLines.push(prevSummary)
+      stepLines.push('---')
+    }
+    for (const s of steps) {
+      stepLines.push(`Step ${s.step}: action=${s.action}`)
+      if (s.result) stepLines.push(`  result: ${s.result.slice(0, 600)}`)
+    }
+
+    const result = await provider.call({
+      model: effective.model,
+      apiKey: effective.token ?? '',
+      systemPrompt:
+        'You compress task-execution history. Output a concise English summary covering: ' +
+        '(1) files / data already examined, (2) facts established, (3) approaches already attempted (esp. failed ones), ' +
+        '(4) current progress vs. the goal. Keep it under 200 words. Plain text. Do NOT invent steps not in the input.',
+      messages: [],
+      userMessage: `Task: "${todoTitle}"\n\nSteps to summarize:\n${stepLines.join('\n')}`,
+      maxTokens: 512,
+      timeoutMs: effective.timeoutMs ?? undefined,
+    })
+    return (result.content ?? '').trim()
   }
 }
