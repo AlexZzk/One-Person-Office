@@ -47,3 +47,19 @@ export class CreateChatSessionDto {
   @IsString()
   projectId?: string
 }
+
+/** 把现有 1v1 私聊升级为群聊, 拉新成员入群, 并向新成员介绍历史背景 */
+export class PromoteToGroupDto {
+  @IsArray()
+  @IsString({ each: true })
+  @ArrayMinSize(1)
+  addParticipantIds!: string[]
+
+  @IsString()
+  byPersonId!: string
+
+  /** 可选群名; 留空则后台用 LLM 根据历史消息自动生成 */
+  @IsOptional()
+  @IsString()
+  name?: string
+}

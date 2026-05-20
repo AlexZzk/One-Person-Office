@@ -44,6 +44,14 @@ export function removeParticipant(chatId: string, personId: string) {
   return client.delete(`/chats/${chatId}/participants/${personId}`).then(r => r.data)
 }
 
+/** 把 1v1 私聊升级为群聊, 拉新成员, 并自动生成前情提要欢迎语 */
+export function promoteToGroup(
+  chatId: string,
+  dto: { addParticipantIds: string[]; byPersonId: string; name?: string },
+) {
+  return client.post<ChatDTO>(`/chats/${chatId}/promote-to-group`, dto).then(r => r.data)
+}
+
 // ── Sessions ──────────────────────────────────────────────────────────────────
 
 export function listSessions(chatId: string) {

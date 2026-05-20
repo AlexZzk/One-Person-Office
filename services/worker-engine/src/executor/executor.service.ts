@@ -28,7 +28,12 @@ import { PersonStateService } from '../person-state/person-state.service'
 import { SkillRegistryService, SkillManifest } from '../skill/skill-registry.service'
 import type { DbPersonWithRelations, DbTodo } from '../storage/types'
 
-const MAX_STEPS = 5
+// 多步执行上限. 5 步对带工具调用的任务(read → list → ask → write → pr)严重不够,
+// 提到 15 让正常代码任务能跑完; 超过仍会 defer 并把"重复无进展"检测前置拦截死循环.
+const MAX_STEPS = 15
+// 当 executionHistory 累计 ≥ 这个数, 把更早的步骤压成一段摘要再交给 LLM, 防止 token 爆.
+const HISTORY_COMPRESS_AFTER = 8
+const HISTORY_KEEP_RECENT = 4
 const execAsync = promisify(exec)
 /** 单次 Todo 执行的整体超时。需≥ LLM 默认超时（10 min），以避免 LLM 还在等待时就被中断。 */
 const EXECUTION_TIMEOUT_MS = 15 * 60 * 1000  // 15 minutes
@@ -141,13 +146,36 @@ export class ExecutorService {
       }
     }, EXECUTION_TIMEOUT_MS)
 
+    let historySummary: string | undefined
     try {
       for (let step = 1; step <= MAX_STEPS; step++) {
+        // 提前拦截"重复无进展": 最近 3 步是相同 action+result 时, 直接 defer, 不浪费一次 LLM 调用.
+        const earlyStop = this.shouldEarlyStopOnLoop(executionHistory!)
+        if (earlyStop) {
+          this.logger.warn(`[Executor] EARLY-STOP loop detected todo="${todo.title}" step=${step}`)
+          await this.finishTodo(todo.id, 'deferred')
+          await this.notifyDeferred(
+            person,
+            todo,
+            `Stopped early at step ${step}: same action+result repeated. ${earlyStop} ` +
+            `Please reassign with a clearer deliverable or unblock the missing dependency.`,
+          ).catch(() => {})
+          completed = true
+          return
+        }
+
+        // executionHistory 太长时, 把前面的折成一段 summary 喂给 LLM, 仅保留最近 N 步原文.
+        const { trimmed, summary } = await this.maybeCompressHistory(
+          person.id, todo, executionHistory!, historySummary,
+        )
+        historySummary = summary
+
         // 仅第一步注入 resumedWithReply（后续步骤不重复注入，避免干扰）
         const ctx: TaskExecutionContext = {
           sourcePersonName,
           recentMessages,
-          executionHistory,
+          executionHistory: trimmed,
+          historySummary,
           resumedWithReply: step === 1 ? resumedWithReply : undefined,
           workspace,
           colleagues,  // M1: prompt 用
@@ -221,6 +249,54 @@ export class ExecutorService {
       this.logger.log(`[Executor] DONE person=${person.name} todo="${todo.title}"`)
       // 立即检查并派发下一个待处理 todo，不等待 30s idle-loop 轮询
       await this.tryDispatchNext(person).catch(() => {})
+    }
+  }
+
+  /**
+   * 重复无进展检测: 最近 3 步是相同 (action, result) → 视为死循环, 返回提示文本; 否则 null。
+   * 仅在历史 ≥ 3 步时生效, 避免错杀正常多步调用。
+   */
+  private shouldEarlyStopOnLoop(
+    history: Array<{ step: number; action: string; result?: string }>,
+  ): string | null {
+    if (history.length < 3) return null
+    const recent = history.slice(-3)
+    const allSame =
+      recent.every(h => h.action === recent[0].action) &&
+      recent.every(h => (h.result ?? '') === (recent[0].result ?? ''))
+    if (!allSame) return null
+    const sample = (recent[0].result ?? '').slice(0, 120)
+    return `Loop signature: action="${recent[0].action}", result="${sample}".`
+  }
+
+  /**
+   * executionHistory 超阈值时, 把前面的步骤压成一段 summary 字符串, 仅保留最近 N 步原文.
+   * 返回的 trimmed 数组只含最近 N 步, summary 累积式增长 (后续仍可再次压缩).
+   *
+   * 失败时退化: 直接砍掉最早的, 不调 LLM, 不影响主流程。
+   */
+  private async maybeCompressHistory(
+    personId: string,
+    todo: { title: string },
+    history: Array<{ step: number; thought: string; action: string; result?: string }>,
+    prevSummary: string | undefined,
+  ): Promise<{ trimmed: typeof history; summary: string | undefined }> {
+    if (history.length < HISTORY_COMPRESS_AFTER) {
+      return { trimmed: history, summary: prevSummary }
+    }
+    const toCompress = history.slice(0, history.length - HISTORY_KEEP_RECENT)
+    const recent = history.slice(history.length - HISTORY_KEEP_RECENT)
+    if (toCompress.length === 0) return { trimmed: history, summary: prevSummary }
+
+    try {
+      const summary = await this.cognition.summarizeTaskHistory(
+        personId, todo.title, toCompress, prevSummary,
+      )
+      // 注意: 这里没有真正修改原 history(避免破坏外层 push), 只返回供本次 LLM 调用使用的 trimmed 视图
+      return { trimmed: recent, summary: summary || prevSummary }
+    } catch (err: any) {
+      this.logger.warn(`[Executor] history compression failed: ${err?.message}; falling back to truncation`)
+      return { trimmed: recent, summary: prevSummary }
     }
   }
 
@@ -1472,17 +1548,16 @@ export class ExecutorService {
     delegator: DbPersonWithRelations,
     newAssignee: { id: string; name: string },
   ): Promise<{ chat: any; sessionId: string | null; isGroup: boolean }> {
+    // BUG-FIX: 之前只看 waitingForTodoIds (活跃兄弟). 顺序委派时第一个子任务可能已完成,
+    // waitingIds=[] → 永远走 direct chat, 即便 PM 已派了 N 个不同人也建不出群。
+    // 改为: 看父任务下所有曾派出过的子任务(含已完成),只要曾经存在 ≥1 个不同受派人, 就建协作群。
+    const allChildren = await this.store.findChildTodos(parentTodo.id).catch(() => [] as DbTodo[])
+    const siblings: DbTodo[] = allChildren.filter(t => t.personId !== newAssignee.id)
+    // 优先把活跃的(未 terminal)兄弟用于"群内迁移"; 已完成的兄弟仅贡献其受派人入群
     const terminal = new Set(['done', 'cancelled', 'deferred', 'rejected'])
-    const waitingIds = this.parseWaitingIds(parentTodo.waitingForTodoIds)
-    const siblings: DbTodo[] = []
-    for (const id of waitingIds) {
-      const t = await this.store.findTodoById(id).catch(() => null)
-      if (t && !terminal.has(t.status) && t.personId !== newAssignee.id) {
-        siblings.push(t)
-      }
-    }
+    const activeSiblings = siblings.filter(s => !terminal.has(s.status))
 
-    // 情况 A: 第一次委派 → 直聊
+    // 情况 A: 父任务下从未派过别人 → 直聊
     if (siblings.length === 0) {
       const chat = await this.findOrCreateDirectChat(delegator.id, newAssignee.id)
       const sessionId = await this.ensureSession(chat.id, delegator.id)
@@ -1493,7 +1568,7 @@ export class ExecutorService {
     let group = await this.store.findCoordinationGroupChat(parentTodo.id)
 
     if (!group) {
-      // 新建群: 把 PM + 所有现有兄弟受派人 + 新受派人 拉进来
+      // 新建群: 把 PM + 所有曾经/正在协作的受派人 + 新受派人 拉进来
       const memberIds = new Set<string>([delegator.id, newAssignee.id])
       for (const s of siblings) memberIds.add(s.personId)
 
@@ -1508,10 +1583,10 @@ export class ExecutorService {
         ...(parentTodo.projectId ? { projectId: parentTodo.projectId } : {}),
       })
 
-      // 迁移现有兄弟子任务的 chatId / sessionId → 群聊
-      // 这样它们后续 ask_colleague / 完成回报 / defer 通知都聚合到群里
+      // 迁移现有"活跃"兄弟子任务的 chatId / sessionId → 群聊
+      // (已完成的兄弟保留原 chatId, 没必要再搬历史)
       const groupSessionId = await this.ensureSession(group.id, delegator.id)
-      for (const s of siblings) {
+      for (const s of activeSiblings) {
         if (s.chatId !== group.id) {
           await this.store.updateTodo(s.id, {
             chatId: group.id,

@@ -196,13 +196,17 @@ export abstract class IStore {
    */
   abstract findCoordinationGroupChat(parentTodoId: string): Promise<DbChatWithDetails | null>
   abstract listChats(personId?: string): Promise<DbChatWithDetails[]>
-  abstract updateChat(id: string, data: { name?: string }): Promise<DbChat>
+  abstract updateChat(id: string, data: { name?: string; type?: string }): Promise<DbChat>
   abstract addChatParticipant(chatId: string, personId: string, role?: string): Promise<DbChatParticipant>
   abstract removeChatParticipant(chatId: string, personId: string): Promise<void>
   abstract findChatParticipant(chatId: string, personId: string): Promise<DbChatParticipant | null>
   abstract createChatSession(data: { chatId: string; topic: string; createdByPersonId: string; projectId?: string | null }): Promise<DbChatSession>
   abstract findChatSessions(chatId: string): Promise<DbChatSession[]>
+  abstract updateChatSession(sessionId: string, data: { topic?: string }): Promise<DbChatSession>
   abstract closeChatSession(sessionId: string): Promise<DbChatSession>
+  /** M-bug: 委派群是否需要建立, 依据 parentTodoId 下所有曾派出过的子任务 (含已完成),
+   *  而非仅活跃 waitingForTodoIds — 修复"顺序委派不建群"的回归 */
+  abstract findChildTodos(parentTodoId: string): Promise<DbTodo[]>
   abstract createChatMessage(input: CreateChatMessageInput): Promise<DbChatMessage>
   abstract findChatMessages(chatId: string, opts?: { sessionId?: string; limit?: number; offset?: number }): Promise<DbChatMessage[]>
   abstract countChatMessages(chatId: string, sessionId?: string): Promise<number>

@@ -36,7 +36,7 @@ import { CognitionService } from '../cognition/cognition.service'
 import { MemoryService } from '../memory/memory.service'
 import { ReflectionService } from '../reflection/reflection.service'
 import { ToolService } from '../tool/tool.service'
-import type { CreateChatDto, CreateChatSessionDto } from './dto/create-chat.dto'
+import type { CreateChatDto, CreateChatSessionDto, PromoteToGroupDto } from './dto/create-chat.dto'
 import type { SendChatMessageDto } from './dto/send-chat-message.dto'
 import { mapChat } from './chat.mapper'
 
@@ -46,6 +46,10 @@ const MAX_RELAY_DEPTH = 20
 // Intent 列表：不需要 AI 自动回复的意图
 const SILENT_INTENTS = new Set(['NOTIFY', 'RESULT_REPORT', 'FEEDBACK', 'SYSTEM_NOTICE'])
 const ACK_ONLY_RE = /^(?:收到(?:了)?|明白(?:了)?|好的?|ok|okay|了解|嗯|嗯嗯|已知悉|继续推进|保持沟通|有问题随时沟通)[。！!，,\s]*$/i
+
+// 触发 LLM 自动命名的消息条数阈值: 仅在写入第 N 条消息后跑一次
+const AUTO_NAME_AFTER_MESSAGES = 3
+const DEFAULT_TOPIC_VALUES = new Set(['default', '默认', '', 'unnamed'])
 
 export interface ChatMessageResult {
   messageId: string
@@ -74,7 +78,14 @@ export class ChatService {
 
   // ── Chat 管理 ──────────────────────────────────────────────────────────────
 
-  /** 创建 Chat（direct / group），direct 类型会先查重，并检查通信权限 */
+  /** 创建 Chat（direct / group），direct 类型会先查重，并检查通信权限。
+   *
+   * 关键策略：
+   *   - AI↔AI 的 direct chat：自动升级为带「管理员旁听」的 group chat。
+   *     管理人员 = 共同所在公司的 HUMAN 成员 + role 含 admin/owner/manager/HR 的成员。
+   *     找不到管理员时（自由职业者 / 跨公司）仍保留 direct，避免强制建空群。
+   *   - Human↔AI / Human↔Human 的 direct：维持原 direct 语义。
+   */
   async createChat(dto: CreateChatDto) {
     if (dto.type === 'direct') {
       if (dto.participantIds.length !== 2) {
@@ -90,6 +101,29 @@ export class ChatService {
         const chat = await this.store.findChat(existing.id)
         return mapChat(chat!)
       }
+
+      // AI↔AI ⇒ 尝试升级为带管理员旁听的群聊
+      const supervisors = await this.resolveSupervisorsForAIPair(a, b)
+      if (supervisors.length > 0) {
+        const [aPerson, bPerson] = await Promise.all([
+          this.store.findPersonBasic(a),
+          this.store.findPersonBasic(b),
+        ])
+        const memberIds = Array.from(new Set([a, b, ...supervisors]))
+        const initialName = dto.name ?? `${aPerson?.name ?? '?'} × ${bPerson?.name ?? '?'} (AI 协作)`
+        const created = await this.store.createChat({
+          type: 'group',
+          name: initialName,
+          participantIds: memberIds,
+          createdByPersonId: dto.createdByPersonId,
+          companyId: dto.companyId,
+          projectId: dto.projectId,
+        })
+        this.logger.log(
+          `[CHAT] AI↔AI auto-promoted to supervised group id=${created.id} members=${memberIds.length} supervisors=${supervisors.length}`,
+        )
+        return mapChat(created)
+      }
     }
 
     const created = await this.store.createChat({
@@ -104,6 +138,40 @@ export class ChatService {
       initialSessionProjectId: dto.initialSessionProjectId ?? dto.projectId,
     })
     return mapChat(created)
+  }
+
+  /** AI↔AI 监管: 找出两人共同公司中的管理人员(HUMAN 或角色含 admin/owner/manager/hr/ceo). */
+  private async resolveSupervisorsForAIPair(aId: string, bId: string): Promise<string[]> {
+    const [aPerson, bPerson] = await Promise.all([
+      this.store.findPerson(aId),
+      this.store.findPerson(bId),
+    ])
+    if (!aPerson || !bPerson) return []
+    // 至少一方是 HUMAN 时不需要再加旁听员
+    if (aPerson.cognitiveType === 'HUMAN' || bPerson.cognitiveType === 'HUMAN') return []
+
+    const [aMemberships, bMemberships] = await Promise.all([
+      this.store.findPersonCompanies(aId),
+      this.store.findPersonCompanies(bId),
+    ])
+    const aCompanyIds = new Set(aMemberships.map(m => m.companyId))
+    const sharedCompanyIds = bMemberships.map(m => m.companyId).filter(id => aCompanyIds.has(id))
+    if (sharedCompanyIds.length === 0) return []
+
+    const adminRoleRe = /^(admin|owner|manager|hr|ceo|cto|cpo|coo|founder)$/i
+    const supervisorIds = new Set<string>()
+    for (const cid of sharedCompanyIds) {
+      const company = await this.store.findCompany(cid).catch(() => null)
+      if (!company) continue
+      for (const m of company.members) {
+        if (!m.person) continue
+        if (m.person.id === aId || m.person.id === bId) continue
+        const isHuman = m.person.cognitiveType === 'HUMAN'
+        const isAdminRole = adminRoleRe.test(m.role ?? '')
+        if (isHuman || isAdminRole) supervisorIds.add(m.person.id)
+      }
+    }
+    return Array.from(supervisorIds)
   }
 
   /** 查找或创建两人之间的 Direct Chat，并确保存在指定 topic 的 Session */
@@ -179,6 +247,194 @@ export class ChatService {
   async removeParticipant(chatId: string, personId: string) {
     await this.store.removeChatParticipant(chatId, personId)
     await this.store.touchChat(chatId)
+  }
+
+  /**
+   * 把一个 direct chat 升级为 group chat: 加新成员、改类型、关闭历史 session、
+   * 用 LLM 总结历史背景做欢迎语让新人接得上前情。
+   *
+   * 已是 group 的 chat 走"纯加人"路径,同样发欢迎语介绍上下文。
+   */
+  async promoteToGroup(chatId: string, dto: PromoteToGroupDto) {
+    const chat = await this.store.findChat(chatId)
+    if (!chat) throw new NotFoundException(`Chat ${chatId} not found`)
+
+    const operator = await this.store.findChatParticipant(chatId, dto.byPersonId)
+    if (!operator) {
+      throw new ForbiddenException(`Person ${dto.byPersonId} is not a participant of chat ${chatId}`)
+    }
+
+    const existingIds = new Set(chat.participants.map(p => p.personId))
+    const newcomerIds = dto.addParticipantIds.filter(id => !existingIds.has(id))
+    if (newcomerIds.length === 0 && chat.type === 'group') {
+      // No-op: 已经全在群里
+      return mapChat(chat)
+    }
+
+    // 跨公司权限: 每个新成员都必须能与现有任一参与者通信
+    for (const newId of newcomerIds) {
+      const anyOk = await Promise.all(
+        Array.from(existingIds).map(id => this.canCommunicate(id, newId)),
+      )
+      if (!anyOk.some(Boolean)) {
+        throw new ForbiddenException(`Person ${newId} cannot be added: no shared company with existing members`)
+      }
+    }
+
+    const wasDirect = chat.type === 'direct'
+
+    // 1. direct → group: 改类型 + 关闭还活跃的 session (群聊不用 session)
+    if (wasDirect) {
+      await this.store.updateChat(chatId, { type: 'group' })
+      const sessions = await this.store.findChatSessions(chatId)
+      for (const s of sessions) {
+        if (s.status === 'active') {
+          await this.store.closeChatSession(s.id).catch(() => {})
+        }
+      }
+    }
+
+    // 2. 加人
+    for (const id of newcomerIds) {
+      await this.store.addChatParticipant(chatId, id).catch(err => {
+        this.logger.warn(`[CHAT] addChatParticipant failed chatId=${chatId} person=${id}: ${err?.message}`)
+      })
+    }
+
+    // 3. 群名: 显式给 / 用现成 / 异步用 LLM 起一个
+    if (dto.name) {
+      await this.store.updateChat(chatId, { name: dto.name })
+    }
+
+    // 4. 用 LLM 总结历史 + 用一条 NOTIFY 消息向新成员介绍背景
+    //    挑一个会说话的 AI 来生成摘要(它的 cognition 用作 LLM 凭据);
+    //    没有 AI 时只发一条简短系统通知,不调 LLM。
+    const reportingPersonId = await this.pickAISummarizer(chatId, dto.byPersonId)
+    const newcomerNames = await Promise.all(
+      newcomerIds.map(id => this.store.findPersonBasic(id).then(p => p?.name).catch(() => null)),
+    )
+    const mentionStr = newcomerNames.filter(Boolean).map(n => `@${n}`).join(' ')
+
+    let intro = ''
+    if (reportingPersonId) {
+      try {
+        const summary = await this.cognitionService.summarizeChatForNewcomers(reportingPersonId, chatId)
+        intro = summary
+      } catch (err: any) {
+        this.logger.warn(`[CHAT] promoteToGroup summary failed chatId=${chatId}: ${err?.message}`)
+      }
+    }
+    if (!intro) {
+      intro = wasDirect
+        ? '本群由原 1v1 私聊升级而来, 之前的全部历史消息已保留, 请向上滚动查看。'
+        : '已有新成员加入, 历史消息保留可见, 请向上滚动了解上下文。'
+    }
+
+    const welcomeLines = [
+      wasDirect ? '✨ 私聊已升级为群聊。' : '✨ 已加入新成员。',
+      newcomerNames.length > 0 ? `欢迎: ${mentionStr}` : '',
+      '',
+      '【前情提要】',
+      intro,
+    ].filter(Boolean)
+
+    await this.store.createChatMessage({
+      chatId,
+      sessionId: null,
+      fromPersonId: dto.byPersonId,
+      toPersonId: null,
+      content: welcomeLines.join('\n'),
+      intent: 'SYSTEM_NOTICE',
+      mentionedIds: newcomerIds,
+      relayDepth: 0,
+    })
+    await this.store.touchChat(chatId)
+
+    // 5. 没有显式群名时, 后台异步用 LLM 起一个主题名
+    if (!dto.name && reportingPersonId) {
+      this.maybeRenameGroupChat(chatId, reportingPersonId).catch(err => {
+        this.logger.warn(`[CHAT] maybeRenameGroupChat failed chatId=${chatId}: ${err?.message}`)
+      })
+    }
+
+    const refreshed = await this.store.findChat(chatId)
+    return mapChat(refreshed!)
+  }
+
+  /** 从 chat 参与者里挑一个能调用 LLM 的 AI(cognition!=null), 用于生成主题/摘要. */
+  private async pickAISummarizer(chatId: string, preferPersonId?: string): Promise<string | null> {
+    const chat = await this.store.findChat(chatId)
+    if (!chat) return null
+    const candidates = chat.participants.map(p => p.personId)
+    const ordered = preferPersonId
+      ? [preferPersonId, ...candidates.filter(id => id !== preferPersonId)]
+      : candidates
+    for (const id of ordered) {
+      const person = await this.store.findPerson(id).catch(() => null)
+      if (!person) continue
+      if (person.cognitiveType === 'HUMAN') continue
+      if (!person.cognition) continue
+      if (person.cognition.mode !== 'LLM') continue
+      return id
+    }
+    return null
+  }
+
+  /**
+   * 写入消息后判断是否应触发主题自动命名(后台执行, fire-and-forget).
+   *
+   *   - direct chat session.topic 还是 default → 用 LLM 总结起名
+   *   - group chat name 为空 / 像 fallback 默认值 → 用 LLM 起名
+   *   - _coord: 前缀的协作群 / 已有有意义名字 → 跳过
+   */
+  private scheduleAutoNaming(chatId: string, sessionId: string | null): void {
+    void (async () => {
+      try {
+        const chat = await this.store.findChat(chatId)
+        if (!chat) return
+        const messageCount = await this.store.countChatMessages(chatId, sessionId ?? undefined).catch(() => 0)
+        if (messageCount < AUTO_NAME_AFTER_MESSAGES) return
+
+        const reporter = await this.pickAISummarizer(chatId)
+        if (!reporter) return
+
+        if (chat.type === 'direct' && sessionId) {
+          const sessions = await this.store.findChatSessions(chatId)
+          const session = sessions.find(s => s.id === sessionId)
+          if (!session) return
+          if (!DEFAULT_TOPIC_VALUES.has((session.topic ?? '').trim().toLowerCase())) return
+          const topic = await this.cognitionService.summarizeForTopic(reporter, chatId, sessionId)
+          if (topic) {
+            await this.store.updateChatSession(sessionId, { topic })
+            this.logger.log(`[CHAT] session topic auto-named id=${sessionId} → "${topic}"`)
+          }
+        } else if (chat.type === 'group') {
+          await this.maybeRenameGroupChat(chatId, reporter)
+        }
+      } catch (err: any) {
+        this.logger.warn(`[CHAT] auto-naming failed chatId=${chatId}: ${err?.message}`)
+      }
+    })()
+  }
+
+  /** 群聊名: 仅在(无名 / 默认占位 / 升级遗留)时用 LLM 起新名; `_coord:` 协作群保留原名. */
+  private async maybeRenameGroupChat(chatId: string, reportingPersonId: string): Promise<void> {
+    const chat = await this.store.findChat(chatId)
+    if (!chat) return
+    const name = (chat.name ?? '').trim()
+    if (name.startsWith('_coord:')) return  // 协作群名有自己的语义,不动
+    const looksDefault =
+      !name ||
+      DEFAULT_TOPIC_VALUES.has(name.toLowerCase()) ||
+      /AI 协作\)$/.test(name) ||
+      /×/.test(name)
+    if (!looksDefault) return
+
+    const topic = await this.cognitionService.summarizeForTopic(reportingPersonId, chatId, null)
+    if (topic) {
+      await this.store.updateChat(chatId, { name: topic })
+      this.logger.log(`[CHAT] group name auto-set id=${chatId} → "${topic}"`)
+    }
   }
 
   async createSession(chatId: string, dto: CreateChatSessionDto) {
@@ -339,6 +595,9 @@ export class ChatService {
     )
 
     await this.store.touchChat(chatId)
+
+    // 触发主题自动命名(后台跑,失败不影响返回): 仅在到达条数阈值且 topic/name 仍是默认占位时实际调 LLM
+    this.scheduleAutoNaming(chatId, sessionId)
 
     // ── 触发 AI 自动回复
     const replies: ChatMessageResult['replies'] = []

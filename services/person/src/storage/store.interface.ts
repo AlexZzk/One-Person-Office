@@ -194,12 +194,13 @@ export abstract class IStore {
   abstract createChat(input: CreateChatInput): Promise<DbChatWithDetails>
   abstract findChat(id: string): Promise<DbChatWithDetails | null>
   abstract listChats(personId?: string): Promise<DbChatWithDetails[]>
-  abstract updateChat(id: string, data: { name?: string }): Promise<DbChat>
+  abstract updateChat(id: string, data: { name?: string; type?: string }): Promise<DbChat>
   abstract addChatParticipant(chatId: string, personId: string, role?: string): Promise<DbChatParticipant>
   abstract removeChatParticipant(chatId: string, personId: string): Promise<void>
   abstract findChatParticipant(chatId: string, personId: string): Promise<DbChatParticipant | null>
   abstract createChatSession(data: { chatId: string; topic: string; createdByPersonId: string; projectId?: string | null }): Promise<DbChatSession>
   abstract findChatSessions(chatId: string): Promise<DbChatSession[]>
+  abstract updateChatSession(sessionId: string, data: { topic?: string }): Promise<DbChatSession>
   abstract closeChatSession(sessionId: string): Promise<DbChatSession>
   abstract createChatMessage(input: CreateChatMessageInput): Promise<DbChatMessage>
   abstract findChatMessages(chatId: string, opts?: { sessionId?: string; limit?: number; offset?: number }): Promise<DbChatMessage[]>
