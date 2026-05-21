@@ -1,0 +1,8 @@
+{
+  "id": "code-review-checklist",
+  "name": "代码评审清单",
+  "version": "1.0.0",
+  "description": "Reviewer 拿到 PR diff 后, 按这份清单逐项过, 给出 approved / changes_requested / rejected 决策与对应理由。",
+  "trigger": "todo.sourceType === 'PR_REVIEW' 时优先 load; 任意 file-read 看到大量 diff / 被指派审查代码时也可 load。",
+  "tags": ["review", "qa", "architect", "code-quality"]
+}

@@ -1,0 +1,8 @@
+{
+  "id": "vue-component-pattern",
+  "name": "Vue3 组件实现规范",
+  "version": "1.0.0",
+  "description": "在 Vue3 + TS + Composition API 项目里实现单文件组件 (.vue) 的标准结构: script setup / Pinia 状态 / Element Plus 用法 / 事件命名 / 类型声明。",
+  "trigger": "前端任务涉及 Vue / SFC / 组件 / Pinia / Element Plus / a11y 时, 优先 load 本 skill。",
+  "tags": ["frontend", "vue", "typescript", "pinia"]
+}

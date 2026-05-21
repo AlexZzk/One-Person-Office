@@ -1,0 +1,8 @@
+{
+  "id": "task-decomposition",
+  "name": "任务拆解与委派",
+  "version": "1.0.0",
+  "description": "PM / 架构师在接到大需求时的拆解套路: 先界定范围 / 再切分 workstream / 再列出每条 workstream 的产物与受派人选 / 用 delegate 时附明确验收标准。",
+  "trigger": "当任务标题含'需求 / 实现 / 项目 / 系统 / app / mvp', 或描述指明需要多人协作时, 优先 load 本 skill 再决定如何拆。",
+  "tags": ["pm", "architect", "planning", "delegation"]
+}
