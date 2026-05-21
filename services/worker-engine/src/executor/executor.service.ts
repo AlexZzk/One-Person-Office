@@ -150,6 +150,11 @@ export class ExecutorService {
     // M3.1: PR Review 上下文（仅 sourceType=PR_REVIEW 的 todo 注入）
     const prReview = await this.loadPrReviewContext(todo, workspace)
 
+    // BUG-FIX (multi-agent v0.x): PM/manager 类角色恢复执行 (waiting_for_subtasks → pending)
+    // 时 LLM 常常忘了自己已经派过任务又重新 delegate. 显式把"已派出的子任务清单 + 状态"
+    // 注入 prompt, 配合 loadRecentMessages 双保险.
+    const delegationHistory = await this.loadDelegationHistory(todo)
+
     // ── 超时保障
     const timeoutHandle = setTimeout(async () => {
       if (!completed) {
@@ -196,6 +201,7 @@ export class ExecutorService {
           loadedSkills,  // M2.5
           prReview,    // M3.1
           jobProfile,  // T1-3: 让 cognition 按 profile 渲染 action/工具/guidance
+          delegationHistory,  // BUG-FIX: 防 PM 重复 delegate, 把已派出的子任务清单+状态显式列出
         }
 
         // ── LLM 思考
@@ -1496,34 +1502,102 @@ export class ExecutorService {
    *
    * 取数上限 15 条, 用 fromPerson 真实名字标记发言人 (You / <name>) 而不是泛 Other.
    */
+  /**
+   * BUG-FIX (multi-agent): 给 PM/manager 类角色加载"已派出的子任务清单 + 状态"
+   * 让 LLM 恢复执行时清楚知道自己之前 delegate 过什么 + 结果, 避免重复派单.
+   *
+   * 返回结构化条目, 由 cognition 渲染到 prompt:
+   *   - title: 子任务标题
+   *   - assigneeName: 受派人姓名
+   *   - status: pending / in_progress / waiting_reply / waiting_for_subtasks / done / deferred / cancelled
+   *   - completedAt: ISO 字符串 (done 时)
+   *   - resultSnippet: 完成结果摘要 (前 200 字)
+   *
+   * 仅对有 findChildTodos 实现的 store 生效 (PR #94 加的方法).
+   */
+  private async loadDelegationHistory(todo: DbTodo): Promise<Array<{
+    title: string; assigneeName: string; status: string; completedAt?: string; resultSnippet?: string
+  }>> {
+    try {
+      const children = await this.store.findChildTodos(todo.id).catch(() => [] as DbTodo[])
+      if (children.length === 0) return []
+      const out: Array<{ title: string; assigneeName: string; status: string; completedAt?: string; resultSnippet?: string }> = []
+      for (const c of children) {
+        const assignee = await this.store.findPersonBasic(c.personId).catch(() => null)
+        out.push({
+          title: c.title,
+          assigneeName: assignee?.name ?? c.personId.slice(0, 6),
+          status: c.status,
+          completedAt: c.completedAt ? new Date(c.completedAt).toISOString() : undefined,
+          // 完成结果摘要: 由 notifyCompletion 写到协作群的 RESULT_REPORT 消息, 这里不再单独存; 后续可补
+        })
+      }
+      return out
+    } catch {
+      return []
+    }
+  }
+
   private async loadRecentMessages(personId: string, todo: DbTodo): Promise<string[]> {
-    // 优先用 todo.chatId 拉协作上下文; 没有的话退到 PM <-> 自己直聊
-    const targetChatId = todo.chatId
-      ?? (todo.sourcePersonId
-        ? (await this.store.findDirectChat(personId, todo.sourcePersonId).catch(() => null))?.id ?? null
-        : null)
-    if (!targetChatId) return []
+    // BUG-FIX (multi-agent): PM 类型角色 delegate 后, 父 todo.chatId 仍指向原 chat
+    // (用户跟 PM 的直聊), 不指向协作群; 因此 PM 恢复执行 (waiting_for_subtasks → pending)
+    // 时只读得到原 chat 的消息, 看不见自己已经派过任务 + 受派人的完成报告 → 反复重派.
+    //
+    // 修复: 同时拉两个来源:
+    //   1. 原 todo.chatId (用户向 PM 派单的来源, 仍是主要上下文)
+    //   2. 通过 findCoordinationGroupChat(todo.id) 反查协作群 (PM 在群里发的派单/Amy 的报告全在这里)
+    // 然后按时间 merge 排序去重, 取最近 N 条.
+
+    const chatIds = new Set<string>()
+    if (todo.chatId) chatIds.add(todo.chatId)
+    // 协作群: 父 todo.id 是 parentTodoId 的来源
+    try {
+      const coord = await this.store.findCoordinationGroupChat(todo.id).catch(() => null)
+      if (coord) chatIds.add(coord.id)
+    } catch { /* 无协作群是常态 */ }
+    // 没有 todo.chatId 时, 退到 PM<->自己直聊
+    if (chatIds.size === 0 && todo.sourcePersonId) {
+      const direct = await this.store.findDirectChat(personId, todo.sourcePersonId).catch(() => null)
+      if (direct) chatIds.add(direct.id)
+    }
+    if (chatIds.size === 0) return []
 
     try {
-      const msgs = await this.store.findChatMessages(targetChatId, {
-        sessionId: todo.sessionId ?? undefined,
-        limit: 15,
-      })
-      // 顺序按时间, 但显示发言人真实姓名 (除自己=You) 让 LLM 能识别 sibling 受派人
-      const formatted: string[] = []
-      // 预取一次涉及人名的映射, 避免 N+1
-      const involvedIds = Array.from(new Set(msgs.map(m => m.fromPersonId).filter(id => id !== personId)))
+      // 拉所有 chat 的最近 20 条, merge 后取最近 20
+      const allMsgs: Array<{ chatId: string; m: any }> = []
+      for (const cid of chatIds) {
+        const msgs = await this.store.findChatMessages(cid, {
+          sessionId: cid === todo.chatId ? (todo.sessionId ?? undefined) : undefined,
+          limit: 20,
+        })
+        for (const m of msgs) allMsgs.push({ chatId: cid, m })
+      }
+      allMsgs.sort((a, b) => new Date(a.m.createdAt).getTime() - new Date(b.m.createdAt).getTime())
+      const top = allMsgs.slice(-20)  // 最近 20 条
+
+      // 预取人名映射 (避免 N+1)
+      const involvedIds = Array.from(new Set(top.map(x => x.m.fromPersonId).filter(id => id !== personId)))
       const nameMap = new Map<string, string>()
       for (const id of involvedIds) {
         const p = await this.store.findPersonBasic(id).catch(() => null)
         nameMap.set(id, p?.name ?? id.slice(0, 6))
       }
-      for (const m of msgs) {
+      // chat 标签: 若来源含协作群, 给消息打 [group] / [direct] 前缀让 LLM 区分
+      const sourceLabel: Record<string, string> = {}
+      if (chatIds.size > 1) {
+        for (const cid of chatIds) {
+          try {
+            const c = await this.store.findChat(cid).catch(() => null)
+            sourceLabel[cid] = c?.type === 'group' ? '[group]' : '[direct]'
+          } catch { sourceLabel[cid] = '' }
+        }
+      }
+      return top.map(({ chatId, m }) => {
         const tag = m.fromPersonId === personId ? 'You' : (nameMap.get(m.fromPersonId) ?? '?')
         const intentTag = m.intent && m.intent !== 'CHAT' ? `[${m.intent}] ` : ''
-        formatted.push(`[${tag}]: ${intentTag}${m.content}`)
-      }
-      return formatted
+        const srcTag = sourceLabel[chatId] ? `${sourceLabel[chatId]} ` : ''
+        return `${srcTag}[${tag}]: ${intentTag}${m.content}`
+      })
     } catch {
       return []
     }

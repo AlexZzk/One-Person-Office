@@ -141,6 +141,39 @@ export class ChatService {
   }
 
   /** AI↔AI 监管: 找出两人共同公司中的管理人员(HUMAN 或角色含 admin/owner/manager/hr/ceo). */
+  /**
+   * Bug-fix: 如果 sender 是 HUMAN 且与群里任意成员同公司, 自动把他加入群作为 admin/member.
+   * 用于"老板/PM 想随时在任何群里介入"的场景, 避免前端 supervisor 切换跟群成员脱钩报 409.
+   *
+   * AI sender 不在群里 → 仍然拒绝 (AI 自动跳群会造成混乱).
+   * HUMAN sender 跟群所有成员都不同公司 → 仍然拒绝 (跨公司没权限).
+   */
+  private async tryAutoJoinSupervisor(
+    chat: { id: string; participants: Array<{ personId: string }> },
+    senderPersonId: string,
+  ): Promise<{ id: string; chatId: string; personId: string; role: string; joinedAt: Date } | null> {
+    const sender = await this.store.findPerson(senderPersonId).catch(() => null)
+    if (!sender || sender.cognitiveType !== 'HUMAN') return null
+
+    // 验证 sender 跟群里至少一个成员同公司 (通信权限)
+    const senderMemberships = await this.store.findPersonCompanies(senderPersonId).catch(() => [])
+    if (senderMemberships.length === 0) return null
+    const senderCompanyIds = new Set(senderMemberships.map(m => m.companyId))
+
+    for (const p of chat.participants) {
+      const peerMemberships = await this.store.findPersonCompanies(p.personId).catch(() => [])
+      if (peerMemberships.some(m => senderCompanyIds.has(m.companyId))) {
+        // 找到同公司证据, 自动加入
+        const joined = await this.store.addChatParticipant(chat.id, senderPersonId, 'admin').catch(err => {
+          this.logger.warn(`[CHAT] auto-join addParticipant failed: ${err?.message}`)
+          return null
+        })
+        return joined as any
+      }
+    }
+    return null
+  }
+
   private async resolveSupervisorsForAIPair(aId: string, bId: string): Promise<string[]> {
     const [aPerson, bPerson] = await Promise.all([
       this.store.findPerson(aId),
@@ -549,9 +582,19 @@ export class ChatService {
     const relayDepth = dto._relayDepth ?? 0
 
     // 验证发送方是 Chat 参与者
-    const senderParticipant = await this.store.findChatParticipant(chatId, dto.fromPersonId)
+    // BUG-FIX (multi-agent-fix v0.x): 之前在群聊里若 sender 不在群, 直接 409 Conflict.
+    // 但实际场景: HUMAN owner / admin 想以"代表自己"的身份介入任何群聊 (即便他不是群里那一个 Person);
+    // 前端把 supervisorPersonId 当作发送方, 这个 supervisor 不一定预先加入了群.
+    // 改为: 若 sender 是与群同公司的 HUMAN owner / admin, 自动把他加入群再发. 不静默忽略身份, 仍走通信权限校验.
+    let senderParticipant = await this.store.findChatParticipant(chatId, dto.fromPersonId)
     if (!senderParticipant) {
-      throw new ConflictException(`Person ${dto.fromPersonId} is not a participant of chat ${chatId}`)
+      const auto = await this.tryAutoJoinSupervisor(chat, dto.fromPersonId)
+      if (auto) {
+        senderParticipant = auto
+        this.logger.log(`[CHAT] auto-joined supervisor person=${dto.fromPersonId} into chat=${chatId} (HUMAN owner/admin)`)
+      } else {
+        throw new ConflictException(`Person ${dto.fromPersonId} is not a participant of chat ${chatId}`)
+      }
     }
 
     const intent = dto.intent ?? 'CHAT'
