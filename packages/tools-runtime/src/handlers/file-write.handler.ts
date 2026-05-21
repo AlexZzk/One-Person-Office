@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, resolve, sep } from 'node:path'
-import type { IToolHandler, ToolOutput } from '@claw/tools-runtime'
+import type { IToolHandler, ToolOutput } from '../interfaces/tool-handler.interface'
 
 export interface FileWriteInput {
   /** 写入文件的绝对路径（必须在 _workspaceRoot 范围内，否则被拒绝） */

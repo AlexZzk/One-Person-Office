@@ -3,6 +3,7 @@ import { IStore } from '../storage/store.interface'
 import type { UpsertToolInput } from '../storage/types'
 import { ToolRegistryService } from './tool-registry.service'
 import { ToolRunnerService } from './tool-runner.service'
+import { JobProfileService } from '../job-profile/job-profile.service'
 import type { CreateToolDTO, UpdateToolDTO, ToolDTO, ToolExecutionDTO, ExecuteToolDTO, PersonToolDTO } from '@claw/shared'
 
 /**
@@ -19,6 +20,7 @@ export class ToolService implements OnModuleInit {
     @Inject(IStore) private readonly store: IStore,
     private readonly registry: ToolRegistryService,
     private readonly runner: ToolRunnerService,
+    private readonly jobProfile: JobProfileService,
   ) {}
 
   async onModuleInit() {
@@ -90,6 +92,31 @@ export class ToolService implements OnModuleInit {
     const tool = await this.findOrFail(id)
     if (!tool.enabled) throw new Error(`Tool "${tool.name}" is disabled`)
 
+    // T1-2: 执行时真正校验授权 — 不再"看不见就以为不能用"那种 prompt-level 障眼法.
+    // 拒绝有两类:
+    //   1. 来自 JobProfile 的 forbiddenTools (PM 类角色禁止动手写代码) — T1-3 接入
+    //   2. 显式黑名单字段 person-level / company-level (未来扩展, 当前数据库无字段, 占位)
+    //   3. 普通 grant 缺失 — 但内置工具默认允许, 非内置 webhook 工具必须 grant
+    // 默认决策对内置工具放行, 这样开箱即用; JobProfile 会在 T1-3 真正"按角色禁用"特定工具.
+    if (dto.personId) {
+      const access = await this.checkPersonAccess(dto.personId, tool)
+      if (!access.allowed) {
+        this.logger.warn(`[ToolService] DENY person=${dto.personId} tool=${tool.handler} reason=${access.reason}`)
+        return {
+          output: {
+            success: false,
+            code: 'TOOL_FORBIDDEN',
+            error: `You are not allowed to use "${tool.name}" (${tool.handler}). ${access.reason ?? ''} ` +
+              `If your task truly needs this tool, use ask_colleague to request a colleague with the right role to do it, ` +
+              `or defer with a clear explanation so the assigner can re-route.`,
+            tool: tool.handler,
+          },
+          executionId: null,
+          duration: 0,
+        }
+      }
+    }
+
     // M2.5: auth resolution = company-level grant ∪ person-level grant
     //   person 个人 config 非空时优先(更具体); 否则用公司 config
     let authConfig: Record<string, unknown> = {}
@@ -99,6 +126,62 @@ export class ToolService implements OnModuleInit {
 
     const { output, executionId, duration } = await this.runner.run(tool as any, dto.input, dto.personId, authConfig)
     return { output, executionId, duration }
+  }
+
+  /**
+   * T1-2: 执行时授权校验.
+   *
+   * 决策顺序:
+   *   1. JobProfile.forbiddenTools 命中 → 拒绝 (T1-3 接入 JobProfileService)
+   *   2. 内置工具 (tool.builtIn === true) → 默认允许 (开箱即用)
+   *   3. 非内置 webhook 工具 → 必须有 PersonAuth 或 CompanyAuth grant
+   *
+   * 未来扩展: cross-company person 可能持有 A 公司禁的工具但在 B 公司被允许; 这里
+   * 暂以 "任一 company 授权即可" 的方式判定, 与 resolveAuthConfig 的合并语义一致.
+   */
+  private async checkPersonAccess(personId: string, tool: any): Promise<{ allowed: boolean; reason?: string }> {
+    try {
+      // ── 步骤 1: JobProfile forbiddenTools (T1-3 wire in)
+      const forbidden = await this.resolveForbiddenToolsFromJobProfile(personId).catch(() => [] as string[])
+      if (forbidden.includes(tool.handler)) {
+        return {
+          allowed: false,
+          reason: `Your job role explicitly forbids "${tool.handler}". This is typically the case for management roles (PM/Manager) that should delegate implementation work to specialists.`,
+        }
+      }
+
+      // ── 步骤 2: 内置工具默认放行
+      if (tool.builtIn === true) return { allowed: true }
+
+      // ── 步骤 3: 非内置 (webhook 等) 需要显式 grant
+      const personAuth = await this.store.getPersonToolAuth(personId, tool.id).catch(() => null)
+      if (personAuth) return { allowed: true }
+      const memberships = await this.store.findPersonCompanies(personId).catch(() => [] as Array<{ companyId: string }>)
+      for (const m of memberships) {
+        const grants = await this.store.findCompanyToolAuths(m.companyId).catch(() => [] as any[])
+        const hit = grants.find((g: any) => g.toolId === tool.id || g.tool?.handler === tool.handler)
+        if (hit) return { allowed: true }
+      }
+      return {
+        allowed: false,
+        reason: `Tool "${tool.handler}" is not built-in and has not been granted to you (no PersonToolAuth) or your company (no CompanyToolAuth).`,
+      }
+    } catch (err: any) {
+      // 出错时倾向于拒绝, 避免在异常路径上把权限校验跳过.
+      return { allowed: false, reason: `Authorization check failed: ${err?.message ?? 'unknown error'}` }
+    }
+  }
+
+  /** T1-3 落地: 通过 JobProfileService 解析当前 person 角色的 forbiddenTools. */
+  protected async resolveForbiddenToolsFromJobProfile(personId: string): Promise<string[]> {
+    try {
+      const person = await this.store.findPerson(personId).catch(() => null)
+      if (!person) return []
+      const profile = this.jobProfile.resolveByRole(person.role)
+      return profile.forbiddenTools
+    } catch {
+      return []
+    }
   }
 
   /**

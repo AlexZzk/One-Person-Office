@@ -1,0 +1,8 @@
+{
+  "id": "nestjs-rest-pattern",
+  "name": "NestJS REST 接口实现规范",
+  "version": "1.0.0",
+  "description": "在 NestJS + Prisma 项目里实现 REST controller / service / DTO 的标准结构: 分层职责 / 参数校验 / 错误抛 HttpException / 事务管理。",
+  "trigger": "后端任务涉及 NestJS / controller / service / prisma / API 实现时, 优先 load 本 skill。",
+  "tags": ["backend", "nestjs", "prisma", "rest", "typescript"]
+}

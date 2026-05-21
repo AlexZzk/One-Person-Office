@@ -32,4 +32,9 @@ export class SendChatMessageDto {
   @IsOptional()
   @IsNumber()
   _relayDepth?: number
+
+  /** 可选元数据 (JSON 字符串). 内部使用, 例如 T1-5 错误回退打 {systemError:true} 标记 */
+  @IsOptional()
+  @IsString()
+  metadata?: string
 }

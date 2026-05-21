@@ -4,6 +4,7 @@ import { ExecutionCognitionModule } from '../cognition/execution-cognition.modul
 import { PersonStateModule } from '../person-state/person-state.module'
 import { ToolModule } from '../tool/tool.module'
 import { SkillModule } from '../skill/skill.module'
+import { JobProfileModule } from '../job-profile/job-profile.module'
 import { ExecutorService } from './executor.service'
 
 @Module({
@@ -13,6 +14,7 @@ import { ExecutorService } from './executor.service'
     PersonStateModule,
     ToolModule,
     SkillModule,
+    JobProfileModule,
   ],
   providers: [ExecutorService],
   exports: [ExecutorService],

@@ -26,6 +26,7 @@ import { ExecutionCognitionService, TaskExecutionContext, WorkspaceContext } fro
 import { ToolService } from '../tool/tool.service'
 import { PersonStateService } from '../person-state/person-state.service'
 import { SkillRegistryService, SkillManifest } from '../skill/skill-registry.service'
+import { JobProfileService } from '../job-profile/job-profile.service'
 import type { DbPersonWithRelations, DbTodo } from '../storage/types'
 
 // 多步执行上限. 5 步对带工具调用的任务(read → list → ask → write → pr)严重不够,
@@ -88,6 +89,7 @@ export class ExecutorService {
     private readonly toolService: ToolService,
     private readonly personState: PersonStateService,
     private readonly skillRegistry: SkillRegistryService,
+    private readonly jobProfile: JobProfileService,
   ) {}
 
   /**
@@ -100,10 +102,21 @@ export class ExecutorService {
     const executionHistory: TaskExecutionContext['executionHistory'] = []
     let completed = false
 
-    // ── 加载工具描述（基于 person.id 的授权工具）
-    const toolDescriptions = await this.toolService
+    // T1-3: 解析 JobProfile, 用于过滤 actionWhitelist / forbiddenTools / 注入 promptGuidance
+    const jobProfile = this.jobProfile.resolveByRole(person.role)
+    this.logger.log(`[Executor] person=${person.name} role="${person.role}" → jobProfile=${jobProfile.id} (${jobProfile.displayName})`)
+
+    // ── 加载工具描述（基于 person.id 的授权工具 + JobProfile.forbiddenTools 过滤）
+    const allToolDescriptions = await this.toolService
       .getToolDescriptionsForPerson(person.id)
       .catch(() => [] as string[])
+    // 形如 "Read File [file-read]: ..." 中间用 "[handler]" 标记 handler id, 按 forbiddenTools 滤掉
+    const toolDescriptions = allToolDescriptions.filter(desc => {
+      const m = desc.match(/\[([^\]]+)\]:/)
+      const handler = m?.[1]
+      if (!handler) return true
+      return !jobProfile.forbiddenTools.includes(handler)
+    })
 
     // ── 加载源消息上下文
     const recentMessages = await this.loadRecentMessages(person.id, todo)
@@ -182,6 +195,7 @@ export class ExecutorService {
           skillIndex,  // M2.5
           loadedSkills,  // M2.5
           prReview,    // M3.1
+          jobProfile,  // T1-3: 让 cognition 按 profile 渲染 action/工具/guidance
         }
 
         // ── LLM 思考
@@ -206,6 +220,19 @@ export class ExecutorService {
         }
 
         this.logger.log(`[Executor] step=${step} action=${action.action} person=${person.name}`)
+
+        // T1-3: 按 JobProfile.actionWhitelist 拦截非法 action.
+        // 不在白名单时, 不抛错而是返回结构化提示, 让 LLM 下一步走合法路径 (delegate/ask).
+        if (!jobProfile.actionWhitelist.includes(action.action as any)) {
+          const allowed = jobProfile.actionWhitelist.join(', ')
+          const stepResult = `ACTION_FORBIDDEN: As a ${jobProfile.displayName}, you cannot use "${action.action}". ` +
+            `Allowed actions for your role: ${allowed}. ` +
+            `If implementation is needed, use delegate to a specialist colleague.`
+          this.logger.warn(`[Executor] step=${step} action=${action.action} BLOCKED by jobProfile=${jobProfile.id} person=${person.name}`)
+          executionHistory!.push({ step, thought: rawResponse.split('<execution>')[0].trim().slice(0, 300), action: action.action, result: stepResult })
+          // 不终止, 让 LLM 下一步基于这个反馈调整
+          continue
+        }
 
         // ── 派发动作（M0.2: 把 workspace 传下去,file-write 工具需要它做沙箱）
         // M2.5: 把 loadedSkills 也传下去,load_skill 动作会向数组追加内容
@@ -830,18 +857,19 @@ export class ExecutorService {
       return 'TOOL_FAILED: No toolId provided'
     }
 
-    // M0.2 / M5.3 Phase 6: 沙箱注入 (file-write 专属). 优先 codeRepoWorkspacePath;
-    // standalone 任务无 codeRepo 时退 workersBasePath/_local/<slug>.
+    // M0.2 / M5.3 Phase 6: 沙箱注入 (file-write / file-read / file-list / file-search 共用).
+    // 优先 codeRepoWorkspacePath; standalone 任务无 codeRepo 时退 workersBasePath/_local/<slug>.
     let input: Record<string, unknown> = { ...(action.input ?? {}) }
-    if (action.toolId === 'file-write') {
+    const FILE_TOOLS_WITH_SANDBOX = new Set(['file-write', 'file-read', 'file-list', 'file-search'])
+    if (FILE_TOOLS_WITH_SANDBOX.has(action.toolId)) {
       delete (input as any)._workspaceRoot
       const fallbackLocalRoot = workspace?.workersBasePath
         ? `${workspace.workersBasePath}/_local/${this.toSlug(todo.title || 'task')}`
         : null
       const writeRoot = workspace?.codeRepoWorkspacePath ?? fallbackLocalRoot
       if (!writeRoot) {
-        this.logger.warn(`[Executor] use_tool BLOCKED file-write without workspace root person=${person.name}`)
-        return 'TOOL_FAILED: file-write requires a workspace root, but no company workspace is available for this person.'
+        this.logger.warn(`[Executor] use_tool BLOCKED ${action.toolId} without workspace root person=${person.name}`)
+        return `TOOL_FAILED: ${action.toolId} requires a workspace root, but no company workspace is available for this person.`
       }
       input._workspaceRoot = writeRoot
     }
@@ -1450,19 +1478,52 @@ export class ExecutorService {
     }
   }
 
-  /** 加载与委派者最近 10 条消息作为上下文 */
+  /**
+   * 加载任务相关的最近聊天消息作为上下文.
+   *
+   * T1-4 修复 (前情): 之前只读 PM <-> 受派人的 direct chat. 当 delegate 触发后 todo.chatId
+   * 已经指向协作群, 兄弟受派人的进展全在群里 — 但只读 direct chat 看不到, 导致每个 AI
+   * 各干各的, 多 Agent 协作变成"并行单 Agent".
+   *
+   * 现在的优先级:
+   *   1. todo.chatId (delegate 产生的协作群 / 由 requirement 派生的 chat) — 协作信息源
+   *   2. fallback: 找 personA <-> sourcePerson 的 direct chat (沿用旧路径, 例如人工指派场景)
+   *
+   * 受派人现在能在 prompt 里看到:
+   *   - PM 的派单原文
+   *   - 兄弟受派人发到群里的进展 / 提问 / 完成通报
+   *   - 系统升级通知 (group promote, etc.)
+   *
+   * 取数上限 15 条, 用 fromPerson 真实名字标记发言人 (You / <name>) 而不是泛 Other.
+   */
   private async loadRecentMessages(personId: string, todo: DbTodo): Promise<string[]> {
-    if (!todo.sourcePersonId) return []
+    // 优先用 todo.chatId 拉协作上下文; 没有的话退到 PM <-> 自己直聊
+    const targetChatId = todo.chatId
+      ?? (todo.sourcePersonId
+        ? (await this.store.findDirectChat(personId, todo.sourcePersonId).catch(() => null))?.id ?? null
+        : null)
+    if (!targetChatId) return []
 
     try {
-      const chat = await this.store.findDirectChat(personId, todo.sourcePersonId)
-      if (!chat) return []
-
-      const msgs = await this.store.findChatMessages(chat.id, { limit: 10 })
-      return msgs.map(m => {
-        const role = m.fromPersonId === personId ? 'You' : 'Other'
-        return `[${role}]: ${m.content}`
+      const msgs = await this.store.findChatMessages(targetChatId, {
+        sessionId: todo.sessionId ?? undefined,
+        limit: 15,
       })
+      // 顺序按时间, 但显示发言人真实姓名 (除自己=You) 让 LLM 能识别 sibling 受派人
+      const formatted: string[] = []
+      // 预取一次涉及人名的映射, 避免 N+1
+      const involvedIds = Array.from(new Set(msgs.map(m => m.fromPersonId).filter(id => id !== personId)))
+      const nameMap = new Map<string, string>()
+      for (const id of involvedIds) {
+        const p = await this.store.findPersonBasic(id).catch(() => null)
+        nameMap.set(id, p?.name ?? id.slice(0, 6))
+      }
+      for (const m of msgs) {
+        const tag = m.fromPersonId === personId ? 'You' : (nameMap.get(m.fromPersonId) ?? '?')
+        const intentTag = m.intent && m.intent !== 'CHAT' ? `[${m.intent}] ` : ''
+        formatted.push(`[${tag}]: ${intentTag}${m.content}`)
+      }
+      return formatted
     } catch {
       return []
     }

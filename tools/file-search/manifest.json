@@ -1,0 +1,67 @@
+{
+  "id": "file-search",
+  "name": "Search In Files",
+  "type": "storage",
+  "description": "在工作空间内做内容搜索 (类 grep), 返回文件路径 + 行号 + 匹配行文本。默认子串字面量匹配, regex=true 时按正则。可按 extensions 过滤后缀。单文件最多 5 条 / 整次最多 50 条匹配, 防爆 ctx。沙箱限定在 projectWorkspacePath 内。",
+  "version": "1.0.0",
+  "handler": "file-search",
+  "handlerType": "builtin",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "pattern": {
+        "type": "string",
+        "description": "搜索的关键字或正则"
+      },
+      "regex": {
+        "type": "boolean",
+        "default": false,
+        "description": "是否按正则解析 pattern"
+      },
+      "caseSensitive": {
+        "type": "boolean",
+        "default": false
+      },
+      "dirPath": {
+        "type": "string",
+        "description": "搜索起点; 缺省时从 workspace 根开始"
+      },
+      "extensions": {
+        "type": "array",
+        "items": { "type": "string" },
+        "description": "文件后缀过滤, 如 ['.ts','.tsx']"
+      },
+      "maxMatchesPerFile": {
+        "type": "number",
+        "default": 5
+      },
+      "maxTotalMatches": {
+        "type": "number",
+        "default": 50
+      }
+    },
+    "required": ["pattern"]
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "success": { "type": "boolean" },
+      "pattern": { "type": "string" },
+      "rootPath": { "type": "string" },
+      "matches": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "file": { "type": "string" },
+            "line": { "type": "number" },
+            "text": { "type": "string" }
+          }
+        }
+      },
+      "count": { "type": "number" },
+      "truncated": { "type": "boolean" },
+      "error": { "type": "string" }
+    }
+  }
+}

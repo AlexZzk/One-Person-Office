@@ -39,12 +39,24 @@ export interface LLMCallParams {
   maxTokens?: number
   /** LLM 请求超时（毫秒）。未设置时使用 DEFAULT_LLM_TIMEOUT_MS（10 分钟）。 */
   timeoutMs?: number
+  /**
+   * T1-6: 标记 system prompt 可缓存. Anthropic 会用 cache_control: ephemeral
+   * 包裹 system, 让相同前缀的后续请求按 cache 命中价计费 (折扣高达 90%).
+   * Task execution 场景下 system prompt 基本稳定 (角色/工具/skill index 跨步不变),
+   * MAX_STEPS=15 时单任务 input token 成本可以降到 1/3 - 1/5.
+   * 其他 provider (openai/custom) 自身有缓存机制 (OpenAI 自动按 prefix 缓存),
+   * 此标记仅 AnthropicProvider 显式读取.
+   */
+  cacheSystemPrompt?: boolean
 }
 
 export interface LLMCallResult {
   content: string
   inputTokens?: number
   outputTokens?: number
+  /** T1-6: Anthropic 返回的缓存读取/创建 token (仅 cache hit 时非 0) */
+  cacheReadTokens?: number
+  cacheCreationTokens?: number
 }
 
 export interface CustomProviderOptions {
@@ -73,20 +85,30 @@ export class AnthropicProvider implements LLMProvider {
       { role: 'user', content: params.userMessage },
     ]
 
+    // T1-6: prompt caching. system 至少 1024 tokens 才会缓存; 短 prompt 走原路.
+    // 不强行包裹 cache_control 在所有调用 — 仅在 cacheSystemPrompt=true 且 prompt
+    // 够长 (估算 > 800 字符 ≈ 400 tokens, 留点 safety margin) 时启用.
+    const systemPayload: any = (params.cacheSystemPrompt && params.systemPrompt.length > 800)
+      ? [{ type: 'text', text: params.systemPrompt, cache_control: { type: 'ephemeral' } }]
+      : params.systemPrompt
+
     const response = await client.messages.create({
       model: params.model,
       max_tokens: params.maxTokens ?? DEFAULT_MAX_TOKENS,
-      system: params.systemPrompt,
+      system: systemPayload,
       messages,
-    })
+    } as any)
 
     const block = response.content[0]
     if (block.type !== 'text') throw new Error('Unexpected LLM response type')
 
+    const usage = response.usage as any
     return {
       content: block.text,
-      inputTokens: response.usage.input_tokens,
-      outputTokens: response.usage.output_tokens,
+      inputTokens: usage.input_tokens,
+      outputTokens: usage.output_tokens,
+      cacheReadTokens: usage.cache_read_input_tokens ?? undefined,
+      cacheCreationTokens: usage.cache_creation_input_tokens ?? undefined,
     }
   }
 }

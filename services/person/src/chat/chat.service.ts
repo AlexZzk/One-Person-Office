@@ -589,6 +589,8 @@ export class ChatService {
       intent,
       mentionedIds: dto.mentionedIds ?? [],
       relayDepth,
+      // T1-5: 透传 metadata, 例如错误回退会打 {systemError:true} 用于历史过滤
+      ...(((dto as any).metadata !== undefined) && { metadata: (dto as any).metadata as string }),
     })
     this.logger.log(
       `[CHAT] message saved id=${msg.id} chat=${chatId} from=${dto.fromPersonId} intent=${intent} depth=${relayDepth}`,
@@ -862,6 +864,8 @@ export class ChatService {
       const errorMessage = err?.message ? String(err.message) : '未知错误'
       this.logger.error(`[CHAT] AI reply failed for person=${recipientId}: ${errorMessage}`, err?.stack)
       // 将后端错误原因（脱敏后）透出给前端，便于快速定位模型/鉴权/地址配置问题。
+      // T1-5: 落库时打 metadata.systemError=true, loadChatHistory 会按此标记过滤,
+      // 避免下次 LLM 调用时把这条错误回退当成 assistant 真实回复读回去 → 防上下文污染.
       const fallbackContent = `抱歉，我在生成回复时遇到问题：${errorMessage}`
       try {
         await this.sendMessage(chatId, {
@@ -872,7 +876,8 @@ export class ChatService {
           sessionId,
           mentionedIds: [],
           _relayDepth: currentDepth + 1,
-        })
+          metadata: JSON.stringify({ systemError: true, errorMessage: errorMessage.slice(0, 500) }),
+        } as any)
       } catch {
         // best-effort only
       }
