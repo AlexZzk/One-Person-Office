@@ -1478,19 +1478,52 @@ export class ExecutorService {
     }
   }
 
-  /** 加载与委派者最近 10 条消息作为上下文 */
+  /**
+   * 加载任务相关的最近聊天消息作为上下文.
+   *
+   * T1-4 修复 (前情): 之前只读 PM <-> 受派人的 direct chat. 当 delegate 触发后 todo.chatId
+   * 已经指向协作群, 兄弟受派人的进展全在群里 — 但只读 direct chat 看不到, 导致每个 AI
+   * 各干各的, 多 Agent 协作变成"并行单 Agent".
+   *
+   * 现在的优先级:
+   *   1. todo.chatId (delegate 产生的协作群 / 由 requirement 派生的 chat) — 协作信息源
+   *   2. fallback: 找 personA <-> sourcePerson 的 direct chat (沿用旧路径, 例如人工指派场景)
+   *
+   * 受派人现在能在 prompt 里看到:
+   *   - PM 的派单原文
+   *   - 兄弟受派人发到群里的进展 / 提问 / 完成通报
+   *   - 系统升级通知 (group promote, etc.)
+   *
+   * 取数上限 15 条, 用 fromPerson 真实名字标记发言人 (You / <name>) 而不是泛 Other.
+   */
   private async loadRecentMessages(personId: string, todo: DbTodo): Promise<string[]> {
-    if (!todo.sourcePersonId) return []
+    // 优先用 todo.chatId 拉协作上下文; 没有的话退到 PM <-> 自己直聊
+    const targetChatId = todo.chatId
+      ?? (todo.sourcePersonId
+        ? (await this.store.findDirectChat(personId, todo.sourcePersonId).catch(() => null))?.id ?? null
+        : null)
+    if (!targetChatId) return []
 
     try {
-      const chat = await this.store.findDirectChat(personId, todo.sourcePersonId)
-      if (!chat) return []
-
-      const msgs = await this.store.findChatMessages(chat.id, { limit: 10 })
-      return msgs.map(m => {
-        const role = m.fromPersonId === personId ? 'You' : 'Other'
-        return `[${role}]: ${m.content}`
+      const msgs = await this.store.findChatMessages(targetChatId, {
+        sessionId: todo.sessionId ?? undefined,
+        limit: 15,
       })
+      // 顺序按时间, 但显示发言人真实姓名 (除自己=You) 让 LLM 能识别 sibling 受派人
+      const formatted: string[] = []
+      // 预取一次涉及人名的映射, 避免 N+1
+      const involvedIds = Array.from(new Set(msgs.map(m => m.fromPersonId).filter(id => id !== personId)))
+      const nameMap = new Map<string, string>()
+      for (const id of involvedIds) {
+        const p = await this.store.findPersonBasic(id).catch(() => null)
+        nameMap.set(id, p?.name ?? id.slice(0, 6))
+      }
+      for (const m of msgs) {
+        const tag = m.fromPersonId === personId ? 'You' : (nameMap.get(m.fromPersonId) ?? '?')
+        const intentTag = m.intent && m.intent !== 'CHAT' ? `[${m.intent}] ` : ''
+        formatted.push(`[${tag}]: ${intentTag}${m.content}`)
+      }
+      return formatted
     } catch {
       return []
     }
