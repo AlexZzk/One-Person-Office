@@ -42,6 +42,14 @@ export interface TaskExecutionContext {
     forbiddenTools: string[]
     promptGuidance: string
   }
+  /** BUG-FIX (multi-agent): 当前 todo 已派出的子任务清单 + 状态, 防 PM 恢复执行时重复 delegate */
+  delegationHistory?: Array<{
+    title: string
+    assigneeName: string
+    status: string
+    completedAt?: string
+    resultSnippet?: string
+  }>
   /** M3.1: AI Reviewer — todo.sourceType === 'PR_REVIEW' 时注入,引导 AI 走评审流程。 */
   prReview?: {
     pushRequestId: string
@@ -688,6 +696,24 @@ export class ExecutionCognitionService {
     ctx: TaskExecutionContext,
   ): string {
     const parts: string[] = []
+
+    // BUG-FIX (multi-agent): 顶部显示你 (PM/manager) 已 delegate 过的子任务 + 状态.
+    // LLM 看到 [done] 的子任务就不应该再 delegate 相同/相似主题; 看到 [pending/in_progress]
+    // 应当耐心等待而不是重派.
+    if (ctx.delegationHistory && ctx.delegationHistory.length > 0) {
+      parts.push('--- Sub-tasks you have already delegated for THIS task ---')
+      parts.push('(Do NOT re-delegate items already [done]; do NOT re-delegate items still [pending] or [in_progress] — wait for them to finish.)')
+      for (const d of ctx.delegationHistory) {
+        const completedStr = d.completedAt ? ` at ${d.completedAt.slice(0, 19)}` : ''
+        parts.push(`  • [${d.status}] "${d.title}" → assignee=${d.assigneeName}${completedStr}`)
+        if (d.resultSnippet) parts.push(`      result: ${d.resultSnippet}`)
+      }
+      const allDone = ctx.delegationHistory.every(d => d.status === 'done')
+      if (allDone) {
+        parts.push('All sub-tasks are DONE. You should COMPLETE the main task now with a summary of what each colleague produced, NOT re-delegate.')
+      }
+      parts.push('')
+    }
 
     if (ctx.recentMessages && ctx.recentMessages.length > 0) {
       parts.push('--- Recent Context ---')

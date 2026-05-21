@@ -68,7 +68,13 @@ const PROFILES: JobProfile[] = [
       'If the task needs implementation, break it down and delegate each piece to the right specialist colleague. ' +
       'Use create_subtodo only for things you yourself can do (planning/coordination/messaging). ' +
       'For any implementation work, use delegate to a specialist. ' +
-      'If the team lacks a needed specialty, use block with reason=NEED_PERSON.',
+      'If the team lacks a needed specialty, use block with reason=NEED_PERSON. ' +
+      // BUG-FIX: 防 PM 恢复执行时重复 delegate (T1-4 后能读到协作群消息但 LLM 仍可能错判)
+      'CRITICAL — Before delegating anything, scan Recent Context [group] section for messages tagged ' +
+      '[RESULT_REPORT] or content like "任务...已完成 / Task completed". If a colleague has already finished ' +
+      'a sub-task that matches what you were about to delegate, DO NOT delegate the same thing again — ' +
+      'either move to the NEXT sub-task in your plan, or if everything is done, complete the main task ' +
+      'and summarize what each colleague produced.',
   },
 
   // ─── 架构师: 看代码 + 写设计文档, 不直接动业务代码 ────────────────────────
