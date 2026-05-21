@@ -465,10 +465,27 @@ export class CognitionService {
       limit,
     })
 
-    return messages.map(m => ({
-      role: m.fromPersonId === personId ? 'assistant' : 'user' as 'assistant' | 'user',
-      content: m.content,
-    }))
+    // T1-5: 过滤 systemError 标记的错误回退消息.
+    // chat.service 的 generateAIReply catch 块在 LLM 失败时会落库一条 NOTIFY +
+    // metadata.systemError=true, 让前端能看到错误原因. 但下次 loadChatHistory 不能再
+    // 把这条 AI"自己的报错"当成 assistant 回复喂回去, 否则模型会基于这段错误信息生成
+    // 混乱后续 (e.g. 'I said 401 earlier so I cannot continue').
+    const isSystemErrorFallback = (m: typeof messages[number]): boolean => {
+      if (!m.metadata) return false
+      try {
+        const meta = JSON.parse(m.metadata)
+        return meta?.systemError === true
+      } catch {
+        return false
+      }
+    }
+
+    return messages
+      .filter(m => !isSystemErrorFallback(m))
+      .map(m => ({
+        role: m.fromPersonId === personId ? 'assistant' : 'user' as 'assistant' | 'user',
+        content: m.content,
+      }))
   }
 
   // ─── 历史压缩 ──────────────────────────────────────────────────────────────
