@@ -137,6 +137,8 @@ export type DbTodo = {
   dueAt: Date | null
   /** ask_colleague 挂起时记录等待的 chatId（status=waiting_reply 时有效） */
   waitingChatId: string | null
+  /** T1-8: 任务级开发分支 (mid-task collaboration), 父子任务共享, 系统自动维护 */
+  branch: string | null
   createdAt: Date
   startedAt: Date | null
   completedAt: Date | null

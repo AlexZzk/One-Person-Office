@@ -892,6 +892,20 @@ export class ExecutorService {
       if (!input.taskId && todo.id) input.taskId = todo.id
     }
 
+    // T1-8: workspace-push / workspace-pull 共享一组 executor 注入字段
+    //   _workspaceRoot: AI 当前 worker workspace (含 .git)
+    //   _branch: 当前任务级开发分支 (handleDelegate 写入 todo.branch)
+    //   _protectedBranches: 不允许 push 的分支 list, 命中要走 workspace-pr
+    if (action.toolId === 'workspace-push' || action.toolId === 'workspace-pull') {
+      const root = workspace?.codeRepoWorkspacePath
+      if (!root) {
+        return `TOOL_FAILED: ${action.toolId} requires a project-bound task (no codeRepoWorkspacePath). The current task is not bound to a code repo, so there is nothing to push/pull.`
+      }
+      ;(input as any)._workspaceRoot = root
+      ;(input as any)._branch = workspace.branch
+      ;(input as any)._protectedBranches = ['main', 'master', 'prod', 'production', 'pre', 'staging', 'release']
+    }
+
     // M2.5: 写 BehaviorLog（调用前）— 让看板能看到 AI 正在调用哪个工具
     await this.writeBehaviorLog(person.id, 'tool_invoking', `executor:${person.id}`, action.toolId).catch(() => {})
 
@@ -1011,6 +1025,17 @@ export class ExecutorService {
     const collabChat = collab.chat
     const collabSessionId = collab.sessionId
 
+    // T1-8: 任务级开发分支 (mid-task collaboration). 父 todo 已有 branch 时继承;
+    // 没有就在父任务上生成一个 task/<slug>-<shortId>, 然后回填到父 todo, 子 todo 也用同名.
+    // 这样同一父任务下所有兄弟受派人推同名分支, 跨 codeRepo 也是一致的, 队友能互相 pull.
+    let taskBranch = (todo as any).branch as string | null | undefined
+    if (!taskBranch) {
+      taskBranch = this.generateTaskBranchName(todo)
+      await this.store.updateTodo(todo.id, { branch: taskBranch }).catch(err => {
+        this.logger.warn(`[Executor] failed to write branch on parent todo ${todo.id}: ${err?.message}`)
+      })
+    }
+
     // 4. 创建子 todo,绑定到 PM↔assignee 直聊上下文
     const sub = await this.store.createTodo({
       personId: target.id,
@@ -1033,6 +1058,8 @@ export class ExecutorService {
       delegatedByPersonId: person.id,
       interruptable: true,
       dueAt: null,
+      // T1-8: 子任务继承父任务的开发分支
+      branch: taskBranch,
     })
 
     // 5. 把子 todo.id 加入父 todo 的 waitingForTodoIds, 父 → waiting_for_subtasks
@@ -1292,6 +1319,26 @@ export class ExecutorService {
     } catch {
       return []
     }
+  }
+
+  /**
+   * T1-8: 生成任务级开发分支名 (mid-task collaboration).
+   * 格式: task/<slug-of-title>-<shortId> — 既可读又唯一.
+   *   - slug: 取 title 前 40 字符, 转 ascii / 替换非字母数字为 -
+   *   - shortId: parent todo.id 末尾 6 位
+   * 例: 'TodoList 后端实现' (id=...abc123) → task/todolist-houduanshixian-abc123
+   */
+  private generateTaskBranchName(todo: { id: string; title: string }): string {
+    const shortId = todo.id.slice(-6)
+    // 简化 slug: 中文字符直接保留 (git 支持 utf-8 分支名), 但替换空格/标点/反斜杠等
+    const slug = (todo.title || 'task')
+      .trim()
+      .replace(/[\s/\\.,;:'"`(){}\[\]<>!?@#$%^&*+=|]+/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 40)
+      || 'task'
+    return `task/${slug}-${shortId}`
   }
 
   // ── 完成通知 ─────────────────────────────────────────────────────────────────
@@ -1905,7 +1952,10 @@ export class ExecutorService {
       if (!company) return undefined
 
       const workspaceRoot = company.sharedWorkspacePath ?? `/workspace/companies/${company.id}`
-      const branch = `feature/${this.toSlug(person.name)}`
+      // T1-8: 任务级开发分支优先于 person 默认分支
+      //   - todo.branch 是 PM/delegate 链上由 handleDelegate 写入的 task/<slug>-<id>
+      //   - 没 todo.branch 则退到老的 person 个人分支 feature/<name> (适合 standalone 任务)
+      const branch = (todo as any).branch ?? `feature/${this.toSlug(person.name)}`
       const companyServiceUrl = (process.env.COMPANY_SERVICE_URL ?? 'http://localhost:8083').replace(/\/+$/, '')
       const workersBasePath = `${workspaceRoot.replace(/\/$/, '')}/worker/${person.id}`
 

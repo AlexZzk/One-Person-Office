@@ -98,6 +98,8 @@ export abstract class IStore {
     interruptable: boolean
     dueAt?: Date | null
     waitingChatId?: string | null
+    // T1-8: 任务级开发分支 (mid-task collaboration). PM delegate 时生成, 子任务继承.
+    branch?: string | null
   }): Promise<DbTodo>
   abstract updateTodo(id: string, data: {
     status?: string
@@ -111,6 +113,8 @@ export abstract class IStore {
     // 协作群聊: 第二次委派时把已有兄弟子任务从直聊迁到群聊
     chatId?: string | null
     sessionId?: string | null
+    // T1-8: 任务级开发分支 (向上回填, 如 PM 中途确定 branch 名)
+    branch?: string | null
   }): Promise<DbTodo>
 
   // ── Person Activity (Worker Engine) ───────────────────────────────────────

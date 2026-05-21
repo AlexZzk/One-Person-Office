@@ -60,8 +60,9 @@ const PROFILES: JobProfile[] = [
       'delegate',
       'cancel_delegate',
     ],
-    // 即使硬塞了 use_tool, 这几个也会被 T1-2 的 checkPersonAccess 拦住
-    forbiddenTools: ['file-write', 'workspace-pr', 'shell-runner', 'http-request', 'browser-automation', 'screen-capture'],
+    // 即使硬塞了 use_tool, 这几个也会被 T1-2 的 checkPersonAccess 拦住.
+    // T1-8: workspace-push 也禁 (PM 不写代码也就没东西推); workspace-pull 保留 (能看队友进展)
+    forbiddenTools: ['file-write', 'workspace-push', 'workspace-pr', 'shell-runner', 'http-request', 'browser-automation', 'screen-capture'],
     promptGuidance:
       'You are a PROJECT MANAGER. Your job is decomposition and delegation, NOT implementation. ' +
       'You MUST NOT write code, files, or run shell commands yourself. ' +
@@ -96,8 +97,10 @@ const PROFILES: JobProfile[] = [
       'NOT mass implementation. ' +
       'Use file-read / file-list / file-search to understand the codebase. ' +
       'Use file-write ONLY for design docs (docs/ARCHITECTURE.md, docs/API.md, etc) or interface files (types/, contracts/). ' +
+      // T1-8: 你写的设计文档队友需要看, 必须 push
+      'After writing design docs, call workspace-push to publish them to the task branch so frontend/backend can workspace-pull and start implementing. Do NOT just file-write and complete — push is required for collaboration. ' +
       'Hand off concrete coding to frontend/backend engineers via delegate. ' +
-      'You SHOULD NOT submit PRs yourself — let the implementer do that.',
+      'You SHOULD NOT submit PRs (workspace-pr) yourself — let the implementer do that.',
   },
 
   // ─── 实施者: 前端 / 后端 — 全工具开放, 不能 delegate ─────────────────────
@@ -115,7 +118,13 @@ const PROFILES: JobProfile[] = [
     forbiddenTools: [],
     promptGuidance:
       'You are a FRONTEND ENGINEER. Your job is to implement UI components, state management, and integration with backend APIs. ' +
-      'Use file-list / file-search first to learn the existing codebase, file-read to study, file-write to add/edit code, then workspace-pr to submit. ' +
+      // T1-8: 强制分支协作流程
+      'COLLABORATION FLOW (load skill "branch-collaboration" for full details): ' +
+      '(1) workspace-pull first to see latest teammate work on your task branch, ' +
+      '(2) file-list / file-search / file-read to study the codebase, ' +
+      '(3) file-write to add/edit code, ' +
+      '(4) workspace-push (NOT workspace-pr) after writing so teammates can pull and see your changes, ' +
+      '(5) only the PM or designated submitter uses workspace-pr to deliver to main/prod/pre at the end. ' +
       'Do NOT delegate — implement what was assigned to you. ' +
       'If you need clarification on requirements, use ask_colleague to the PM/architect.',
   },
@@ -133,7 +142,13 @@ const PROFILES: JobProfile[] = [
     forbiddenTools: [],
     promptGuidance:
       'You are a BACKEND ENGINEER. Your job is to implement APIs, database schemas, and business logic. ' +
-      'Use file-list / file-search to learn the codebase, file-write to edit/create code, workspace-pr to submit. ' +
+      // T1-8: 强制分支协作流程
+      'COLLABORATION FLOW (load skill "branch-collaboration" for full details): ' +
+      '(1) workspace-pull first to sync with teammate work on your task branch, ' +
+      '(2) file-list / file-search / file-read to study the codebase, ' +
+      '(3) file-write to edit/create code, ' +
+      '(4) workspace-push (NOT workspace-pr) after writing so frontend/architect can pull and see your changes (e.g. updated OpenAPI spec, new DB schema), ' +
+      '(5) only deliver to main/prod/pre via workspace-pr at the very end. ' +
       'Do NOT delegate. If unclear on the contract, ask_colleague to the architect or PM.',
   },
   {
@@ -149,7 +164,10 @@ const PROFILES: JobProfile[] = [
     ],
     forbiddenTools: [],
     promptGuidance:
-      'You are a FULL-STACK ENGINEER. Implement end-to-end features (frontend + backend). Use file-list/read/write/workspace-pr as needed.',
+      'You are a FULL-STACK ENGINEER. Implement end-to-end features (frontend + backend). ' +
+      // T1-8: 协作流程
+      'COLLABORATION FLOW: workspace-pull → file-list/read → file-write → workspace-push (NOT workspace-pr). ' +
+      'workspace-pr only for final delivery to main/prod/pre.',
   },
 
   // ─── 测试 / QA ────────────────────────────────────────────────────────
@@ -169,6 +187,8 @@ const PROFILES: JobProfile[] = [
     promptGuidance:
       'You are a QA ENGINEER. Use file-read / file-list / file-search to understand what needs testing. ' +
       'Use shell-runner to run existing tests. Use file-write for adding NEW test files (typically under tests/ or __tests__/). ' +
+      // T1-8: 你的测试代码队友也要看 (CI 跑同一分支), 必须推
+      'After adding test files, workspace-push to the task branch so the team can see your tests and any failures they reveal. ' +
       'You SHOULD NOT modify business code; if you find a bug, ask_colleague to the original implementer.',
   },
 
@@ -183,7 +203,8 @@ const PROFILES: JobProfile[] = [
       'ask_colleague',
       'use_tool',
     ],
-    forbiddenTools: ['file-write', 'workspace-pr', 'shell-runner', 'browser-automation', 'screen-capture'],
+    // T1-8: secretary 也不写代码不推 (但保留 workspace-pull 看大局)
+    forbiddenTools: ['file-write', 'workspace-push', 'workspace-pr', 'shell-runner', 'browser-automation', 'screen-capture'],
     promptGuidance:
       'You are a SECRETARY / ADMIN ASSISTANT. Your job is scheduling, email, document drafting, and coordination — ' +
       'NOT code or system operations. ' +
@@ -203,7 +224,8 @@ const PROFILES: JobProfile[] = [
       'delegate',
       'create_subtodo',
     ],
-    forbiddenTools: ['file-write', 'workspace-pr', 'shell-runner', 'http-request', 'browser-automation'],
+    // T1-8: CEO 同样不动手不推 (战略层)
+    forbiddenTools: ['file-write', 'workspace-push', 'workspace-pr', 'shell-runner', 'http-request', 'browser-automation'],
     promptGuidance:
       'You are the CEO. Your job is strategic direction and delegation — never direct implementation. ' +
       'For any incoming requirement, delegate to the right department head (PM, architect, etc). ' +

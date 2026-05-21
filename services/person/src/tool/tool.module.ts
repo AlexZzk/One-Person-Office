@@ -11,6 +11,8 @@ import {
   FileReadHandler,
   FileListHandler,
   FileSearchHandler,
+  WorkspacePushHandler,
+  WorkspacePullHandler,
 } from '@claw/tools-runtime'
 import { ToolRegistryService } from './tool-registry.service'
 import { ToolRunnerService } from './tool-runner.service'
@@ -39,6 +41,8 @@ import { JobProfileModule } from '../job-profile/job-profile.module'
     FileReadHandler,
     FileListHandler,
     FileSearchHandler,
+    WorkspacePushHandler,
+    WorkspacePullHandler,
     ToolRegistryService,
     ToolRunnerService,
     ToolService,

@@ -1,0 +1,8 @@
+{
+  "id": "branch-collaboration",
+  "name": "开发分支协作流程",
+  "version": "1.0.0",
+  "description": "项目中间过程, AI 之间如何通过 git 开发分支互通有无: 自己写完→workspace-push; 想看队友最新→workspace-pull. 同一父任务下所有子任务共享 todo.branch (executor 已自动注入). workspace-pr 只在交付到 main/prod/pre 时用.",
+  "trigger": "任何用了 file-write 写代码 / 文档的任务, 完成前都应 load 本 skill 确认推送流程. 任务恢复 (waiting_for_subtasks → pending) 时也应 load, 因为可能要先 workspace-pull 看队友进展.",
+  "tags": ["git", "workspace", "collaboration", "frontend", "backend", "architect", "pm"]
+}

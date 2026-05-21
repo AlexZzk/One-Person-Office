@@ -254,7 +254,7 @@ export class FileStore extends IStore {
     requirementId?: string | null; codeRepoId?: string | null;
     parentTodoId?: string | null; delegatedByPersonId?: string | null;
     waitingForTodoIds?: string; blockedReason?: string | null; blockedDetail?: string | null;
-    interruptable: boolean; dueAt?: Date | null; waitingChatId?: string | null
+    interruptable: boolean; dueAt?: Date | null; waitingChatId?: string | null; branch?: string | null;
   }): Promise<DbTodo> {
     const todo = {
       id: this.id(), description: null, sourceId: null, sourcePersonId: null, dueAt: null,
@@ -263,7 +263,7 @@ export class FileStore extends IStore {
       // M1: 委派树字段默认值
       parentTodoId: null, delegatedByPersonId: null, waitingForTodoIds: '[]',
       blockedReason: null, blockedDetail: null,
-      startedAt: null, completedAt: null, waitingChatId: null, ...data, createdAt: this.now(),
+      startedAt: null, completedAt: null, waitingChatId: null, branch: null, ...data, createdAt: this.now(),
     }
     this.data.todos[todo.id] = todo
     this.save()
@@ -273,7 +273,8 @@ export class FileStore extends IStore {
   async updateTodo(id: string, data: {
     status?: string; startedAt?: Date | null; completedAt?: Date | null;
     waitingChatId?: string | null;
-    waitingForTodoIds?: string; blockedReason?: string | null; blockedDetail?: string | null
+    waitingForTodoIds?: string; blockedReason?: string | null; blockedDetail?: string | null;
+    branch?: string | null;
   }): Promise<DbTodo> {
     const todo = this.data.todos[id]
     if (!todo) throw new Error(`Todo ${id} not found`)
