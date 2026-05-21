@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { resolve, sep, join, relative } from 'node:path'
-import type { IToolHandler, ToolOutput } from '@claw/tools-runtime'
+import type { IToolHandler, ToolOutput } from '../interfaces/tool-handler.interface'
 
 export interface FileSearchInput {
   /** 搜索 pattern, 普通字符串 (默认) 或正则 */

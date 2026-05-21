@@ -7,6 +7,10 @@ import {
   HttpRequestHandler,
   BrowserAutomationHandler,
   ScreenCaptureHandler,
+  FileWriteHandler,
+  FileReadHandler,
+  FileListHandler,
+  FileSearchHandler,
 } from '@claw/tools-runtime'
 import { ToolRegistryService } from './tool-registry.service'
 import { ToolRunnerService } from './tool-runner.service'
@@ -31,6 +35,10 @@ import { JobProfileModule } from '../job-profile/job-profile.module'
     HttpRequestHandler,
     BrowserAutomationHandler,
     ScreenCaptureHandler,
+    FileWriteHandler,
+    FileReadHandler,
+    FileListHandler,
+    FileSearchHandler,
     ToolRegistryService,
     ToolRunnerService,
     ToolService,

@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { readdir, stat } from 'node:fs/promises'
 import { resolve, sep, join, relative } from 'node:path'
-import type { IToolHandler, ToolOutput } from '@claw/tools-runtime'
+import type { IToolHandler, ToolOutput } from '../interfaces/tool-handler.interface'
 
 export interface FileListInput {
   /** 要列出的目录绝对路径；缺省时用 _workspaceRoot 本身 */

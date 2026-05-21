@@ -2,20 +2,20 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common'
 import { join } from 'path'
 import { existsSync, readdirSync, readFileSync } from 'fs'
 // M0.6: 共享 handlers 与 IToolHandler 接口都来自 @claw/tools-runtime
-// M2.5+: 精简到测试流必需的基础集合(shell / http / browser / screen-capture)
+// T1-1: file-write/read/list/search 也从 tools-runtime 拉, 复用 person-service
 import {
   ShellRunnerHandler,
   HttpRequestHandler,
   BrowserAutomationHandler,
   ScreenCaptureHandler,
+  FileWriteHandler,
+  FileReadHandler,
+  FileListHandler,
+  FileSearchHandler,
   WebhookHandler,
   type IToolHandler,
 } from '@claw/tools-runtime'
-// worker-engine 专属 handlers (有特殊上下文需求,不抽到公共包)
-import { FileWriteHandler } from './handlers/file-write.handler'
-import { FileReadHandler } from './handlers/file-read.handler'
-import { FileListHandler } from './handlers/file-list.handler'
-import { FileSearchHandler } from './handlers/file-search.handler'
+// worker-engine 专属 handlers (workspace-pr 与 company-service HTTP 强耦合, 不抽包)
 import { WorkspacePrHandler } from './handlers/workspace-pr.handler'
 
 export interface ToolManifest {

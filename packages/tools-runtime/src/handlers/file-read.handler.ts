@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common'
 import { readFile, stat } from 'node:fs/promises'
 import { resolve, sep } from 'node:path'
-import type { IToolHandler, ToolOutput } from '@claw/tools-runtime'
+import type { IToolHandler, ToolOutput } from '../interfaces/tool-handler.interface'
 
 export interface FileReadInput {
   /** 要读取的文件绝对路径（必须在 _workspaceRoot 内） */

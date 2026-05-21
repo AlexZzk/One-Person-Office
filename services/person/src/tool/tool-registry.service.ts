@@ -8,6 +8,10 @@ import {
   HttpRequestHandler,
   BrowserAutomationHandler,
   ScreenCaptureHandler,
+  FileWriteHandler,
+  FileReadHandler,
+  FileListHandler,
+  FileSearchHandler,
   WebhookHandler,
   type IToolHandler,
 } from '@claw/tools-runtime'
@@ -54,6 +58,10 @@ export class ToolRegistryService implements OnModuleInit {
     private readonly httpHandler: HttpRequestHandler,
     private readonly browserHandler: BrowserAutomationHandler,
     private readonly screenCaptureHandler: ScreenCaptureHandler,
+    private readonly fileWriteHandler: FileWriteHandler,
+    private readonly fileReadHandler: FileReadHandler,
+    private readonly fileListHandler: FileListHandler,
+    private readonly fileSearchHandler: FileSearchHandler,
   ) {}
 
   onModuleInit() {
@@ -62,7 +70,11 @@ export class ToolRegistryService implements OnModuleInit {
     this.register('http-request', this.httpHandler)
     this.register('browser-automation', this.browserHandler)
     this.register('screen-capture', this.screenCaptureHandler)
-    this.logger.log('[ToolRegistry] registered built-in handlers: shell-runner, http-request, browser-automation, screen-capture')
+    this.register('file-write', this.fileWriteHandler)
+    this.register('file-read', this.fileReadHandler)
+    this.register('file-list', this.fileListHandler)
+    this.register('file-search', this.fileSearchHandler)
+    this.logger.log('[ToolRegistry] registered built-in handlers: shell-runner, http-request, browser-automation, screen-capture, file-write, file-read, file-list, file-search')
 
     // 扫描 tools/ 目录
     this.discoverManifests()
