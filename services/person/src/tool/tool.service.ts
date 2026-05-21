@@ -97,6 +97,26 @@ export class ToolService implements OnModuleInit {
     const tool = await this.findOrFail(id)
     if (!tool.enabled) throw new Error(`Tool "${tool.name}" is disabled`)
 
+    // T1-2: 执行时真正校验授权 (与 worker-engine 一致); 关键作用是 T1-3 落地后
+    // 让 JobProfile.forbiddenTools 真正能拦住 "PM 直接调 file-write" 这种情况.
+    if (dto.personId) {
+      const access = await this.checkPersonAccess(dto.personId, tool)
+      if (!access.allowed) {
+        this.logger.warn(`[ToolService] DENY person=${dto.personId} tool=${tool.handler} reason=${access.reason}`)
+        return {
+          output: {
+            success: false,
+            code: 'TOOL_FORBIDDEN',
+            error: `You are not allowed to use "${tool.name}" (${tool.handler}). ${access.reason ?? ''} ` +
+              `If your task truly needs this tool, use ask_colleague to request a colleague with the right role to do it.`,
+            tool: tool.handler,
+          },
+          executionId: null,
+          duration: 0,
+        }
+      }
+    }
+
     let authConfig: Record<string, unknown> = {}
     if (dto.personId) {
       try {
@@ -111,6 +131,47 @@ export class ToolService implements OnModuleInit {
 
     const { output, executionId, duration } = await this.runner.run(tool as any, dto.input, dto.personId, authConfig)
     return { output, executionId, duration }
+  }
+
+  /**
+   * T1-2: 执行时授权校验. 与 worker-engine 中同名方法语义一致, 但只是 person-service
+   * 自己的副本, 因为两个服务各自有 ToolService 实例.
+   *
+   * 决策顺序:
+   *   1. JobProfile.forbiddenTools (T1-3 落地后从 JobProfileService 解析)
+   *   2. 内置工具 (tool.builtIn === true) → 默认允许
+   *   3. 非内置工具 → 必须有 PersonAuth 或 CompanyAuth grant
+   */
+  private async checkPersonAccess(personId: string, tool: any): Promise<{ allowed: boolean; reason?: string }> {
+    try {
+      const forbidden = await this.resolveForbiddenToolsFromJobProfile(personId).catch(() => [] as string[])
+      if (forbidden.includes(tool.handler)) {
+        return {
+          allowed: false,
+          reason: `Your job role explicitly forbids "${tool.handler}". This is typically the case for management roles (PM/Manager) that should delegate implementation work to specialists.`,
+        }
+      }
+      if (tool.builtIn === true) return { allowed: true }
+      const personAuth = await this.store.getPersonToolAuth(personId, tool.id).catch(() => null)
+      if (personAuth) return { allowed: true }
+      const memberships = await this.store.findPersonCompanies(personId).catch(() => [] as Array<{ companyId: string }>)
+      for (const m of memberships) {
+        const grants = await this.store.findCompanyToolAuths(m.companyId).catch(() => [] as any[])
+        const hit = grants.find((g: any) => g.toolId === tool.id || g.tool?.handler === tool.handler)
+        if (hit) return { allowed: true }
+      }
+      return {
+        allowed: false,
+        reason: `Tool "${tool.handler}" is not built-in and has not been granted to you (no PersonToolAuth) or your company (no CompanyToolAuth).`,
+      }
+    } catch (err: any) {
+      return { allowed: false, reason: `Authorization check failed: ${err?.message ?? 'unknown error'}` }
+    }
+  }
+
+  /** T1-3 接入点: 从 JobProfile 解析 forbiddenTools. 当前返回空, 由 T1-3 替换. */
+  protected async resolveForbiddenToolsFromJobProfile(_personId: string): Promise<string[]> {
+    return []
   }
 
   async getExecutions(_toolId: string, _limit = 20): Promise<ToolExecutionDTO[]> {
