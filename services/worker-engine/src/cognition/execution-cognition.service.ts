@@ -171,7 +171,16 @@ export class ExecutionCognitionService {
       userMessage,
       timeoutMs: effective.timeoutMs ?? cog.llmTimeoutMs ?? undefined,
       maxTokens: effective.maxTokens ?? cog.llmMaxTokens ?? undefined,
+      // T1-6: 任务执行场景 system prompt 跨步基本稳定 (identity + JobProfile + tools +
+      // skill index + action options 都不变), 启用 prompt caching.
+      cacheSystemPrompt: true,
     })
+
+    if (result.cacheReadTokens || result.cacheCreationTokens) {
+      this.logger.log(
+        `[LLM/Task] cache stats: read=${result.cacheReadTokens ?? 0} create=${result.cacheCreationTokens ?? 0} input=${result.inputTokens ?? 0}`,
+      )
+    }
 
     return result.content
   }

@@ -147,6 +147,8 @@ export class CognitionService {
       userMessage,
       maxTokens,
       timeoutMs: effective.timeoutMs ?? cog.llmTimeoutMs ?? undefined,
+      // T1-6: chat 场景下 system prompt (identity + company context + tools) 跨轮稳定, 启用 prompt cache
+      cacheSystemPrompt: true,
     })
 
     this.logger.log(
@@ -201,6 +203,8 @@ export class CognitionService {
       userMessage,
       maxTokens: effective.maxTokens ?? cog.llmMaxTokens ?? DEFAULT_MAX_TOKENS,
       timeoutMs: effective.timeoutMs ?? cog.llmTimeoutMs ?? undefined,
+      // T1-6: task execution prompt 跨步稳定, 启用 prompt cache
+      cacheSystemPrompt: true,
     })
 
     return result.content
