@@ -3,6 +3,7 @@ import { IStore } from '../storage/store.interface'
 import type { UpsertToolInput } from '../storage/types'
 import { ToolRegistryService } from './tool-registry.service'
 import { ToolRunnerService } from './tool-runner.service'
+import { JobProfileService } from '../job-profile/job-profile.service'
 import type { CreateToolDTO, UpdateToolDTO, ToolDTO, ToolExecutionDTO, ExecuteToolDTO, PersonToolDTO } from '@claw/shared'
 
 /**
@@ -19,6 +20,7 @@ export class ToolService implements OnModuleInit {
     @Inject(IStore) private readonly store: IStore,
     private readonly registry: ToolRegistryService,
     private readonly runner: ToolRunnerService,
+    private readonly jobProfile: JobProfileService,
   ) {}
 
   async onModuleInit() {
@@ -170,14 +172,16 @@ export class ToolService implements OnModuleInit {
     }
   }
 
-  /**
-   * T1-3 接入点: 从 Person 的 JobProfile 解析 forbiddenTools.
-   *
-   * 当前实现返回空数组, T1-3 通过 JobProfileService 替换.
-   * 单独抽方法以便 T1-3 仅替换一处即可生效.
-   */
-  protected async resolveForbiddenToolsFromJobProfile(_personId: string): Promise<string[]> {
-    return []
+  /** T1-3 落地: 通过 JobProfileService 解析当前 person 角色的 forbiddenTools. */
+  protected async resolveForbiddenToolsFromJobProfile(personId: string): Promise<string[]> {
+    try {
+      const person = await this.store.findPerson(personId).catch(() => null)
+      if (!person) return []
+      const profile = this.jobProfile.resolveByRole(person.role)
+      return profile.forbiddenTools
+    } catch {
+      return []
+    }
   }
 
   /**

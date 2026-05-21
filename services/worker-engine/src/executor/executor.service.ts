@@ -26,6 +26,7 @@ import { ExecutionCognitionService, TaskExecutionContext, WorkspaceContext } fro
 import { ToolService } from '../tool/tool.service'
 import { PersonStateService } from '../person-state/person-state.service'
 import { SkillRegistryService, SkillManifest } from '../skill/skill-registry.service'
+import { JobProfileService } from '../job-profile/job-profile.service'
 import type { DbPersonWithRelations, DbTodo } from '../storage/types'
 
 // 多步执行上限. 5 步对带工具调用的任务(read → list → ask → write → pr)严重不够,
@@ -88,6 +89,7 @@ export class ExecutorService {
     private readonly toolService: ToolService,
     private readonly personState: PersonStateService,
     private readonly skillRegistry: SkillRegistryService,
+    private readonly jobProfile: JobProfileService,
   ) {}
 
   /**
@@ -100,10 +102,21 @@ export class ExecutorService {
     const executionHistory: TaskExecutionContext['executionHistory'] = []
     let completed = false
 
-    // ── 加载工具描述（基于 person.id 的授权工具）
-    const toolDescriptions = await this.toolService
+    // T1-3: 解析 JobProfile, 用于过滤 actionWhitelist / forbiddenTools / 注入 promptGuidance
+    const jobProfile = this.jobProfile.resolveByRole(person.role)
+    this.logger.log(`[Executor] person=${person.name} role="${person.role}" → jobProfile=${jobProfile.id} (${jobProfile.displayName})`)
+
+    // ── 加载工具描述（基于 person.id 的授权工具 + JobProfile.forbiddenTools 过滤）
+    const allToolDescriptions = await this.toolService
       .getToolDescriptionsForPerson(person.id)
       .catch(() => [] as string[])
+    // 形如 "Read File [file-read]: ..." 中间用 "[handler]" 标记 handler id, 按 forbiddenTools 滤掉
+    const toolDescriptions = allToolDescriptions.filter(desc => {
+      const m = desc.match(/\[([^\]]+)\]:/)
+      const handler = m?.[1]
+      if (!handler) return true
+      return !jobProfile.forbiddenTools.includes(handler)
+    })
 
     // ── 加载源消息上下文
     const recentMessages = await this.loadRecentMessages(person.id, todo)
@@ -182,6 +195,7 @@ export class ExecutorService {
           skillIndex,  // M2.5
           loadedSkills,  // M2.5
           prReview,    // M3.1
+          jobProfile,  // T1-3: 让 cognition 按 profile 渲染 action/工具/guidance
         }
 
         // ── LLM 思考
@@ -206,6 +220,19 @@ export class ExecutorService {
         }
 
         this.logger.log(`[Executor] step=${step} action=${action.action} person=${person.name}`)
+
+        // T1-3: 按 JobProfile.actionWhitelist 拦截非法 action.
+        // 不在白名单时, 不抛错而是返回结构化提示, 让 LLM 下一步走合法路径 (delegate/ask).
+        if (!jobProfile.actionWhitelist.includes(action.action as any)) {
+          const allowed = jobProfile.actionWhitelist.join(', ')
+          const stepResult = `ACTION_FORBIDDEN: As a ${jobProfile.displayName}, you cannot use "${action.action}". ` +
+            `Allowed actions for your role: ${allowed}. ` +
+            `If implementation is needed, use delegate to a specialist colleague.`
+          this.logger.warn(`[Executor] step=${step} action=${action.action} BLOCKED by jobProfile=${jobProfile.id} person=${person.name}`)
+          executionHistory!.push({ step, thought: rawResponse.split('<execution>')[0].trim().slice(0, 300), action: action.action, result: stepResult })
+          // 不终止, 让 LLM 下一步基于这个反馈调整
+          continue
+        }
 
         // ── 派发动作（M0.2: 把 workspace 传下去,file-write 工具需要它做沙箱）
         // M2.5: 把 loadedSkills 也传下去,load_skill 动作会向数组追加内容

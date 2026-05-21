@@ -34,6 +34,14 @@ export interface TaskExecutionContext {
   skillIndex?: Array<{ id: string; name: string; description: string; trigger?: string; tags?: string[] }>
   /** M2.5: 已经在本次执行中 load 进来的 skill 全文（注入 prompt 末尾，供 AI 参考）。 */
   loadedSkills?: Array<{ id: string; name: string; content: string }>
+  /** T1-3: 当前 person 的 JobProfile, 用于 prompt 按职位裁剪 action options / 工具说明 / 注入职责备忘 */
+  jobProfile?: {
+    id: string
+    displayName: string
+    actionWhitelist: string[]
+    forbiddenTools: string[]
+    promptGuidance: string
+  }
   /** M3.1: AI Reviewer — todo.sourceType === 'PR_REVIEW' 时注入,引导 AI 走评审流程。 */
   prReview?: {
     pushRequestId: string
@@ -249,6 +257,22 @@ export class ExecutionCognitionService {
     if (finalValues.length)      lines.push(`Core values: ${finalValues.join(', ')}.`)
     if (finalStyle) lines.push(`\nCommunication style: ${finalStyle}`)
 
+    // T1-3: 注入 JobProfile 的职责备忘 — 让 LLM 自己也知道角色边界, 配合 executor 拦截双保险
+    if (ctx.jobProfile) {
+      lines.push('\n--- Job Profile (binding) ---')
+      lines.push(`Role profile: ${ctx.jobProfile.displayName} (${ctx.jobProfile.id})`)
+      lines.push(ctx.jobProfile.promptGuidance)
+      if (ctx.jobProfile.forbiddenTools.length > 0) {
+        lines.push(`Forbidden tools for your role: ${ctx.jobProfile.forbiddenTools.join(', ')}. Attempts will be rejected.`)
+      }
+      // 标记禁用的动作 (从全集中算差集), 避免 LLM 反复尝试被拦的动作
+      const ALL_ACTIONS = ['complete','send_message','ask_colleague','use_tool','create_subtodo','delegate','block','defer','load_skill','submit_review','cancel_delegate']
+      const forbiddenActions = ALL_ACTIONS.filter(a => !ctx.jobProfile!.actionWhitelist.includes(a))
+      if (forbiddenActions.length > 0) {
+        lines.push(`Forbidden actions for your role: ${forbiddenActions.join(', ')}. Choose from your allowed set instead.`)
+      }
+    }
+
     lines.push('\n\n--- TASK EXECUTION MODE ---')
     lines.push('You are NOT in a conversation. You are an autonomous professional executing a work task.')
     lines.push('Think independently. Do not blindly follow the task description if new information shows the premise is wrong.')
@@ -337,7 +361,12 @@ export class ExecutionCognitionService {
       lines.push('  ✓ Be specific in reviewComment — vague feedback wastes the author\'s time.')
     }
 
+    // T1-3: 按 jobProfile.actionWhitelist 过滤 — 没有 profile 时全开 (向后兼容)
+    const allowAction = (a: string): boolean =>
+      !ctx.jobProfile || ctx.jobProfile.actionWhitelist.includes(a)
+
     lines.push('\n--- Your Action Options ---')
+    if (allowAction('complete')) {
     lines.push('1. Complete the task — use this ONLY when the actual work is DONE or you have a real answer:')
     lines.push('   <execution>{"action":"complete","result":"what was actually accomplished"}</execution>')
     lines.push('   ✓ Valid: you fetched data, wrote a file, sent a report, answered a knowledge question.')
@@ -348,20 +377,28 @@ export class ExecutionCognitionService {
     lines.push('     • simulated or pretended to use a tool')
     lines.push('   If you cannot actually do the work → use defer (option 6), not complete.')
     lines.push('')
+    }
+    if (allowAction('send_message')) {
     lines.push('2. Send a message (notify/report) — use this to notify or report to a colleague WITHOUT expecting a reply:')
     lines.push('   <execution>{"action":"send_message","targetPersonName":"Name","content":"message text"}</execution>')
     lines.push('   NOTE: After sending a notification, on the NEXT step you should usually output "complete".')
     lines.push('   Do NOT keep sending the same message repeatedly.')
     lines.push('')
+    }
+    if (allowAction('ask_colleague')) {
     lines.push('3. Ask a colleague and wait for reply — use this when you need information or confirmation from someone before proceeding:')
     lines.push('   <execution>{"action":"ask_colleague","targetPersonName":"Name","content":"your question"}</execution>')
     lines.push('   NOTE: This SUSPENDS your task until they reply. You will resume automatically when they respond.')
     lines.push('   Use this when you genuinely need their input to continue (e.g. clarifying requirements, getting approval).')
     lines.push('   Do NOT use this just to notify — use send_message for that.')
     lines.push('')
+    }
+    if (allowAction('use_tool')) {
     lines.push('4. Use a tool — use this to perform a concrete action using an external tool:')
     lines.push('   <execution>{"action":"use_tool","toolId":"tool-id","input":{}}</execution>')
     lines.push('')
+    }
+    if (allowAction('create_subtodo')) {
     lines.push('5. Create a sub-task (for yourself) — ONLY to break a genuinely LARGE task into smaller pieces YOU will execute.')
     lines.push('   ✗ FORBIDDEN — do NOT use create_subtodo to:')
     lines.push('     • "record that you will handle it" or "note it for later"')
@@ -371,6 +408,8 @@ export class ExecutionCognitionService {
     lines.push('   If a piece should go to a SPECIFIC COLLEAGUE → use delegate (option 6) instead.')
     lines.push('   <execution>{"action":"create_subtodo","title":"...","description":"...","priority":50}</execution>')
     lines.push('')
+    }
+    if (allowAction('delegate')) {
     lines.push('6. Delegate (M1) — assign part of this task to a specific COLLEAGUE in your company.')
     lines.push('   Use this when the work clearly needs another role/skill (e.g. you are PM and need a Dev to write code).')
     lines.push('   Effect:')
@@ -388,6 +427,8 @@ export class ExecutionCognitionService {
     lines.push('       aggregate into the group; the first colleague\'s prior subtask is automatically migrated to the group.')
     lines.push('     • You can still chat 1:1 privately with any of them on the side; private chat is visible to the user.')
     lines.push('')
+    }
+    if (allowAction('block')) {
     lines.push('7. Block (M1) — task cannot proceed because something is missing on the COMPANY side (not your individual capability).')
     lines.push('   Use this when:')
     lines.push('     • NEED_PERSON  — no colleague with the needed role exists; CEO needs to add one')
@@ -401,6 +442,8 @@ export class ExecutionCognitionService {
     lines.push('   Difference from defer: defer = "I personally cannot finish this right now";')
     lines.push('                          block  = "the team is missing a resource that needs CEO-level resolution".')
     lines.push('')
+    }
+    if (allowAction('defer')) {
     lines.push('8. Defer — use this when YOU PERSONALLY cannot complete the task right now (per-individual issue):')
     lines.push('   • Missing required tool granted to YOU (e.g. no shell-runner authorized for me)')
     lines.push('   • Missing required information that no one has provided')
@@ -410,16 +453,22 @@ export class ExecutionCognitionService {
     lines.push('   IMPORTANT: When you defer, the person who assigned this task will be notified with your reason.')
     lines.push('   Be honest and specific — explain exactly what capability or information is missing.')
     lines.push('')
+    }
+    if (allowAction('load_skill')) {
     lines.push('9. Load a skill (M2.5) — pull the full content of one Skill from the Skill Index above:')
     lines.push('   <execution>{"action":"load_skill","skillId":"<id from Skill Index>"}</execution>')
     lines.push('   Effect: the SKILL.md content appears in your next step as a "Loaded Skill" block; you then proceed with another action.')
     lines.push('   Load only skills whose trigger matches the CURRENT task. Loading is NOT a terminal action — you must still finish the task afterward.')
     lines.push('')
+    }
+    if (allowAction('submit_review')) {
     lines.push('10. Submit a PR review (M3.1) — ONLY valid in PR REVIEW MODE (see section above):')
     lines.push('   <execution>{"action":"submit_review","decision":"approved|changes_requested|rejected","reviewComment":"..."}</execution>')
     lines.push('   reviewComment is required. Submitting a review terminates this todo and notifies the PR author.')
     lines.push('   If you are NOT in PR REVIEW MODE, do not use this action — use complete / defer instead.')
     lines.push('')
+    }
+    if (allowAction('cancel_delegate')) {
     lines.push('11. Cancel a previously delegated subtask (M1.x) — when you realize the subtask should not continue:')
     lines.push('   <execution>{"action":"cancel_delegate","cancelTodoId":"<child todo id>"}</execution>')
     lines.push('   You can only cancel subtasks YOU originally delegated. Use this when the requirement changed,')
@@ -427,6 +476,7 @@ export class ExecutionCognitionService {
     lines.push('   Effect: the child todo is marked cancelled and the colleague is notified; this main task continues.')
     lines.push('   This is NOT a terminal action — after cancelling, output another action (e.g. delegate to someone else).')
     lines.push('')
+    }
     lines.push('--- Autonomous Decision Rules ---')
     lines.push('You are a real professional. Think independently and make smart judgment calls.')
     lines.push('')

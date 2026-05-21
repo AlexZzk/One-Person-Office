@@ -17,6 +17,7 @@ import { WorkspacePrHandler } from './handlers/workspace-pr.handler'
 import { ToolRegistryService } from './tool-registry.service'
 import { ToolRunnerService } from './tool-runner.service'
 import { ToolService } from './tool.service'
+import { JobProfileModule } from '../job-profile/job-profile.module'
 
 /**
  * ToolModule — 工具模块（worker-engine 版本）
@@ -26,7 +27,7 @@ import { ToolService } from './tool.service'
  *   - 导出 ToolService 供 ExecutorModule 注入
  */
 @Module({
-  imports: [StorageModule],
+  imports: [StorageModule, JobProfileModule],
   providers: [
     ShellRunnerHandler,
     HttpRequestHandler,

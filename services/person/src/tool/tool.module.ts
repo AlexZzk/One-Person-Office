@@ -12,6 +12,7 @@ import { ToolRegistryService } from './tool-registry.service'
 import { ToolRunnerService } from './tool-runner.service'
 import { ToolService } from './tool.service'
 import { ToolController } from './tool.controller'
+import { JobProfileModule } from '../job-profile/job-profile.module'
 
 /**
  * ToolModule — 工具模块（Phase T1）
@@ -24,7 +25,7 @@ import { ToolController } from './tool.controller'
  * 导出 ToolService 供 ChatModule（Cognition）注入工具描述（可选）。
  */
 @Module({
-  imports: [StorageModule],
+  imports: [StorageModule, JobProfileModule],
   providers: [
     ShellRunnerHandler,
     HttpRequestHandler,
