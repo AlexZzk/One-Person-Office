@@ -830,18 +830,19 @@ export class ExecutorService {
       return 'TOOL_FAILED: No toolId provided'
     }
 
-    // M0.2 / M5.3 Phase 6: 沙箱注入 (file-write 专属). 优先 codeRepoWorkspacePath;
-    // standalone 任务无 codeRepo 时退 workersBasePath/_local/<slug>.
+    // M0.2 / M5.3 Phase 6: 沙箱注入 (file-write / file-read / file-list / file-search 共用).
+    // 优先 codeRepoWorkspacePath; standalone 任务无 codeRepo 时退 workersBasePath/_local/<slug>.
     let input: Record<string, unknown> = { ...(action.input ?? {}) }
-    if (action.toolId === 'file-write') {
+    const FILE_TOOLS_WITH_SANDBOX = new Set(['file-write', 'file-read', 'file-list', 'file-search'])
+    if (FILE_TOOLS_WITH_SANDBOX.has(action.toolId)) {
       delete (input as any)._workspaceRoot
       const fallbackLocalRoot = workspace?.workersBasePath
         ? `${workspace.workersBasePath}/_local/${this.toSlug(todo.title || 'task')}`
         : null
       const writeRoot = workspace?.codeRepoWorkspacePath ?? fallbackLocalRoot
       if (!writeRoot) {
-        this.logger.warn(`[Executor] use_tool BLOCKED file-write without workspace root person=${person.name}`)
-        return 'TOOL_FAILED: file-write requires a workspace root, but no company workspace is available for this person.'
+        this.logger.warn(`[Executor] use_tool BLOCKED ${action.toolId} without workspace root person=${person.name}`)
+        return `TOOL_FAILED: ${action.toolId} requires a workspace root, but no company workspace is available for this person.`
       }
       input._workspaceRoot = writeRoot
     }

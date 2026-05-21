@@ -10,6 +10,9 @@ import {
 } from '@claw/tools-runtime'
 // worker-engine 专属 handlers
 import { FileWriteHandler } from './handlers/file-write.handler'
+import { FileReadHandler } from './handlers/file-read.handler'
+import { FileListHandler } from './handlers/file-list.handler'
+import { FileSearchHandler } from './handlers/file-search.handler'
 import { WorkspacePrHandler } from './handlers/workspace-pr.handler'
 import { ToolRegistryService } from './tool-registry.service'
 import { ToolRunnerService } from './tool-runner.service'
@@ -30,6 +33,9 @@ import { ToolService } from './tool.service'
     BrowserAutomationHandler,
     ScreenCaptureHandler,
     FileWriteHandler,
+    FileReadHandler,
+    FileListHandler,
+    FileSearchHandler,
     WorkspacePrHandler,
     ToolRegistryService,
     ToolRunnerService,

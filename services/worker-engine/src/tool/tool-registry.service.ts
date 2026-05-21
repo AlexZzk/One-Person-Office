@@ -13,6 +13,9 @@ import {
 } from '@claw/tools-runtime'
 // worker-engine 专属 handlers (有特殊上下文需求,不抽到公共包)
 import { FileWriteHandler } from './handlers/file-write.handler'
+import { FileReadHandler } from './handlers/file-read.handler'
+import { FileListHandler } from './handlers/file-list.handler'
+import { FileSearchHandler } from './handlers/file-search.handler'
 import { WorkspacePrHandler } from './handlers/workspace-pr.handler'
 
 export interface ToolManifest {
@@ -58,6 +61,9 @@ export class ToolRegistryService implements OnModuleInit {
     private readonly browserHandler: BrowserAutomationHandler,
     private readonly screenCaptureHandler: ScreenCaptureHandler,
     private readonly fileWriteHandler: FileWriteHandler,
+    private readonly fileReadHandler: FileReadHandler,
+    private readonly fileListHandler: FileListHandler,
+    private readonly fileSearchHandler: FileSearchHandler,
     private readonly workspacePrHandler: WorkspacePrHandler,
   ) {}
 
@@ -68,8 +74,11 @@ export class ToolRegistryService implements OnModuleInit {
     this.register('browser-automation', this.browserHandler)
     this.register('screen-capture', this.screenCaptureHandler)
     this.register('file-write', this.fileWriteHandler)
+    this.register('file-read', this.fileReadHandler)
+    this.register('file-list', this.fileListHandler)
+    this.register('file-search', this.fileSearchHandler)
     this.register('workspace-pr', this.workspacePrHandler)
-    this.logger.log('[ToolRegistry] registered built-in handlers: shell-runner, http-request, browser-automation, screen-capture, file-write, workspace-pr')
+    this.logger.log('[ToolRegistry] registered built-in handlers: shell-runner, http-request, browser-automation, screen-capture, file-write, file-read, file-list, file-search, workspace-pr')
 
     // 扫描 tools/ 目录
     this.discoverManifests()
