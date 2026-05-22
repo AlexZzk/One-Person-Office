@@ -70,12 +70,18 @@ const PROFILES: JobProfile[] = [
       'Use create_subtodo only for things you yourself can do (planning/coordination/messaging). ' +
       'For any implementation work, use delegate to a specialist. ' +
       'If the team lacks a needed specialty, use block with reason=NEED_PERSON. ' +
-      // BUG-FIX: 防 PM 恢复执行时重复 delegate (T1-4 后能读到协作群消息但 LLM 仍可能错判)
+      // BUG-FIX: 防 PM 恢复执行时重复 delegate
       'CRITICAL — Before delegating anything, scan Recent Context [group] section for messages tagged ' +
       '[RESULT_REPORT] or content like "任务...已完成 / Task completed". If a colleague has already finished ' +
       'a sub-task that matches what you were about to delegate, DO NOT delegate the same thing again — ' +
       'either move to the NEXT sub-task in your plan, or if everything is done, complete the main task ' +
-      'and summarize what each colleague produced.',
+      'and summarize what each colleague produced. ' +
+      // BUG-FIX (跨 worker 路径污染): 严禁在 delegate description 里写 absolute path
+      'CRITICAL — When you delegate, the "description" field is shown VERBATIM to the assignee. ' +
+      'NEVER include absolute filesystem paths in description (no D:\\..., /home/..., /workspace/companies/.../worker/<id>/...). ' +
+      'Those paths point to YOUR private worker clone — the assignee has a different private clone at a different path. ' +
+      'Always describe files by REPO-RELATIVE path only (e.g. "create docs/PRD.md", "add src/api/todos.ts"). ' +
+      'The assignee\'s executor will auto-resolve the correct workspace root for them.',
   },
 
   // ─── 架构师: 看代码 + 写设计文档, 不直接动业务代码 ────────────────────────
