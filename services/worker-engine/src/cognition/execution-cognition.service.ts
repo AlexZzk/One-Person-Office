@@ -443,6 +443,12 @@ export class ExecutionCognitionService {
     lines.push('       (you + every colleague you delegated to). All process messages, ask_colleague, and completion reports')
     lines.push('       aggregate into the group; the first colleague\'s prior subtask is automatically migrated to the group.')
     lines.push('     • You can still chat 1:1 privately with any of them on the side; private chat is visible to the user.')
+    lines.push('   ⚠️ description content RULES (CRITICAL — read carefully):')
+    lines.push('     ✗ NEVER include absolute filesystem paths (D:\\..., /home/..., /workspace/.../worker/<id>/...).')
+    lines.push('       Those are YOUR private path; the assignee has a DIFFERENT private clone.')
+    lines.push('     ✓ Use REPO-RELATIVE paths only: "docs/PRD.md", "src/api/todos.ts", "tests/unit/foo.spec.ts".')
+    lines.push('     ✓ Describe WHAT to create / change and WHY. Don\'t prescribe where the file lives in absolute terms.')
+    lines.push('     ✓ The assignee\'s executor auto-injects the correct workspace root; relative paths resolve correctly.')
     lines.push('')
     }
     if (allowAction('block')) {
@@ -581,8 +587,20 @@ export class ExecutionCognitionService {
         if (ws.codeRepoId && ws.codeRepoName) {
           lines.push(`Code repo: "${ws.codeRepoName}" (ID: ${ws.codeRepoId}, kind: ${ws.codeRepoKind})`)
           if (ws.codeRepoDescription) lines.push(`Repo description: ${ws.codeRepoDescription}`)
-          lines.push(`Your workspace copy: ${ws.codeRepoWorkspacePath}`)
+          lines.push(`Your workspace copy (PRIVATE to you): ${ws.codeRepoWorkspacePath}`)
           lines.push(`Shared bare repo: ${ws.codeRepoBareRepoPath}`)
+          // BUG-FIX (跨 worker 路径污染): PM 的 LLM 之前会把这个绝对路径写进 delegate
+          // briefing, 受派人在自己 worker 里看到别人 worker 的路径直接懵了 → ask_colleague
+          // 死锁. 严禁泄漏私有路径.
+          lines.push('')
+          lines.push('⚠️  PRIVATE PATH WARNING:')
+          lines.push(`   The absolute path "${ws.codeRepoWorkspacePath}" is YOUR private worker clone.`)
+          lines.push('   Other colleagues each have THEIR OWN private clone at a different path.')
+          lines.push('   When you delegate or send_message, NEVER include:')
+          lines.push('     ✗ absolute paths (D:\\..., /home/..., /workspace/companies/.../worker/<id>/...)')
+          lines.push('     ✗ worker/<personId>/ segments (that\'s YOUR id, not theirs)')
+          lines.push('   Always use REPO-RELATIVE paths (e.g. "docs/PRD.md", "src/api/todos.ts").')
+          lines.push('   The assignee\'s executor will auto-inject the correct workspace root for them.')
         } else {
           lines.push(`(No code repo bound — file operations are disabled for this task.)`)
         }
@@ -608,6 +626,14 @@ export class ExecutionCognitionService {
         lines.push(`  Your repo workspace is READY at: ${writeRoot}`)
         lines.push('  (worker engine 在任务开始前自动 clone 共享 bare repo 到你的工作副本;')
         lines.push('   你不需要再调任何 "ensure-local" / clone API.)')
+        lines.push('')
+        // BUG-FIX (跨 worker 路径污染 — 接收侧): 派单者可能错误地把他自己的私有路径写进
+        // task description. 受派人不要被这个误导.
+        lines.push('  ⚠️ INHERITED PATH HINT: If the task description / colleague message includes an absolute')
+        lines.push(`     filesystem path that contains "worker/<some-other-id>/" (NOT ${person.id}) or "D:\\...":`)
+        lines.push('     that\'s the delegator\'s private workspace, NOT yours. Take the REPO-RELATIVE tail of')
+        lines.push(`     that path (e.g. "docs/PRD.md") and prefix it with YOUR own workspace root: ${writeRoot}/docs/PRD.md`)
+        lines.push('     Do NOT ask the delegator to clarify the path — extract the relative tail and proceed.')
         lines.push('')
         lines.push(`  STEP 1 — Write files via the file-write tool to ${writeRoot}/<filename>:`)
         lines.push(`    <execution>{"action":"use_tool","toolId":"file-write","input":{"filePath":"${writeRoot}/<filename>","content":"<full file content>"}}</execution>`)

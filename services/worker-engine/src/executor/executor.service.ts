@@ -259,6 +259,36 @@ export class ExecutorService {
           return
         }
 
+        // BUG-FIX (死锁修复 — 第二腿): PM 类父任务被子任务"询问"唤醒答完后, 应当回到等子任务状态.
+        // 这里检测: send_message 后, 若当前 todo 有未完成子任务 (waitingForTodoIds 非空且至少
+        // 一个子任务非 terminal), 自动把状态设回 waiting_for_subtasks 并终止循环.
+        // 这样 PM 不会用一次唤醒就把主任务 complete 掉, 也不用学会一个新 action.
+        if (action.action === 'send_message') {
+          try {
+            const fresh = await this.store.findTodoById(todo.id).catch(() => null)
+            const waitingIds = fresh ? this.parseWaitingIds(fresh.waitingForTodoIds) : []
+            if (fresh && waitingIds.length > 0) {
+              // 检查至少有一个子任务还活跃
+              let hasActive = false
+              const terminal = new Set(['done', 'cancelled', 'deferred', 'rejected'])
+              for (const cid of waitingIds) {
+                const c = await this.store.findTodoById(cid).catch(() => null)
+                if (c && !terminal.has(c.status)) { hasActive = true; break }
+              }
+              if (hasActive) {
+                await this.store.updateTodo(todo.id, { status: 'waiting_for_subtasks' })
+                this.logger.log(
+                  `[Executor] parent ${todo.id} send_message done → restored to waiting_for_subtasks (still ${waitingIds.length} subtask(s) running)`,
+                )
+                completed = true
+                return
+              }
+            }
+          } catch (err: any) {
+            this.logger.warn(`[Executor] parent-restore check failed: ${err?.message}`)
+          }
+        }
+
         // send_message / use_tool / ask_colleague(blocked) / load_skill：继续下一步
       }
 
@@ -840,6 +870,28 @@ export class ExecutorService {
       startedAt: suspendedAt,
     })
 
+    // BUG-FIX (死锁修复): 如果问的是自己的 delegator (= 我父任务的 owner), 而 delegator
+    // 当前正在 waiting_for_subtasks (静默等子任务), IdleLoop 不会拾起他执行, 他不会发消息,
+    // 我 (子任务) 永远 resume 不了 → 死锁.
+    // 修法: 主动把 delegator 父 todo 唤醒到 pending, 让 IdleLoop 立刻派他来回答.
+    // 父任务答完 send_message 后会自动回到 waiting_for_subtasks (在 execute 循环里检测).
+    if (todo.parentTodoId && todo.delegatedByPersonId && target.id === todo.delegatedByPersonId) {
+      try {
+        const parent = await this.store.findTodoById(todo.parentTodoId).catch(() => null)
+        if (parent && parent.status === 'waiting_for_subtasks') {
+          await this.store.updateTodo(parent.id, { status: 'pending' })
+          this.logger.log(
+            `[Executor] DEADLOCK-PREVENT: child ${todo.id} asked delegator ${target.name}, ` +
+            `parent ${parent.id} promoted waiting_for_subtasks → pending so IdleLoop can dispatch the answer`,
+          )
+          // 立即派发, 不等 30s tick
+          await this.tryDispatchNext(target as DbPersonWithRelations).catch(() => {})
+        }
+      } catch (err: any) {
+        this.logger.warn(`[Executor] deadlock-prevent promote-parent failed: ${err?.message}`)
+      }
+    }
+
     this.logger.log(`[Executor] ask_colleague from=${person.name} to=${target.name} chat=${chat.id} todo=${todo.id} → waiting_reply`)
     return ASK_SUSPENDED
   }
@@ -1078,11 +1130,24 @@ export class ExecutorService {
     const briefingTail = collab.isGroup
       ? `(派单来自我的任务「${todo.title}」. 完成或卡住请在本群通知, 私下 1v1 直聊仍可用作侧聊.)`
       : `(派单来自我的任务「${todo.title}」, 完成后请在本对话里告诉我.)`
+    // T1-8 / BUG-FIX: 系统级提醒受派人按"私有 worker + 分支协作"流程干活,
+    // 不被 description 里可能出现的绝对路径误导.
+    const collabReminderLines = [
+      ``,
+      `--- 协作守则 (system) ---`,
+      `• 你有自己私有的 worker workspace, executor 已自动注入沙箱根. 不要用消息里出现的`,
+      `  其他人的 worker/<id>/ 绝对路径; 把它当 REPO-RELATIVE 路径用 (例如 docs/PRD.md).`,
+      `• 任务级开发分支: ${(todo as any).branch ?? '<由 executor 注入>'}  (所有同任务子任务都用这个 branch)`,
+      `• 推荐流程: workspace-pull (拉最新) → file-list/file-read (了解项目) → file-write (写)`,
+      `  → workspace-push (推到 dev 分支, 让队友能 pull 到你的产出). 不要走 workspace-pr,`,
+      `  那只在最终交付到 main/prod/pre 时用.`,
+    ]
     const taskBriefing = [
       briefingHead,
       ``,
       `**任务**: ${action.title}`,
       ...(action.description ? [``, action.description] : []),
+      ...collabReminderLines,
       ``,
       briefingTail,
     ].join('\n')
