@@ -123,6 +123,8 @@ export type DbTodo = {
   interruptable: boolean
   dueAt: Date | null
   waitingChatId: string | null
+  /** T1-8: 任务级开发分支 (mid-task collaboration) */
+  branch: string | null
   createdAt: Date
   startedAt: Date | null
   completedAt: Date | null

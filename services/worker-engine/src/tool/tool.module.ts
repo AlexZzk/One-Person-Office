@@ -10,6 +10,8 @@ import {
   FileReadHandler,
   FileListHandler,
   FileSearchHandler,
+  WorkspacePushHandler,
+  WorkspacePullHandler,
 } from '@claw/tools-runtime'
 // worker-engine 专属 handlers (workspace-pr 与 company HTTP 强耦合)
 import { WorkspacePrHandler } from './handlers/workspace-pr.handler'
@@ -36,6 +38,8 @@ import { JobProfileModule } from '../job-profile/job-profile.module'
     FileReadHandler,
     FileListHandler,
     FileSearchHandler,
+    WorkspacePushHandler,
+    WorkspacePullHandler,
     WorkspacePrHandler,
     ToolRegistryService,
     ToolRunnerService,

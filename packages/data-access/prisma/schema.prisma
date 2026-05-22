@@ -471,6 +471,13 @@ model TodoItem {
   // ask_colleague 动作使用:任务挂起等待某个 Chat 中的回复时记录该 chatId
   waitingChatId String?
 
+  // T1-8: 任务级开发分支名 (mid-task collaboration).
+  // PM 顶层 delegate 时由 executor 自动生成 (task/<slug>-<shortId>); 子任务继承父的 branch,
+  // 保证一个父任务下所有协作者推同名分支, 跨 codeRepo 也是同一分支.
+  // 受派人用 workspace-push 直接推到这个分支让队友能 pull 看到; workspace-pr 只在最终
+  // 交付到 protected branch (main/prod/pre) 时使用.
+  branch String?
+
   createdAt   DateTime  @default(now())
   startedAt   DateTime?
   completedAt DateTime?

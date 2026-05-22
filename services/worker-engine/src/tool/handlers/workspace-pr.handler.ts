@@ -64,6 +64,23 @@ export class WorkspacePrHandler implements IToolHandler {
     if (!projectId) return { data: { success: false, error: 'projectId is required' } }
     if (!personId) return { data: { success: false, error: 'personId is required' } }
 
+    // T1-8d: workspace-pr 只用于交付到 protected 分支 (main/prod/pre).
+    // 中间过程的协作 (开发分支) 应该走 workspace-push, 不必走 PR 审核.
+    // 如果 targetBranch 是开发分支 (非 protected), 拒绝并引导用 workspace-push.
+    const PROTECTED_BRANCHES = ['main', 'master', 'prod', 'production', 'pre', 'staging', 'release']
+    if (!PROTECTED_BRANCHES.includes(targetBranch)) {
+      return {
+        data: {
+          success: false,
+          code: 'NON_PROTECTED_TARGET',
+          error: `workspace-pr targets "${targetBranch}" which is NOT a protected branch. ` +
+            `PRs are only for delivering to ${PROTECTED_BRANCHES.join(' / ')}. ` +
+            `For mid-task collaboration on dev branches use workspace-push instead — teammates can workspace-pull to see your changes directly without PR overhead.`,
+          targetBranch,
+        },
+      }
+    }
+
     const startedAt = Date.now()
     const git = (cmd: string) => execAsync(`git -C "${workspacePath}" ${cmd}`)
 

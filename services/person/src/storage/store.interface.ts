@@ -102,6 +102,7 @@ export abstract class IStore {
     interruptable: boolean
     dueAt?: Date | null
     waitingChatId?: string | null
+    branch?: string | null
   }): Promise<DbTodo>
   abstract updateTodo(id: string, data: {
     status?: string
@@ -112,6 +113,8 @@ export abstract class IStore {
     waitingForTodoIds?: string
     blockedReason?: string | null
     blockedDetail?: string | null
+    // T1-8: 任务级开发分支 (mid-task collaboration)
+    branch?: string | null
   }): Promise<DbTodo>
 
   // ── Person Activity (Worker Engine) ───────────────────────────────────────
