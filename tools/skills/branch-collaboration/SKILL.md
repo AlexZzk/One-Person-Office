@@ -47,17 +47,21 @@ executor 会在 delegate 时为父任务生成一个 `task/<slug>-<id>` 分支�
 
 每次只写一个文件; 大改动分多个 file-write 步骤.
 
-### 2.4 写完 → workspace-push 让队友看到
+**file-write 会自动 commit + push 到任务分支** — 工具结果里会有 `[auto-push]` 标记.
+成功时你不需要再手动调 workspace-push, 队友下次 workspace-pull 立刻能看到.
+
+### 2.4 auto-push 失败时才手动 workspace-push
+
+`[auto-push] WARNING` 出现时 (通常是和队友提交冲突), 按顺序处理:
 
 ```
+<execution>{"action":"use_tool","toolId":"workspace-pull","input":{"dirtyPolicy":"stash"}}</execution>
 <execution>{"action":"use_tool","toolId":"workspace-push","input":{
   "commitMessage": "feat(api): add POST /todos endpoint with jest tests"
 }}</execution>
 ```
 
 不传 branch → 默认推到当前任务级分支. commitMessage 必须有意义, 像写 PR title.
-
-push 成功后, 任何同任务的兄弟受派人下次 workspace-pull 就能看到你的提交.
 
 ### 2.5 整个子任务做完 → complete
 
@@ -92,45 +96,33 @@ complete 的 result 里**必须**写清楚:
 - 有缺漏 → 用 `send_message` 在协作群里点名要求改, 或者 `delegate` 派一个修复子任务
 - 严重偏离 → `cancel_delegate` 取消老的, 重派一个 briefing 更明确的
 
-## 4. workspace-pr 什么时候用?
+## 4. 最终交付 (task branch → main) 是自动的
 
-**仅** 在你要把工作"交付"到受保护分支时用. 典型场景:
+**根任务 (顶层 todo) complete 时, 系统会自动把任务分支的全部提交打包成一个交付 PR
+(targetBranch=main), 进入审核流** — PM 不需要也不应该手动调 workspace-pr.
+完成通知里会带 PR id, 用户在"推送请求"页审核合并.
 
-- 顶层 todo 全部完成, 准备合并到 main → 走 workspace-pr targetBranch=main
-- pre-release 验证 → workspace-pr targetBranch=pre
-- 生产发布 → workspace-pr targetBranch=prod
-
-如果你向开发分支 (task/...) 调 workspace-pr, 会被拒绝 (`NON_PROTECTED_TARGET`),
-错误信息会指你改用 workspace-push.
+手动 workspace-pr 只保留给特殊场景 (pre-release / prod 发布等). 向开发分支
+(task/...) 调 workspace-pr 会被拒绝 (`NON_PROTECTED_TARGET`).
 
 ## 5. 常见坑
 
-### ❌ 反例: 写完文件就 complete 不 push
+### ❌ 反例: 忽略 [auto-push] WARNING 直接 complete
 
-```
-file-write → complete
-```
-队友看不到你的工作! commit 在本地 worker 里, 兄弟受派人 workspace-pull 拉的是远程,
-看不到你的本地未推内容.
-
-### ✅ 正确: 写完 → push → complete
-
-```
-file-write → workspace-push (commit + push) → complete
-```
+file-write 的结果里如果是 `[auto-push] WARNING`, 说明你的改动**还没**同步给队友.
+直接 complete 队友和用户都看不到你的工作. 先按 2.4 处理再 complete.
 
 ### ❌ 反例: 不 pull 就开始 file-write
 
 ```
-file-write → workspace-push
+file-write (auto-push 冲突失败)
 ```
-你写的可能是已过时的版本, 推上去会和队友最新代码冲突 (workspace-push 内置 rebase, 
-冲突时会失败让你手动处理).
+你写的可能是已过时的版本, auto-push 内置 rebase, 和队友提交冲突时会失败.
 
 ### ✅ 正确: 先 pull 再写
 
 ```
-workspace-pull → file-list / file-read → file-write → workspace-push
+workspace-pull → file-list / file-read → file-write (auto-push 成功)
 ```
 
 ### ❌ 反例: 用 workspace-pr 直接推开发分支

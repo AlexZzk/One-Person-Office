@@ -470,6 +470,10 @@ model TodoItem {
 
   // ask_colleague 动作使用:任务挂起等待某个 Chat 中的回复时记录该 chatId
   waitingChatId String?
+  // ask_colleague 具体在等谁的回复 (Person.id)。
+  // 有值时 resume 条件 = waitingChatId 中该人 suspendedAt 之后的新消息;
+  // 为空时退回旧语义 (任意非本人消息)。群聊挂起必须有值, 否则无关消息会误唤醒。
+  waitingForPersonId String?
 
   // T1-8: 任务级开发分支名 (mid-task collaboration).
   // PM 顶层 delegate 时由 executor 自动生成 (task/<slug>-<shortId>); 子任务继承父的 branch,

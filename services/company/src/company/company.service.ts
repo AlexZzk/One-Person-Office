@@ -568,6 +568,13 @@ export class CompanyService {
       }
     }
 
+    // 单一事实源修复: 自动为 Project 配套主代码仓 (kind='project')。
+    // 此前只自动建 archive 仓, 不建主仓 → 全员任务解析不到 codeRepo,
+    // file-write 全部落进私有 _local 沙箱, 队友/用户永远看不到产出。
+    // 注意: 必须 await — worker 的任务可能在项目创建后立刻开跑, 主仓必须先就位。
+    await this.autoCreateProjectMainRepo(project.id, companyId, project.name, dto.createdByPersonId)
+      .catch(err => this.logger.warn(`[Workspace] autoCreateProjectMainRepo failed for project=${project.id}: ${err?.message ?? err}`))
+
     // M5.3 Phase 2: 自动为 Project 配套一个 archive 类型的 CodeRepo,
     // 用来存非代码归档物 (需求文档 / 合同 / 验收报告等)。
     // 失败静默,主流程已建好 Project,不能因为 archive 仓挂掉就回滚。
@@ -575,6 +582,48 @@ export class CompanyService {
       .catch(err => this.logger.warn(`[M5.3] autoCreateProjectArchiveRepo failed for project=${project.id}: ${err?.message ?? err}`))
 
     return this.toProjectDto(project, 0)
+  }
+
+  /**
+   * 自动为新项目创建主代码仓 (kind='project', role='main')。
+   *
+   * 命名: `{projectSlug}` — 与项目同名
+   * 路径: `{workspaceRoot}/share/repos/{repoName}/`
+   * 关联: ProjectRepo role='main'
+   *
+   * worker-engine loadWorkspaceContext 解析 todo.projectId 时挑 kind='project'
+   * 的仓作为工作目录; 没有这一步, 全新项目所有成员的文件产出都无处安放。
+   * 幂等: 同名 bare repo 已存在则复用; DB 记录冲突则跳过。
+   */
+  private async autoCreateProjectMainRepo(
+    projectId: string,
+    companyId: string,
+    projectName: string,
+    createdByPersonId: string,
+  ): Promise<void> {
+    const slug = this.sanitizeName(projectName)
+    const root = await this.getCompanyWorkspaceRoot(companyId)
+    if (!root) {
+      this.logger.warn(`[Workspace] no workspace root for company=${companyId}; skip main repo`)
+      return
+    }
+    const reposDir = joinPath(root, 'share', 'repos')
+    const bareRepoPath = joinPath(reposDir, slug)
+
+    await mkdir(reposDir, { recursive: true })
+    const exists = await this.isValidBareRepo(bareRepoPath)
+    if (!exists) {
+      await mkdir(bareRepoPath, { recursive: true })
+      await this.execGit(`git init --bare "${bareRepoPath}"`)
+    }
+    const repo = await this.store.createCodeRepo({
+      companyId, name: slug,
+      description: `Auto-created main code repo for project "${projectName}".`,
+      kind: 'project', bareRepoPath, defaultBranch: 'main',
+      createdByPersonId,
+    })
+    await this.store.addProjectRepo(projectId, repo.id, 'main')
+    this.logger.log(`[Workspace] auto-created main repo "${slug}" for project=${projectId}`)
   }
 
   /**

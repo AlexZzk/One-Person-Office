@@ -131,24 +131,54 @@ export class WorkspacePrHandler implements IToolHandler {
       // 2. Stage all changes
       await git('add -A')
 
-      // 3. Check if there's anything to commit
+      // 3. 有 staged 改动才 commit。没有改动不再直接失败 —
+      //    T1-8 分支协作下, 团队成员平时用 workspace-push 把提交推上任务分支,
+      //    最终交付时工作树是干净的, 但分支上已有一串待交付 commit。
       const { stdout: status } = await git('status --porcelain')
-      if (!status.trim()) {
+      let committed = false
+      if (status.trim()) {
+        await git(`commit -m "${commitMessage.replace(/"/g, '\\"')}"`)
+        committed = true
+      }
+
+      // 分支上一个 commit 都没有 (空仓 + 无改动) → 无可交付
+      try {
+        await git('rev-parse HEAD')
+      } catch {
         return {
           data: {
             success: false,
-            error: 'Nothing to commit — no changes detected in workspace',
+            error: 'Nothing to deliver — workspace clean and branch has no commits at all',
             workspacePath,
           },
         }
       }
 
-      // 4. Commit
-      await git(`commit -m "${commitMessage.replace(/"/g, '\\"')}"`)
-
-      // 5. Push to bare repo
+      // 4. Push to bare repo (无新 commit 也推 — 可能有此前未推的本地 commit)
       await git(`push origin "${branch}"`)
-      this.logger.log(`[workspace-pr] pushed branch ${branch} from ${workspacePath}`)
+      this.logger.log(`[workspace-pr] pushed branch ${branch} from ${workspacePath} (committed=${committed})`)
+
+      // 5. 未产生新 commit 时校验分支确实领先 targetBranch, 否则拒绝空 PR
+      if (!committed) {
+        let ahead = 1
+        try {
+          await git(`fetch origin "${targetBranch}"`)
+          const { stdout } = await git(`rev-list --count "origin/${targetBranch}..HEAD"`)
+          ahead = parseInt(stdout.trim(), 10)
+        } catch {
+          // targetBranch 在 bare 里还不存在 (空仓首次交付) → 任何 commit 都算领先
+        }
+        if (Number.isFinite(ahead) && ahead === 0) {
+          return {
+            data: {
+              success: false,
+              error: `Nothing to deliver — branch "${branch}" has no commits beyond "${targetBranch}"`,
+              workspacePath,
+              branch,
+            },
+          }
+        }
+      }
 
       // 6. Create PR record in company service
       const response = await fetch(

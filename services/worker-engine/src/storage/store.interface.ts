@@ -98,6 +98,7 @@ export abstract class IStore {
     interruptable: boolean
     dueAt?: Date | null
     waitingChatId?: string | null
+    waitingForPersonId?: string | null
     // T1-8: 任务级开发分支 (mid-task collaboration). PM delegate 时生成, 子任务继承.
     branch?: string | null
   }): Promise<DbTodo>
@@ -106,6 +107,7 @@ export abstract class IStore {
     startedAt?: Date | null
     completedAt?: Date | null
     waitingChatId?: string | null
+    waitingForPersonId?: string | null
     // M1: 委派树状态变更
     waitingForTodoIds?: string
     blockedReason?: string | null

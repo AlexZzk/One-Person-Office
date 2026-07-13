@@ -15,7 +15,6 @@ import { IStore } from '../storage/store.interface'
 import { createLLMProvider, CustomProviderOptions, DEFAULT_MAX_TOKENS, LLMMessage } from '@claw/shared'
 import { MemoryService } from '../memory/memory.service'
 import { SoulProfileService } from '../person/soul-profile.service'
-import { deriveSharedPath, deriveMemberPath } from '../company/company.mapper'
 
 export interface ChatContext {
   /** 发送方也是 AI Person（注入防循环指令） */
@@ -390,16 +389,8 @@ export class CognitionService {
     const companyInfos = await Promise.all(
       memberships.map(async m => {
         const company = await this.store.findCompany(m.companyId)
-        // sharedWorkspacePath 存的是「工作空间根目录」，共享/员工路径从中派生
-        const workspaceRoot = company?.sharedWorkspacePath ?? null
-        const sharedPath = workspaceRoot ? deriveSharedPath(workspaceRoot) : null
-        // 员工本人路径：DB 有显式配置则优先，否则从根目录派生
-        const memberPath = m.workspacePath ?? (workspaceRoot ? deriveMemberPath(workspaceRoot, personId) : null)
         return {
           name: company?.name ?? m.companyId,
-          workspaceRoot,
-          sharedPath,
-          memberPath,
         }
       }),
     )
@@ -407,25 +398,23 @@ export class CognitionService {
     const lines: string[] = []
 
     if (companyInfos.length === 1) {
-      const info = companyInfos[0]
-      lines.push(`You are currently an employee of company "${info.name}".`)
-      if (info.memberPath) {
-        lines.push(`Your personal workspace directory: ${info.memberPath}`)
-        lines.push(`IMPORTANT: When you need to create or edit files for any task, write them to YOUR workspace directory above.`)
-        lines.push(`Use shell commands to create files. Example: to write a file, use the shell tool with command like:`)
-        lines.push(`  mkdir -p "<your_workspace_dir>/<subfolder>" && cat > "<your_workspace_dir>/filename.txt" << 'EOF'`)
-        lines.push(`  <file content here>`)
-        lines.push(`  EOF`)
-      }
-      if (info.sharedPath) {
-        lines.push(`Company shared workspace (read-only reference): ${info.sharedPath}`)
-      }
+      lines.push(`You are currently an employee of company "${companyInfos[0].name}".`)
     } else {
       lines.push('You are currently associated with these companies:')
       for (const info of companyInfos) {
-        lines.push(`- "${info.name}"${info.memberPath ? ` | your workspace: ${info.memberPath}` : ''}`)
+        lines.push(`- "${info.name}"`)
       }
     }
+
+    // 单一事实源: 文件产出只发生在任务执行态 (executor 注入 codeRepo 沙箱, 产物走 git 可追溯)。
+    // 此前这里教 AI 在聊天里用 shell 直写个人 workspace — 产物不进 git, 队友和用户
+    // 都看不到, 是"AI 说完成了文档但工作目录里找不到"的来源之一。聊天态一律转任务。
+    lines.push('IMPORTANT — file work policy:')
+    lines.push('Do NOT create or edit project files directly while chatting (no shell heredocs, no ad-hoc file writes).')
+    lines.push('All file work happens inside task execution, where the system binds you to the correct project')
+    lines.push('code repo with sandboxed file tools, and your output reaches teammates and the user via git.')
+    lines.push('If the user asks for work that produces files, record it as a todo (see the todo action);')
+    lines.push('the task executor will provide the right workspace when the todo runs.')
 
     return lines.join('\n')
   }

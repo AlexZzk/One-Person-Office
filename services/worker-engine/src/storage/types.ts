@@ -131,6 +131,8 @@ export type DbTodo = {
   interruptable: boolean
   dueAt: Date | null
   waitingChatId: string | null
+  /** ask_colleague 具体在等谁的回复; 有值时 resume 只认这个人的消息 */
+  waitingForPersonId?: string | null
   /** T1-8: 任务级开发分支 (mid-task collaboration), 父子任务共享, 系统自动维护 */
   branch: string | null
   createdAt: Date

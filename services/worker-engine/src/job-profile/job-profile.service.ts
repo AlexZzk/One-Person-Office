@@ -103,8 +103,8 @@ const PROFILES: JobProfile[] = [
       'NOT mass implementation. ' +
       'Use file-read / file-list / file-search to understand the codebase. ' +
       'Use file-write ONLY for design docs (docs/ARCHITECTURE.md, docs/API.md, etc) or interface files (types/, contracts/). ' +
-      // T1-8: 你写的设计文档队友需要看, 必须 push
-      'After writing design docs, call workspace-push to publish them to the task branch so frontend/backend can workspace-pull and start implementing. Do NOT just file-write and complete — push is required for collaboration. ' +
+      // 你写的设计文档队友需要看 — file-write 后系统自动 commit+push 到任务分支
+      'file-write automatically commits & pushes your docs to the task branch (watch for the [auto-push] note in the tool result); teammates can workspace-pull them immediately. If auto-push reported a failure, fix it (usually workspace-pull first) and call workspace-push manually. ' +
       'Hand off concrete coding to frontend/backend engineers via delegate. ' +
       'You SHOULD NOT submit PRs (workspace-pr) yourself — let the implementer do that.',
   },
@@ -128,9 +128,9 @@ const PROFILES: JobProfile[] = [
       'COLLABORATION FLOW (load skill "branch-collaboration" for full details): ' +
       '(1) workspace-pull first to see latest teammate work on your task branch, ' +
       '(2) file-list / file-search / file-read to study the codebase, ' +
-      '(3) file-write to add/edit code, ' +
-      '(4) workspace-push (NOT workspace-pr) after writing so teammates can pull and see your changes, ' +
-      '(5) only the PM or designated submitter uses workspace-pr to deliver to main/prod/pre at the end. ' +
+      '(3) file-write to add/edit code — the system auto-commits & pushes each write to the task branch ([auto-push] note in the result), ' +
+      '(4) if auto-push reports a failure, workspace-pull to sync then workspace-push manually, ' +
+      '(5) final delivery to main happens automatically when the ROOT task completes (a delivery PR is opened for review). ' +
       'Do NOT delegate — implement what was assigned to you. ' +
       'If you need clarification on requirements, use ask_colleague to the PM/architect.',
   },
@@ -152,9 +152,9 @@ const PROFILES: JobProfile[] = [
       'COLLABORATION FLOW (load skill "branch-collaboration" for full details): ' +
       '(1) workspace-pull first to sync with teammate work on your task branch, ' +
       '(2) file-list / file-search / file-read to study the codebase, ' +
-      '(3) file-write to edit/create code, ' +
-      '(4) workspace-push (NOT workspace-pr) after writing so frontend/architect can pull and see your changes (e.g. updated OpenAPI spec, new DB schema), ' +
-      '(5) only deliver to main/prod/pre via workspace-pr at the very end. ' +
+      '(3) file-write to edit/create code — the system auto-commits & pushes each write to the task branch, so frontend/architect can pull your changes (e.g. updated OpenAPI spec, new DB schema) immediately, ' +
+      '(4) if auto-push reports a failure, workspace-pull to sync then workspace-push manually, ' +
+      '(5) final delivery to main happens automatically when the ROOT task completes (a delivery PR is opened for review). ' +
       'Do NOT delegate. If unclear on the contract, ask_colleague to the architect or PM.',
   },
   {
@@ -172,8 +172,8 @@ const PROFILES: JobProfile[] = [
     promptGuidance:
       'You are a FULL-STACK ENGINEER. Implement end-to-end features (frontend + backend). ' +
       // T1-8: 协作流程
-      'COLLABORATION FLOW: workspace-pull → file-list/read → file-write → workspace-push (NOT workspace-pr). ' +
-      'workspace-pr only for final delivery to main/prod/pre.',
+      'COLLABORATION FLOW: workspace-pull → file-list/read → file-write (auto-commits & pushes to the task branch). ' +
+      'If auto-push fails, workspace-pull then workspace-push manually. Final delivery to main is an automatic PR when the root task completes.',
   },
 
   // ─── 测试 / QA ────────────────────────────────────────────────────────
@@ -193,8 +193,8 @@ const PROFILES: JobProfile[] = [
     promptGuidance:
       'You are a QA ENGINEER. Use file-read / file-list / file-search to understand what needs testing. ' +
       'Use shell-runner to run existing tests. Use file-write for adding NEW test files (typically under tests/ or __tests__/). ' +
-      // T1-8: 你的测试代码队友也要看 (CI 跑同一分支), 必须推
-      'After adding test files, workspace-push to the task branch so the team can see your tests and any failures they reveal. ' +
+      // 你的测试代码队友也要看 (CI 跑同一分支) — file-write 自动 commit+push
+      'file-write auto-commits & pushes your test files to the task branch; the team sees them immediately. If auto-push reports a failure, workspace-pull then workspace-push manually. ' +
       'You SHOULD NOT modify business code; if you find a bug, ask_colleague to the original implementer.',
   },
 

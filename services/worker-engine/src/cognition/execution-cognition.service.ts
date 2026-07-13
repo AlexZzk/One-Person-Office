@@ -398,6 +398,8 @@ export class ExecutionCognitionService {
     if (allowAction('send_message')) {
     lines.push('2. Send a message (notify/report) — use this to notify or report to a colleague WITHOUT expecting a reply:')
     lines.push('   <execution>{"action":"send_message","targetPersonName":"Name","content":"message text"}</execution>')
+    lines.push('   Routing: the message goes to this task\'s collaboration group chat when one exists (visible to the whole')
+    lines.push('   team), otherwise to a 1:1 direct chat. You do not choose the channel — just name the person.')
     lines.push('   NOTE: After sending a notification, on the NEXT step you should usually output "complete".')
     lines.push('   Do NOT keep sending the same message repeatedly.')
     lines.push('')
@@ -406,8 +408,12 @@ export class ExecutionCognitionService {
     lines.push('3. Ask a colleague and wait for reply — use this when you need information or confirmation from someone before proceeding:')
     lines.push('   <execution>{"action":"ask_colleague","targetPersonName":"Name","content":"your question"}</execution>')
     lines.push('   NOTE: This SUSPENDS your task until they reply. You will resume automatically when they respond.')
+    lines.push('   The question is posted in the task\'s collaboration chat and the colleague gets a high-priority')
+    lines.push('   "answer this question" todo, so they WILL be scheduled to respond even if they are busy.')
     lines.push('   Use this when you genuinely need their input to continue (e.g. clarifying requirements, getting approval).')
     lines.push('   Do NOT use this just to notify — use send_message for that.')
+    lines.push('   If YOUR current task is answering someone\'s question (title starts with "回复"), do NOT ask_colleague back')
+    lines.push('   unless strictly necessary — answer with what you know via send_message, then complete.')
     lines.push('')
     }
     if (allowAction('use_tool')) {
