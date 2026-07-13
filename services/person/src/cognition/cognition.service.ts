@@ -389,8 +389,14 @@ export class CognitionService {
     const companyInfos = await Promise.all(
       memberships.map(async m => {
         const company = await this.store.findCompany(m.companyId)
+        // P1-A: 成员名单注入 — 此前聊天路径 prompt 里没有任何同事信息,
+        // PM 在聊天里被派需求时根本不知道公司有谁, 只能靠用户点名。
+        const roster = ((company as any)?.members ?? [])
+          .filter((mm: any) => mm.personId !== personId && mm.person && mm.person.status === 'ACTIVE')
+          .map((mm: any) => `${mm.person.name} (${mm.person.role}${mm.person.cognitiveType === 'HUMAN' ? ', human' : ''})`)
         return {
           name: company?.name ?? m.companyId,
+          roster: roster as string[],
         }
       }),
     )
@@ -399,10 +405,18 @@ export class CognitionService {
 
     if (companyInfos.length === 1) {
       lines.push(`You are currently an employee of company "${companyInfos[0].name}".`)
+      if (companyInfos[0].roster.length > 0) {
+        lines.push(`Your colleagues in this company: ${companyInfos[0].roster.join('; ')}.`)
+        lines.push('When the user asks for work that needs other roles, you CAN and SHOULD involve these colleagues')
+        lines.push('by exact name (e.g. record a todo and mention who you plan to delegate to). Never claim you')
+        lines.push('have no colleagues or ask the user who exists — the list above is authoritative.')
+      } else {
+        lines.push('You currently have NO colleagues in this company — if work needs other roles, tell the user to add people.')
+      }
     } else {
       lines.push('You are currently associated with these companies:')
       for (const info of companyInfos) {
-        lines.push(`- "${info.name}"`)
+        lines.push(`- "${info.name}"${info.roster.length > 0 ? ` | colleagues: ${info.roster.join('; ')}` : ' | no colleagues yet'}`)
       }
     }
 

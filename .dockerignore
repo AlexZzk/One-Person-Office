@@ -1,0 +1,10 @@
+.git
+node_modules
+**/node_modules
+**/dist
+apps/web/dist
+.env
+*.log
+data/
+docs/
+infra/docker-compose*.yml

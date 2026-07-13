@@ -1,513 +1,131 @@
 # 部署方案
 
-> 版本：v0.1
-> 日期：2026-03-28
+> 版本：v1.0（重写）
+> 日期：2026-07-13
+>
+> 旧版 v0.1 描述的 employee/tool/asset 服务拓扑早已废弃，本文档与当前代码一致，
+> 并配套可用的 `infra/docker/*.Dockerfile` 与 `ecosystem.config.js`。
 
 ---
 
-## 一、概述
+## 一、服务拓扑（当前真实状态）
 
-ClawOffice 支持两种部署模式，适用于不同场景：
+| 服务 | 包名 | 端口 | 说明 |
+|------|------|------|------|
+| gateway | `@claw/gateway-service` | 8080 | API 唯一入口，代理到下游服务 |
+| person | `@claw/person-service` | 8081 | Person / SOUL / Chat / 记忆 / 反思 |
+| worker-engine | `@claw/worker-engine` | 8082 | AI 任务执行引擎（IdleLoop / Executor） |
+| company | `@claw/company-service` | 8083 | 公司 / 项目 / CodeRepo / PR 审核 / workspace |
+| virtual-office | `@claw/virtual-office-service` | 8084 | 可选：2D 虚拟办公室（挂了不影响主应用） |
+| web | `@claw/web` | 3000 | Vue3 前端（生产为 nginx 托管静态产物） |
 
-| 模式 | 适用场景 | 核心工具 |
+**硬约束（部署时必须满足）**：
+
+1. **company 与 worker-engine 必须共享同一文件系统**——bare repo 由 company 管理，
+   worker clone / auto-push / 交付 PR 由 worker-engine 操作，两者读写同一
+   `sharedWorkspacePath` 目录树。跨机部署需共享卷（NFS 等），单机部署天然满足。
+2. **company / worker-engine 容器或主机上必须有 `git` 可执行文件**。
+3. worker-engine **只能单实例**运行——IdleLoop 是内存态调度器，多实例会对同一
+   todo 重复派发。
+
+## 二、存储模式
+
+| 模式 | 环境变量 | 适用场景 |
 |------|---------|---------|
-| **容器化部署** | 生产环境、团队协作、快速启动 | Docker + Docker Compose |
-| **直接部署** | 开发调试、轻量部署、不想安装 Docker | Node.js + PM2 |
+| 文件 | `STORAGE_ADAPTER=file` | **单服务快速体验 / 本地开发**。⚠️ 多服务共享一个 store.json 时是 last-writer-wins（每个服务各持内存快照、保存时整体覆盖），并发写会互相丢数据。**生产禁用**。 |
+| 数据库 | `STORAGE_ADAPTER=prisma` | 生产 / 多服务。需要 PostgreSQL 15+ **且安装 pgvector 扩展**。 |
 
-两种模式共用同一套代码和 `.env` 配置文件，切换成本极低。
+### 云数据库注意事项
 
----
+- `DATABASE_URL=postgresql://user:pass@host:5432/dbname` 即可指向任何云 PG
+  （RDS / Cloud SQL / Supabase / 阿里云 RDS…）。
+- **必须支持 `CREATE EXTENSION vector`（pgvector）**，记忆系统依赖向量检索。
+  主流云厂商均已支持，建库后手动执行一次：
+  ```sql
+  CREATE EXTENSION IF NOT EXISTS vector;
+  ```
+- 当前用 `pnpm db:push` 同步 schema（尚无 migration 历史）。**升级前务必备份**，
+  `db:push` 不保证数据安全的结构变更。
+- 连接池：Prisma 默认即可；Serverless PG（如 Neon）建议加 `?pgbouncer=true` 相应配置。
 
-## 二、环境要求
+## 三、环境变量
 
-### 容器化部署
-
-| 依赖 | 最低版本 | 说明 |
-|------|---------|------|
-| Docker | 24.0+ | Docker Desktop（Windows/Mac）或 Docker Engine（Linux）|
-| Docker Compose | v2.20+ | 通常随 Docker 一起安装 |
-
-### 直接部署
-
-| 依赖 | 最低版本 | 说明 |
-|------|---------|------|
-| Node.js | 20 LTS | 推荐使用 nvm 管理版本 |
-| pnpm | 8.0+ | `npm install -g pnpm` |
-| PM2 | 5.0+ | `npm install -g pm2` |
-| PostgreSQL | 15+ | 需安装 pgvector 扩展 |
-| Redis | 7.0+ | |
-| MinIO | RELEASE.2024+ | 可选，用于视觉资产存储 |
-
----
-
-## 三、目录结构（部署相关）
-
-```
-ClawOffice/
-├── .env.example              # 环境变量模板
-├── .env                      # 实际配置（不提交到 Git）
-│
-├── infra/
-│   ├── docker-compose.yml          # 生产容器化部署
-│   ├── docker-compose.dev.yml      # 开发环境（热重载）
-│   ├── docker-compose.override.yml # 本地覆盖配置（不提交）
-│   │
-│   ├── docker/
-│   │   ├── gateway.Dockerfile
-│   │   ├── company.Dockerfile
-│   │   ├── worker-engine.Dockerfile
-│   │   ├── employee.Dockerfile
-│   │   ├── tool.Dockerfile
-│   │   ├── asset.Dockerfile
-│   │   └── web.Dockerfile
-│   │
-│   └── scripts/
-│       ├── start.sh            # Linux/Mac 启动脚本
-│       ├── start.ps1           # Windows 启动脚本
-│       ├── stop.sh / stop.ps1  # 停止脚本
-│       └── health-check.sh     # 健康检查脚本
-│
-└── ecosystem.config.js         # PM2 直接部署配置
-```
-
----
-
-## 四、环境变量配置
-
-所有敏感配置通过 `.env` 文件统一管理：
+以 `.env.example` 为准（它与代码同步维护）。核心项：
 
 ```bash
-# .env.example
-
-# ===== 数据库 =====
+STORAGE_ADAPTER=prisma
 DATABASE_URL=postgresql://clawoffice:password@localhost:5432/clawoffice
-REDIS_URL=redis://localhost:6379
 
-# ===== MinIO =====
-MINIO_ENDPOINT=localhost
-MINIO_PORT=9000
-MINIO_ACCESS_KEY=minioadmin
-MINIO_SECRET_KEY=minioadmin
-MINIO_BUCKET_ASSETS=clawoffice-assets
+# 服务间地址：容器化用服务名，直接部署用 localhost
+PERSON_SERVICE_URL=http://localhost:8081
+COMPANY_SERVICE_URL=http://localhost:8083
+WORKER_ENGINE_URL=http://localhost:8082
+VIRTUAL_OFFICE_URL=http://localhost:8084
 
-# ===== 服务端口（直接部署用）=====
-GATEWAY_PORT=8080
-COMPANY_PORT=8081
-WORKER_ENGINE_PORT=8082
-EMPLOYEE_PORT=8083
-TOOL_PORT=8084
-ASSET_PORT=8085
-
-# ===== 鉴权 =====
-JWT_SECRET=your-secret-key-here
-JWT_EXPIRES_IN=7d
-
-# ===== 服务内部通信地址（容器化部署时使用服务名）=====
-COMPANY_SERVICE_URL=http://company:8081
-EMPLOYEE_SERVICE_URL=http://employee:8083
-TOOL_SERVICE_URL=http://tool:8084
-ASSET_SERVICE_URL=http://asset:8085
-WORKER_ENGINE_URL=http://worker-engine:8082
+# Embedding（记忆向量化，可选；Person 级配置优先）
+EMBEDDING_PROVIDER=
+EMBEDDING_MODEL=
+EMBEDDING_TOKEN=
 ```
 
-### 4.1 自部署模型（OpenAI 兼容协议）地址填写建议
+LLM Token 不放 .env——在 UI 里按 Person（Cognition）或公司级 LLM 配置填写。
+worker-engine / person 需要能出网访问所配置的 LLM API。
 
-- 直接部署（Node 本机运行）时，可填写 `http://localhost:11434/v1`（以 Ollama 为例）。
-- 容器化部署（person 服务运行在 Docker 内）时，`localhost` 指向容器自身；若模型运行在宿主机，请填写 `http://host.docker.internal:11434/v1`。
-- 若误填为完整接口路径（如 `/v1/chat/completions`），系统会自动归一化为 Base URL。
-
----
-
-## 五、容器化部署
-
-### 5.1 docker-compose.yml 结构
-
-```yaml
-services:
-  # ===== 基础设施层 =====
-  postgres:
-    image: pgvector/pgvector:pg16
-    environment:
-      POSTGRES_DB: clawoffice
-      POSTGRES_USER: clawoffice
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U clawoffice"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-  redis:
-    image: redis:7-alpine
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-  minio:
-    image: minio/minio
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY}
-      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY}
-    volumes:
-      - minio_data:/data
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  # ===== 业务服务层（依赖基础设施就绪）=====
-  employee:
-    build:
-      context: .
-      dockerfile: infra/docker/employee.Dockerfile
-    env_file: .env
-    depends_on:
-      postgres: { condition: service_healthy }
-      redis:    { condition: service_healthy }
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8083/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  tool:
-    # 同上，略
-
-  asset:
-    # 同上，略
-
-  company:
-    build:
-      context: .
-      dockerfile: infra/docker/company.Dockerfile
-    env_file: .env
-    depends_on:
-      postgres:  { condition: service_healthy }
-      redis:     { condition: service_healthy }
-      employee:  { condition: service_healthy }
-      tool:      { condition: service_healthy }
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8081/health"]
-
-  worker-engine:
-    build:
-      context: .
-      dockerfile: infra/docker/worker-engine.Dockerfile
-    env_file: .env
-    depends_on:
-      postgres:  { condition: service_healthy }
-      redis:     { condition: service_healthy }
-      employee:  { condition: service_healthy }
-      tool:      { condition: service_healthy }
-      company:   { condition: service_healthy }
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8082/health"]
-
-  # ===== 接入层（依赖所有业务服务就绪）=====
-  gateway:
-    build:
-      context: .
-      dockerfile: infra/docker/gateway.Dockerfile
-    env_file: .env
-    ports:
-      - "8080:8080"
-    depends_on:
-      company:       { condition: service_healthy }
-      worker-engine: { condition: service_healthy }
-      employee:      { condition: service_healthy }
-      tool:          { condition: service_healthy }
-      asset:         { condition: service_healthy }
-
-  web:
-    build:
-      context: .
-      dockerfile: infra/docker/web.Dockerfile
-    ports:
-      - "3000:80"
-    depends_on:
-      - gateway
-
-volumes:
-  postgres_data:
-  redis_data:
-  minio_data:
-```
-
-### 5.2 容器化一键启动脚本（start.sh）
+## 四、容器化部署（Docker Compose）
 
 ```bash
-#!/bin/bash
-set -e
-
-echo "=== ClawOffice 启动检查 ==="
-
-# 检查 Docker 是否安装且运行
-if ! command -v docker &> /dev/null; then
-    echo "❌ 错误：未找到 Docker，请先安装 Docker"
-    exit 1
-fi
-
-if ! docker info &> /dev/null; then
-    echo "❌ 错误：Docker 未运行，请启动 Docker"
-    exit 1
-fi
-
-# 检查 .env 文件
-if [ ! -f ".env" ]; then
-    echo "⚠️  未找到 .env 文件，从模板创建..."
-    cp .env.example .env
-    echo "✅ 已创建 .env，请编辑配置后重新运行"
-    exit 0
-fi
-
-echo "✅ 环境检查通过，启动服务..."
+cp .env.example .env      # 编辑 STORAGE_ADAPTER=prisma 等
+cd infra
 docker compose up -d --build
-
-echo ""
-echo "⏳ 等待所有服务就绪..."
-docker compose wait gateway web
-
-echo ""
-echo "✅ ClawOffice 启动成功！"
-echo "   前端地址：http://localhost:3000"
-echo "   API 地址：http://localhost:8080"
-echo "   MinIO 控制台：http://localhost:9001"
+# 首次建库后同步 schema（任选一个装有代码的容器或本机执行）：
+docker compose exec company sh -c "cd /app && pnpm db:push"
 ```
 
----
+- 前端 http://localhost:3000（nginx 托管 + `/api/*` 反代 gateway，与 vite dev 行为一致）
+- API http://localhost:8080
+- `workspace_data` 卷同时挂到 company 与 worker-engine 的 `/workspace`
+  （公司 `sharedWorkspacePath` 应填 `/workspace/companies/<自定义>` 形式的容器内路径）
+- Dockerfile 全部在 `infra/docker/`，构建上下文是仓库根目录
 
-## 六、直接部署（PM2）
-
-### 6.1 PM2 ecosystem.config.js
-
-```javascript
-module.exports = {
-  apps: [
-    {
-      name: 'claw-employee',
-      script: 'dist/main.js',
-      cwd: './services/employee',
-      env_file: '../../.env',
-      watch: false,
-      instances: 1,
-      autorestart: true,
-    },
-    {
-      name: 'claw-tool',
-      script: 'dist/main.js',
-      cwd: './services/tool',
-      env_file: '../../.env',
-    },
-    {
-      name: 'claw-asset',
-      script: 'dist/main.js',
-      cwd: './services/asset',
-      env_file: '../../.env',
-    },
-    {
-      name: 'claw-company',
-      script: 'dist/main.js',
-      cwd: './services/company',
-      env_file: '../../.env',
-    },
-    {
-      name: 'claw-worker-engine',
-      script: 'dist/main.js',
-      cwd: './services/worker-engine',
-      env_file: '../../.env',
-      instances: 2,             // Worker 引擎可多实例运行
-      exec_mode: 'cluster',
-    },
-    {
-      name: 'claw-gateway',
-      script: 'dist/main.js',
-      cwd: './services/gateway',
-      env_file: '../../.env',
-    },
-    {
-      name: 'claw-web',
-      script: 'serve',          // 使用 serve 托管 Vue 构建产物
-      args: 'dist -p 3000',
-      cwd: './apps/web',
-    },
-  ],
-}
-```
-
-### 6.2 直接部署一键启动脚本（start.sh）
+常用运维：
 
 ```bash
-#!/bin/bash
-set -e
-
-echo "=== ClawOffice 直接部署启动检查 ==="
-
-# 检查 Node.js 版本
-NODE_VERSION=$(node -v 2>/dev/null | cut -d'v' -f2 | cut -d'.' -f1)
-if [ -z "$NODE_VERSION" ] || [ "$NODE_VERSION" -lt 20 ]; then
-    echo "❌ 需要 Node.js 20+，当前版本：$(node -v 2>/dev/null || echo '未安装')"
-    exit 1
-fi
-
-# 检查 pnpm
-if ! command -v pnpm &> /dev/null; then
-    echo "❌ 未找到 pnpm，正在安装..."
-    npm install -g pnpm
-fi
-
-# 检查 PM2
-if ! command -v pm2 &> /dev/null; then
-    echo "❌ 未找到 PM2，正在安装..."
-    npm install -g pm2
-fi
-
-# 检查数据库连接
-echo "⏳ 检查 PostgreSQL 连接..."
-if ! pg_isready -h localhost -p 5432 &> /dev/null; then
-    echo "❌ PostgreSQL 未运行，请先启动 PostgreSQL"
-    exit 1
-fi
-
-echo "⏳ 检查 Redis 连接..."
-if ! redis-cli ping &> /dev/null; then
-    echo "❌ Redis 未运行，请先启动 Redis"
-    exit 1
-fi
-
-# 检查 .env
-if [ ! -f ".env" ]; then
-    cp .env.example .env
-    echo "✅ 已创建 .env，请编辑配置后重新运行"
-    exit 0
-fi
-
-echo "✅ 环境检查通过"
-
-# 安装依赖
-echo "⏳ 安装依赖..."
-pnpm install
-
-# 数据库迁移
-echo "⏳ 执行数据库迁移..."
-pnpm --filter @clawoffice/data-access db:migrate
-
-# 构建所有服务
-echo "⏳ 构建服务..."
-pnpm build
-
-# 启动 PM2
-echo "⏳ 启动服务..."
-pm2 start ecosystem.config.js
-
-# 设置开机自启（可选）
-# pm2 startup && pm2 save
-
-echo ""
-echo "✅ ClawOffice 启动成功！"
-echo "   前端地址：http://localhost:3000"
-echo "   API 地址：http://localhost:8080"
-echo ""
-echo "   查看服务状态：pm2 status"
-echo "   查看日志：    pm2 logs"
-echo "   停止服务：    pm2 stop all"
-```
-
----
-
-## 七、Windows 支持（PowerShell）
-
-`start.ps1` 与 `start.sh` 逻辑相同，适配 Windows 命令：
-
-```powershell
-# start.ps1
-$ErrorActionPreference = "Stop"
-
-Write-Host "=== ClawOffice 启动检查 ===" -ForegroundColor Cyan
-
-# 检查 Docker（容器化模式）
-if ($args[0] -eq "--docker") {
-    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
-        Write-Host "❌ 未找到 Docker" -ForegroundColor Red
-        exit 1
-    }
-    docker compose up -d --build
-    Write-Host "✅ 启动成功！访问 http://localhost:3000" -ForegroundColor Green
-    exit 0
-}
-
-# 直接部署模式
-# 检查 Node.js、pnpm、PM2...（逻辑同 start.sh）
-```
-
----
-
-## 八、健康检查规范
-
-所有 NestJS 服务必须实现 `/health` 端点：
-
-```typescript
-// 每个服务的 health controller
-@Controller('health')
-export class HealthController {
-  @Get()
-  check() {
-    return { status: 'ok', service: 'employee-service', timestamp: new Date() }
-  }
-}
-```
-
-Docker Compose 和启动脚本均依赖此端点判断服务就绪状态。
-
----
-
-## 九、常用运维命令
-
-### 容器化模式
-
-```bash
-# 启动
-docker compose up -d
-
-# 查看状态
 docker compose ps
-
-# 查看日志（指定服务）
-docker compose logs -f company
-
-# 重启某个服务
-docker compose restart worker-engine
-
-# 停止
-docker compose down
-
-# 停止并清除数据（慎用）
-docker compose down -v
+docker compose logs -f worker-engine
+docker compose restart company
+docker compose down          # 保数据
+docker compose down -v       # 清数据（慎用）
 ```
 
-### 直接部署模式（PM2）
+## 五、直接部署（PM2）
 
 ```bash
-# 查看所有服务状态
-pm2 status
+# 依赖: Node 20+/22, pnpm 8+, pm2, PostgreSQL 15+（含 pgvector）, git
+pnpm install
+pnpm --filter @claw/shared build
+pnpm --filter @claw/tools-runtime build
+pnpm db:generate && pnpm db:push          # prisma 模式
+pnpm -r --filter './services/*' build      # nest build 全部服务
+pnpm --filter @claw/web build
 
-# 查看日志
-pm2 logs
-pm2 logs claw-company
-
-# 重启某个服务
-pm2 restart claw-worker-engine
-
-# 停止所有服务
-pm2 stop all
-
-# 删除所有服务（进程从 PM2 列表移除）
-pm2 delete all
+pm2 start ecosystem.config.js
+pm2 status && pm2 logs
 ```
+
+前端由 `vite preview` 在 3000 端口托管；生产建议换 nginx：
+静态目录 `apps/web/dist`，并把 `/api/*` 反代到 `http://127.0.0.1:8080/`（去掉 `/api` 前缀），
+可直接参考 `infra/docker/web-nginx.conf`。
+
+## 六、健康检查
+
+所有服务实现 `GET /health`。Compose 的 `service_healthy` 依赖顺序：
+postgres/redis → person → company → worker-engine → gateway → web。
+
+## 七、已知限制（部署相关）
+
+- 文件模式多服务并发写会丢数据（见"二、存储模式"）——只用于单服务体验。
+- 无 migration 体系（只有 db:push），生产升级前备份。
+- worker-engine 单实例约束（IdleLoop 内存态）。
+- company/worker-engine 跨机需共享文件系统；同容器网络内直接用服务名互访。
+- shell-runner 等工具在 worker-engine 容器内执行，镜像默认只带 git/curl，
+  项目构建类任务需要的工具链（如 node/python）需自行扩展镜像。
