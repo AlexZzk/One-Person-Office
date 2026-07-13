@@ -8,14 +8,14 @@
       </div>
       <div class="header-actions">
         <el-button @click="showCreateCompany = true" :icon="OfficeBuilding">创建公司</el-button>
-        <el-button type="primary" :icon="Plus" @click="showCreateDialog = true">创建 Person</el-button>
+        <el-button type="primary" :icon="Plus" @click="showCreateDialog = true">创建员工</el-button>
       </div>
     </div>
 
     <!-- Stats grid -->
     <div class="stats-section">
       <div class="stats-group">
-        <div class="stats-group-label">Person</div>
+        <div class="stats-group-label">员工</div>
         <div class="stats-row">
           <div class="stat-card" v-for="stat in personStats" :key="stat.label">
             <div class="stat-icon" :style="{ background: stat.color + '18', color: stat.color }">
@@ -100,7 +100,7 @@
     <!-- Recent persons -->
     <div class="section">
       <div class="section-header">
-        <h2 class="section-title">最近创建 Person</h2>
+        <h2 class="section-title">最近创建的员工</h2>
         <el-button text :icon="ArrowRight" @click="router.push('/persons')">
           查看全部
         </el-button>
@@ -111,7 +111,7 @@
       </div>
 
       <div v-else-if="!recentPersons.length" class="empty-card">
-        <el-empty description="还没有 Person，点击「创建 Person」开始吧" :image-size="80" />
+        <el-empty description="还没有员工，点击「创建员工」开始吧" :image-size="80" />
       </div>
 
       <div v-else class="persons-grid">
@@ -186,9 +186,9 @@ const personTypeBreakdown = computed(() => {
 })
 
 const personStats = computed(() => [
-  { label: '全部 Persons', value: personsStore.list.length,        icon: User,         color: '#5E6AD2' },
-  { label: 'AI Person',    value: personsStore.aiPersons.length,    icon: Cpu,          color: '#0EA5E9' },
-  { label: '人类 Person',  value: personsStore.humanPersons.length, icon: Monitor,      color: '#22C55E' },
+  { label: '全部员工', value: personsStore.list.length,        icon: User,         color: '#5E6AD2' },
+  { label: 'AI 员工',    value: personsStore.aiPersons.length,    icon: Cpu,          color: '#0EA5E9' },
+  { label: '人类成员',  value: personsStore.humanPersons.length, icon: Monitor,      color: '#22C55E' },
   { label: '活跃数量',     value: personsStore.activeCount,          icon: ChatDotRound, color: '#F59E0B' },
 ])
 
@@ -198,7 +198,7 @@ const companyStats = computed(() => [
 ])
 
 const guide = [
-  { step: '01', title: '创建 Person',  done: true,  desc: '定义 Identity（身份）和 SOUL（性格），赋予 Person 独特的人格' },
+  { step: '01', title: '创建员工',  done: true,  desc: '定义 Identity（身份）和 SOUL（性格），赋予员工独特的人格' },
   { step: '02', title: '配置大脑',     done: true,  desc: '为 AI Person 设置 Cognition：选择 LLM 提供商和模型，填入 Token' },
   { step: '03', title: '发起对话',     done: true,  desc: '通过 CHAT 发起对话，通过 COMMAND 下达指令并自动创建任务' },
   { step: '04', title: '建立公司',     done: true,  desc: '创建公司，将 Person 加入后获得员工身份，开启团队协作' },

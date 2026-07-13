@@ -5,7 +5,7 @@
   <div v-if="!selectedId" class="persons-view">
     <div class="page-header">
       <div>
-        <h1 class="page-title">Persons</h1>
+        <h1 class="page-title">员工</h1>
         <p class="page-subtitle">{{ store.list.length }} 个成员</p>
       </div>
       <el-button type="primary" :icon="Plus" @click="showCreate = true">

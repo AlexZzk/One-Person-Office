@@ -110,16 +110,16 @@
             <!-- sender row (only for others' messages) -->
             <div class="msg-sender-row" v-if="msg.fromPersonId !== supervisorPersonId">
               <span class="msg-sender">{{ senderName(msg.fromPersonId) }}</span>
+              <span v-if="intentMeta(msg.intent)" class="intent-chip" :class="intentMeta(msg.intent)!.cls">
+                {{ intentMeta(msg.intent)!.label }}
+              </span>
             </div>
             <div
               class="bubble"
-              :class="{ mine: msg.fromPersonId === supervisorPersonId }"
+              :class="[{ mine: msg.fromPersonId === supervisorPersonId }, bubbleClass(msg)]"
               v-html="renderMarkdown(msg.content)"
             />
             <div class="msg-meta">
-              <el-tag v-if="msg.intent && msg.intent !== 'CHAT'" size="small" type="info" class="intent-tag">
-                {{ msg.intent }}
-              </el-tag>
               <span class="msg-time">{{ formatTime(new Date(msg.createdAt)) }}</span>
               <span v-if="msg.relayDepth > 0" class="relay-depth" title="AI 自动转发层级">
                 D{{ msg.relayDepth }}
@@ -174,7 +174,7 @@
     <!-- No supervisor warning -->
     <div v-else-if="chat.type === 'group'" class="no-supervisor-warn">
       <el-icon><Warning /></el-icon>
-      需要先在 <router-link to="/persons">Persons</router-link> 中创建一个 HUMAN 类型的主管账号才能发送消息
+      需要先在 <router-link to="/persons">员工</router-link> 页创建一个 HUMAN 类型的主管账号才能发送消息
     </div>
 
     <!-- New session dialog -->
@@ -268,7 +268,27 @@ function renderMarkdown(content: string): string {
     .replace(/<tool>[\s\S]*?<\/tool>/gi, '')
     .replace(/<command>[\s\S]*?<\/command>/gi, '')
     .trim()
-  return marked.parse(cleaned) as string
+  const html = marked.parse(cleaned) as string
+  // @提及高亮 (post-parse, 只处理文本节点中的 @名字, 避开 HTML 标签内部)
+  return html.replace(/(^|[>\s(（])@([一-龥A-Za-z0-9_·-]{1,24})/g,
+    '$1<span class="mention-hl">@$2</span>')
+}
+
+/** intent → 中文标签 + 样式。CHAT 无标签; 其余为"过程消息", 气泡弱化着色。 */
+function intentMeta(intent?: string | null): { label: string; cls: string } | null {
+  switch (intent) {
+    case 'RESULT_REPORT': return { label: '结果汇报', cls: 'intent-report' }
+    case 'NOTIFY':        return { label: '通知',     cls: 'intent-notify' }
+    case 'COMMAND':       return { label: '指令',     cls: 'intent-command' }
+    default:              return null
+  }
+}
+
+/** 过程类消息 (汇报/通知) 用弱化气泡, 让"人对话"与"AI 过程流"一眼可分 */
+function bubbleClass(msg: ChatMessageDTO): string {
+  if (msg.intent === 'RESULT_REPORT') return 'bubble-report'
+  if (msg.intent === 'NOTIFY') return 'bubble-notify'
+  return ''
 }
 
 const props = defineProps<{
@@ -609,10 +629,6 @@ watch(() => props.chat.id, async () => {
 onBeforeUnmount(() => {
   if (autoRefreshTimer) clearInterval(autoRefreshTimer)
 })
-
-onBeforeUnmount(() => {
-  if (autoRefreshTimer) clearInterval(autoRefreshTimer)
-})
 </script>
 
 <style scoped>
@@ -702,12 +718,43 @@ onBeforeUnmount(() => {
   color: var(--color-text-primary);
   border: 1px solid var(--color-border);
   border-bottom-left-radius: var(--radius-sm);
+  box-shadow: var(--shadow-sm);
 }
 .bubble.mine {
-  background: var(--color-primary); color: white; border: none;
+  background: linear-gradient(135deg, var(--color-primary) 0%, var(--color-primary-dark) 100%);
+  color: white; border: none;
   border-bottom-left-radius: var(--radius-lg);
   border-bottom-right-radius: var(--radius-sm);
+  box-shadow: 0 2px 8px rgba(94,106,210,.28);
 }
+
+/* 过程消息 (AI 汇报/系统通知): 弱化底色 + 左侧色条, 与"人的对话"一眼可分 */
+.bubble.bubble-report {
+  background: #F0FDF4;
+  border-color: #BBF7D0;
+  border-left: 3px solid var(--color-success);
+}
+.bubble.bubble-notify {
+  background: #FFFBEB;
+  border-color: #FDE68A;
+  border-left: 3px solid var(--color-warning);
+}
+
+/* intent 徽标 (发送者行内联) */
+.intent-chip {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+  line-height: 16px;
+}
+.intent-chip.intent-report  { background: #DCFCE7; color: #15803D; }
+.intent-chip.intent-notify  { background: #FEF3C7; color: #B45309; }
+.intent-chip.intent-command { background: var(--color-primary-bg); color: var(--color-primary-dark); }
+
+/* @提及高亮 */
+.bubble :deep(.mention-hl) { color: var(--color-primary); font-weight: 600; }
+.bubble.mine :deep(.mention-hl) { color: #fff; text-decoration: underline; }
 
 /* ── Markdown content inside bubbles ─────────────────────────────────────── */
 .bubble :deep(p) { margin: 0 0 0.5em; }
