@@ -71,11 +71,13 @@
   --radius-xl:   20px;
   --radius-full: 9999px;
 
-  /* 阴影 */
-  --shadow-sm:  0 1px 2px rgba(0,0,0,.06);
-  --shadow-md:  0 4px 12px rgba(0,0,0,.08);
-  --shadow-lg:  0 8px 24px rgba(0,0,0,.10);
-  --shadow-xl:  0 16px 40px rgba(0,0,0,.12);
+  /* 阴影 — 带主色微渗透, 更柔和的现代层次 */
+  --shadow-sm:  0 1px 2px rgba(17,19,24,.05), 0 1px 3px rgba(17,19,24,.04);
+  --shadow-md:  0 2px 4px rgba(17,19,24,.04), 0 6px 16px rgba(17,19,24,.07);
+  --shadow-lg:  0 4px 8px rgba(17,19,24,.05), 0 12px 32px rgba(17,19,24,.10);
+  --shadow-xl:  0 8px 16px rgba(17,19,24,.06), 0 24px 56px rgba(17,19,24,.14);
+  /* 焦点环 */
+  --focus-ring: 0 0 0 3px rgba(94,106,210,.22);
 
   /* 动画 */
   --transition-fast:   150ms ease;
@@ -106,6 +108,81 @@
   --el-bg-color:              var(--color-bg-surface);
   --el-overlay-color-lighter: rgba(0,0,0,.4);
 }
+
+/* --- Element Plus 组件全局精修 --------------------------------------------
+ * 目标: 现代 SaaS 质感 — 更柔和的圆角/阴影、清晰的焦点态、克制的动效。
+ * 只动视觉不动布局, 避免破坏既有页面结构。
+ * -------------------------------------------------------------------------- */
+
+/* 按钮: 明确的层级 + hover 提升 */
+.el-button {
+  border-radius: var(--radius-sm);
+  font-weight: 500;
+  transition: all var(--transition-fast);
+}
+.el-button--primary {
+  box-shadow: 0 1px 2px rgba(94,106,210,.30);
+}
+.el-button--primary:hover {
+  box-shadow: 0 2px 8px rgba(94,106,210,.35);
+  transform: translateY(-1px);
+}
+.el-button--primary:active { transform: translateY(0); }
+
+/* 输入框: 聚焦环代替生硬描边 */
+.el-input__wrapper,
+.el-textarea__inner {
+  border-radius: var(--radius-sm);
+  transition: box-shadow var(--transition-fast);
+}
+.el-input__wrapper.is-focus,
+.el-textarea__inner:focus {
+  box-shadow: 0 0 0 1px var(--color-primary) inset, var(--focus-ring) !important;
+}
+
+/* 对话框: 大圆角 + 深阴影 + 干净的标题区 */
+.el-dialog {
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xl);
+  overflow: hidden;
+}
+.el-dialog__header {
+  padding: var(--space-5) var(--space-6) var(--space-3);
+  margin-right: 0;
+}
+.el-dialog__title { font-weight: 600; font-size: 15px; }
+.el-dialog__body { padding: var(--space-4) var(--space-6); }
+.el-dialog__footer { padding: var(--space-3) var(--space-6) var(--space-5); }
+
+/* 卡片 / 弹层 */
+.el-card { border-radius: var(--radius-md); box-shadow: var(--shadow-sm); border-color: var(--color-border); }
+.el-popper.is-light { border-radius: var(--radius-md); box-shadow: var(--shadow-lg); }
+
+/* Tag: 无边框软色块 */
+.el-tag { border-radius: var(--radius-full); border: none; font-weight: 500; }
+
+/* 表格: 去重线, 行 hover 提亮 */
+.el-table { --el-table-border-color: var(--color-border-light); }
+.el-table th.el-table__cell {
+  background: var(--color-bg-base);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+/* Tabs: 现代下划线式 */
+.el-tabs__item { font-weight: 500; transition: color var(--transition-fast); }
+.el-tabs__active-bar { height: 2px; border-radius: 2px; }
+
+/* MessageBox / Message */
+.el-message { border-radius: var(--radius-md); box-shadow: var(--shadow-lg); border: 1px solid var(--color-border-light); }
+.el-message-box { border-radius: var(--radius-lg); }
+
+/* Switch 主色 */
+.el-switch.is-checked .el-switch__core { background: var(--color-primary); border-color: var(--color-primary); }
+
+/* Empty 状态文字 */
+.el-empty__description p { color: var(--color-text-tertiary); }
 
 /* --- 全局重置 -------------------------------------------------------------- */
 *,

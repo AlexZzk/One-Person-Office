@@ -119,12 +119,29 @@ export class ToolService implements OnModuleInit {
       }
     }
 
+    // 凭证配置解析 (与 worker-engine resolveAuthConfig 语义对齐):
+    //   Person 个人配置非空 → 覆盖; 否则回退公司级配置。
+    // 修复前 person-service 只读个人配置 — 导致公司级配置在 HTTP 直调路径不生效,
+    // 用户被迫为每个 Person 重复配置一遍 (工具授权'过于繁琐'的来源之一)。
     let authConfig: Record<string, unknown> = {}
     if (dto.personId) {
       try {
         const auth = await this.store.getPersonToolAuth(dto.personId, tool.id)
         if (auth?.config) {
           try { authConfig = JSON.parse(auth.config) } catch { /* ignore */ }
+        }
+        if (Object.keys(authConfig).length === 0) {
+          const memberships = await this.store.findPersonCompanies(dto.personId).catch(() => [] as Array<{ companyId: string }>)
+          for (const m of memberships) {
+            const grants = await this.store.findCompanyToolAuths(m.companyId).catch(() => [] as any[])
+            const hit = grants.find((g: any) => g.toolId === tool.id || g.tool?.handler === tool.handler)
+            if (hit?.config) {
+              try {
+                const companyConfig = typeof hit.config === 'string' ? JSON.parse(hit.config) : hit.config
+                if (companyConfig && Object.keys(companyConfig).length > 0) { authConfig = companyConfig; break }
+              } catch { /* ignore */ }
+            }
+          }
         }
       } catch {
         // ignore — proceed without auth config

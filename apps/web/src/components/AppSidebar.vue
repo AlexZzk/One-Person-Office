@@ -58,7 +58,7 @@ import { computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import {
   OfficeBuilding, Grid, User, ChatDotRound,
-  DataAnalysis, Setting, DArrowLeft, DArrowRight, Tools, Connection,
+  Setting, DArrowLeft, DArrowRight, Tools, Connection,
 } from '@element-plus/icons-vue'
 
 defineProps<{ collapsed: boolean }>()
@@ -75,25 +75,23 @@ interface NavItem {
   badge?: { text: string; type: 'info' | 'warning' | 'success' | 'danger' }
 }
 
+// IA 重组: 按"每天要做的事 / 组织资产 / 系统"分组;
+// 删掉"即将推出·数据分析"死项 (不可点的导航是纯噪音)。
 const navGroups = computed<Array<{ label: string; items: NavItem[] }>>(() => [
   {
-    label: '工作台',
+    label: '工作',
     items: [
-      { path: '/dashboard', label: '总览',    icon: Grid },
-      { path: '/persons',   label: 'Persons', icon: User },
-      { path: '/companies', label: '公司',    icon: OfficeBuilding },
-      { path: '/pull-requests', label: 'PR', icon: Connection },
-      { path: '/chat',      label: '会话',    icon: ChatDotRound },
-      { path: '/tools',     label: '工具库',  icon: Tools },
+      { path: '/dashboard',     label: '总览',     icon: Grid },
+      { path: '/chat',          label: '会话',     icon: ChatDotRound },
+      { path: '/pull-requests', label: '交付审核', icon: Connection },
     ],
   },
   {
-    label: '即将推出',
+    label: '组织',
     items: [
-      {
-        path: '/analytics', label: '数据分析', icon: DataAnalysis,
-        disabled: true, badge: { text: '计划中', type: 'warning' as const },
-      },
+      { path: '/companies', label: '公司', icon: OfficeBuilding },
+      { path: '/persons',   label: '员工', icon: User },
+      { path: '/tools',     label: '工具', icon: Tools },
     ],
   },
   {
@@ -187,6 +185,7 @@ function isActive(item: { path: string }) {
 }
 
 .nav-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -209,6 +208,19 @@ function isActive(item: { path: string }) {
 .nav-item.active {
   background: var(--color-sidebar-active);
   color: var(--color-sidebar-text-active);
+}
+
+/* 现代化 active 指示条: 左侧主色短棒 */
+.nav-item.active::before {
+  content: '';
+  position: absolute;
+  left: -2px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 16px;
+  border-radius: var(--radius-full);
+  background: var(--color-primary);
 }
 
 .nav-item.disabled {

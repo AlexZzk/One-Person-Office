@@ -1095,14 +1095,15 @@ async function handleSaveReviewPolicy() {
 // ── Workspace / Project state ────────────────────────────────────────────────
 type MainTabKey = 'dashboard' | 'members' | 'workspace' | 'repos' | 'requirements' | 'llm-configs' | 'skills'
 const activeMainTab   = ref<MainTabKey>('dashboard')
+// IA: 按使用频率排序 — 日常经营(看板/需求/项目) → 资产(仓库/成员) → 配置(技能包/模型)
 const mainTabs: { key: MainTabKey; label: string }[] = [
   { key: 'dashboard', label: '看板' },
-  { key: 'members', label: '成员' },
-  { key: 'workspace', label: '工作空间' },
-  { key: 'repos', label: '代码 / 资源仓' },
   { key: 'requirements', label: '需求' },
+  { key: 'workspace', label: '项目' },
+  { key: 'repos', label: '仓库' },
+  { key: 'members', label: '成员' },
+  { key: 'skills', label: '技能包' },
   { key: 'llm-configs', label: '模型配置' },
-  { key: 'skills', label: 'Skill 包' },
 ]
 const projects             = ref<ProjectDTO[]>([])
 const loadingProjects      = ref(false)
