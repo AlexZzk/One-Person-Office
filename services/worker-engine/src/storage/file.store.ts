@@ -254,6 +254,7 @@ export class FileStore extends IStore {
     parentTodoId?: string | null; delegatedByPersonId?: string | null;
     waitingForTodoIds?: string; blockedReason?: string | null; blockedDetail?: string | null;
     interruptable: boolean; dueAt?: Date | null; waitingChatId?: string | null;
+    waitingForPersonId?: string | null;
     branch?: string | null;
   }): Promise<DbTodo> {
     const todo = {
@@ -262,7 +263,7 @@ export class FileStore extends IStore {
       requirementId: null, codeRepoId: null,
       parentTodoId: null, delegatedByPersonId: null, waitingForTodoIds: '[]',
       blockedReason: null, blockedDetail: null,
-      startedAt: null, completedAt: null, waitingChatId: null, branch: null, ...data, createdAt: this.now(),
+      startedAt: null, completedAt: null, waitingChatId: null, waitingForPersonId: null, branch: null, ...data, createdAt: this.now(),
     }
     this.data.todos[todo.id] = todo
     this.save()
@@ -271,7 +272,7 @@ export class FileStore extends IStore {
 
   async updateTodo(id: string, data: {
     status?: string; startedAt?: Date | null; completedAt?: Date | null;
-    waitingChatId?: string | null;
+    waitingChatId?: string | null; waitingForPersonId?: string | null;
     waitingForTodoIds?: string; blockedReason?: string | null; blockedDetail?: string | null;
     chatId?: string | null; sessionId?: string | null;
     branch?: string | null;

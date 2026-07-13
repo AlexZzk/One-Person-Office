@@ -27,6 +27,8 @@ import { ToolService } from '../tool/tool.service'
 import { PersonStateService } from '../person-state/person-state.service'
 import { SkillRegistryService, SkillManifest } from '../skill/skill-registry.service'
 import { JobProfileService } from '../job-profile/job-profile.service'
+import { WorkspacePushHandler } from '@claw/tools-runtime'
+import { WorkspacePrHandler } from '../tool/handlers/workspace-pr.handler'
 import type { DbPersonWithRelations, DbTodo } from '../storage/types'
 
 // 多步执行上限. 5 步对带工具调用的任务(read → list → ask → write → pr)严重不够,
@@ -82,6 +84,10 @@ export interface WorkerAction {
 @Injectable()
 export class ExecutorService {
   private readonly logger = new Logger(ExecutorService.name)
+  // 系统级 git 同步/交付动作直接用无状态 handler, 绕过 jobProfile 工具限制
+  // (那套限制约束的是 LLM 自主选工具, 不是 executor 自身的簿记动作)
+  private readonly gitPushHandler = new WorkspacePushHandler()
+  private readonly gitPrHandler = new WorkspacePrHandler()
 
   constructor(
     @Inject(IStore) private readonly store: IStore,
@@ -673,39 +679,33 @@ export class ExecutorService {
     result: string,
     workspace?: WorkspaceContext,
   ): Promise<void> {
-    // M0.8 / M5.3 Phase 6: 任务完成前若 git 工作区有变更, 自动补一次 workspace-pr
-    // 必须有 codeRepo (projectId 已不再决定路径).
+    // 交付语义 (单一事实源修复):
+    //   - 子任务 (有 parentTodoId): 完成时把残留改动 push 到任务分支即可。
+    //     交付到 main 的 PR 由根任务统一发起, 避免同一分支上 N 个子任务各开一个 PR。
+    //   - 根任务 (无 parentTodoId): 汇总任务分支上团队的全部提交, 自动创建交付 PR
+    //     (task branch → main), 进入审核流; PR 指针附进完成通知让用户可审计。
+    let deliveryNote: string | null = null
     const autoCommitPath = workspace?.codeRepoWorkspacePath
     if (autoCommitPath && workspace && workspace.codeRepoId) {
       try {
-        const { stdout } = await execAsync(`git -C "${autoCommitPath}" status --porcelain`)
-        if (stdout.trim()) {
-          const autoSummary = this.sanitizeResult(result)
-          const autoCommitMsg = `Auto submit: ${todo.title}`.slice(0, 180)
-          const prOutput = await this.toolService.executeTool('workspace-pr', {
-            personId: person.id,
-            input: {
-              workspacePath: autoCommitPath,
-              branch: workspace.branch,
-              commitMessage: autoCommitMsg,
-              summary: autoSummary,
-              companyId: workspace.companyId,
-              ...(workspace.codeRepoId ? { codeRepoId: workspace.codeRepoId } : {}),
-              ...(workspace.projectId ? { projectId: workspace.projectId } : {}),
-              personId: person.id,
-              taskId: todo.id,
-              targetBranch: 'main',
-            },
-          })
-          this.logger.log(`[Executor] auto workspace-pr before complete todo=${todo.id}: ${JSON.stringify(prOutput.output).slice(0, 300)}`)
+        if (todo.parentTodoId) {
+          const { stdout } = await execAsync(`git -C "${autoCommitPath}" status --porcelain`)
+          if (stdout.trim()) {
+            await this.autoPushWorkspace(workspace, `Auto submit: ${todo.title}`.slice(0, 180))
+          }
+        } else {
+          deliveryNote = await this.autoDeliverRootTodo(person, todo, workspace, result)
         }
       } catch (err: any) {
-        this.logger.warn(`[Executor] auto workspace-pr skipped/failed todo=${todo.id}: ${err?.message}`)
+        this.logger.warn(`[Executor] auto delivery skipped/failed todo=${todo.id}: ${err?.message}`)
       }
     }
 
     await this.finishTodo(todo.id, 'done')
-    await this.notifyCompletion(person, todo, this.sanitizeResult(result))
+    const report = deliveryNote
+      ? `${this.sanitizeResult(result)}\n\n${deliveryNote}`
+      : this.sanitizeResult(result)
+    await this.notifyCompletion(person, todo, report)
 
     // M4.1: 任务完成 → 委派方对受派人 trustScore +2 (委派 + 普通 sourceType 都算)
     //   PR_REVIEW 类 todo 不在这里加分,review 在 handleSubmitReview 里单独处理
@@ -721,6 +721,93 @@ export class ExecutorService {
         this.logger.warn(`[Executor] unblockParent failed for parent=${todo.parentTodoId}: ${err?.message}`)
       })
     }
+  }
+
+  /**
+   * 系统级自动推送: 把 worker clone 里的改动 commit + push 到任务分支。
+   *
+   * 复用 WorkspacePushHandler (protected 分支拒绝 / rebase-before-push 防并发),
+   * 但直接调用而不走 toolService — 这是 executor 的簿记动作, 不受 jobProfile
+   * 工具白名单限制 (那套限制约束的是 LLM 的自主行为)。
+   *
+   * @returns 给 LLM 看的一行结果说明 (成功或失败原因); 无 branch 时 null
+   */
+  private async autoPushWorkspace(workspace: WorkspaceContext, commitMessage: string): Promise<string | null> {
+    if (!workspace.codeRepoWorkspacePath || !workspace.branch) return null
+    try {
+      const res = await this.gitPushHandler.execute({
+        commitMessage,
+        _workspaceRoot: workspace.codeRepoWorkspacePath,
+        _branch: workspace.branch,
+        _protectedBranches: ['main', 'master', 'prod', 'production', 'pre', 'staging', 'release'],
+      })
+      const out = (res as any)?.data ?? {}
+      if (out.success) {
+        this.logger.log(`[Executor] auto-push OK branch=${out.branch} sha=${String(out.commitSha ?? '').slice(0, 8)}`)
+        return `[auto-push] Your changes were committed & pushed to branch "${out.branch}". Teammates can workspace-pull them; the user can inspect the repo.`
+      }
+      this.logger.warn(`[Executor] auto-push failed: ${out.error ?? 'unknown'}`)
+      return `[auto-push] WARNING: could not push to branch "${workspace.branch}" (${out.code ?? ''} ${out.error ?? 'unknown error'}). ` +
+        `Your changes are only in your private clone until pushed — resolve the issue (e.g. workspace-pull first) and call workspace-push.`
+    } catch (err: any) {
+      this.logger.warn(`[Executor] auto-push exception: ${err?.message}`)
+      return null
+    }
+  }
+
+  /**
+   * 根任务 (无 parentTodoId) 完成时的自动交付:
+   *   1. fetch + checkout 任务分支, rebase 取齐团队在分支上的全部提交
+   *   2. 经 WorkspacePrHandler 创建交付 PR (task branch → main), 进入审核流
+   *      (handler 已支持"工作树干净但分支领先 main"的场景)
+   *
+   * @returns 附进完成通知的交付说明 (含 PR id), 无可交付时 null
+   */
+  private async autoDeliverRootTodo(
+    person: DbPersonWithRelations,
+    todo: DbTodo,
+    workspace: WorkspaceContext,
+    result: string,
+  ): Promise<string | null> {
+    const path = workspace.codeRepoWorkspacePath
+    const branch = workspace.branch
+    if (!path || !branch) return null
+    if (!workspace.projectId) {
+      // standalone (无项目) 任务与既有设计一致: 跳过 PR, 只把残留改动推上分支
+      const { stdout } = await execAsync(`git -C "${path}" status --porcelain`).catch(() => ({ stdout: '', stderr: '' }))
+      if (stdout.trim()) await this.autoPushWorkspace(workspace, `Auto submit: ${todo.title}`.slice(0, 180))
+      return null
+    }
+
+    const git = (cmd: string) => execAsync(`git -C "${path}" ${cmd}`)
+    // 取齐团队提交: 根任务 owner (通常 PM) 自己可能没动过代码, 本地分支落后甚至不存在
+    await git(`fetch origin "${branch}"`).catch(() => {})
+    try {
+      await git(`checkout "${branch}"`)
+    } catch {
+      try { await git(`checkout -b "${branch}" "origin/${branch}"`) }
+      catch { await git(`checkout -b "${branch}"`).catch(() => {}) }
+    }
+    await git(`pull --rebase origin "${branch}"`).catch(() => {})
+
+    const prOutput = await this.gitPrHandler.execute({
+      workspacePath: path,
+      branch,
+      commitMessage: `Deliver: ${todo.title}`.slice(0, 180),
+      summary: this.sanitizeResult(result),
+      companyId: workspace.companyId,
+      projectId: workspace.projectId,
+      personId: person.id,
+      taskId: todo.id,
+      targetBranch: 'main',
+    })
+    const out = (prOutput as any)?.data ?? {}
+    if (out.success) {
+      this.logger.log(`[Executor] auto-deliver PR created todo=${todo.id} pr=${out.prId}`)
+      return `📦 交付 PR 已创建 (id=${out.prId}, 分支 ${branch} → main)${out.idempotentHit ? ' [已存在,复用]' : ''}。请在"推送请求"页审核; 通过后代码合入公司主库。`
+    }
+    this.logger.log(`[Executor] auto-deliver skipped todo=${todo.id}: ${out.error ?? 'unknown'}`)
+    return null
   }
 
   /**
@@ -761,20 +848,17 @@ export class ExecutorService {
    *
    * 直接通过 IStore 操作，无需依赖 ChatService。
    */
-  private async handleSendMessage(person: DbPersonWithRelations, _todo: DbTodo, action: WorkerAction): Promise<string | undefined> {
+  private async handleSendMessage(person: DbPersonWithRelations, todo: DbTodo, action: WorkerAction): Promise<string | undefined> {
     if (!action.targetPersonName || !action.content) {
       this.logger.warn(`[Executor] send_message missing targetPersonName or content`)
       return undefined
     }
 
     // 查找目标 Person
-    const persons = await this.store.findPersons()
-    const target = persons.find(p => p.name === action.targetPersonName)
-      ?? persons.find(p => p.name.includes(action.targetPersonName!) || action.targetPersonName!.includes(p.name))
-
+    const target = await this.findPersonByName(action.targetPersonName)
     if (!target) {
       this.logger.warn(`[Executor] send_message: target "${action.targetPersonName}" not found`)
-      return `Person "${action.targetPersonName}" not found`
+      return await this.personNotFoundHint(person, action.targetPersonName)
     }
 
     // 检查通信权限（公司边界）
@@ -784,26 +868,50 @@ export class ExecutorService {
       return `Cannot communicate with "${target.name}": not in the same company`
     }
 
-    // 找到或创建两人的 Direct Chat
-    const chat = await this.findOrCreateDirectChat(person.id, target.id)
-
-    // 确保有 active session
-    const sessionId = await this.ensureSession(chat.id, person.id)
+    // 路由到任务协作通道 (协作群/任务 chat 优先, 兜底 direct chat)
+    const route = await this.resolveTaskChat(person, todo, target)
 
     await this.store.createChatMessage({
-      chatId: chat.id,
-      sessionId,
+      chatId: route.chatId,
+      sessionId: route.sessionId,
       fromPersonId: person.id,       // 严格绑定当前执行 Person
       toPersonId: target.id,
-      content: action.content,
+      content: route.isGroup ? `@${target.name} ${action.content}` : action.content,
       intent: 'RESULT_REPORT',       // 不触发对方 ChatService 自动回复
-      mentionedIds: [],
+      mentionedIds: [target.id],
       relayDepth: 0,
     })
-    await this.store.touchChat(chat.id)
+    await this.store.touchChat(route.chatId)
 
-    this.logger.log(`[Executor] send_message from=${person.name} to=${target.name}`)
-    return `Message sent to ${target.name}`
+    this.logger.log(`[Executor] send_message from=${person.name} to=${target.name} via=${route.isGroup ? 'group' : 'direct'} chat=${route.chatId}`)
+    return `Message sent to ${target.name} in ${route.isGroup ? 'the collaboration group chat' : 'your direct chat'}`
+  }
+
+  /**
+   * 按名字找 Person: 先精确、再不区分大小写精确、最后子串。
+   * (delegate / ask_colleague / send_message 共用)
+   */
+  private async findPersonByName(name: string) {
+    const persons = await this.store.findPersons()
+    const trimmed = name.trim()
+    return persons.find(p => p.name === trimmed)
+      ?? persons.find(p => p.name.toLowerCase() === trimmed.toLowerCase())
+      ?? persons.find(p => p.name.includes(trimmed) || trimmed.includes(p.name))
+  }
+
+  /**
+   * 找不到目标人时, 把该 Person 所在公司的真实成员名单附在错误里, 让 LLM 下一步自纠,
+   * 而不是反复猜名字。
+   */
+  private async personNotFoundHint(person: DbPersonWithRelations, missName: string): Promise<string> {
+    try {
+      const colleagues = await this.loadColleagues(person)
+      if (colleagues.length > 0) {
+        const roster = colleagues.map(c => `${c.name} (${c.role})`).join(', ')
+        return `Person "${missName}" not found. Your actual colleagues are: ${roster}. Use one of these exact names.`
+      }
+    } catch { /* fallthrough */ }
+    return `Person "${missName}" not found`
   }
 
   /**
@@ -827,13 +935,10 @@ export class ExecutorService {
       return 'ask_colleague skipped: missing target or content'
     }
 
-    const persons = await this.store.findPersons()
-    const target = persons.find(p => p.name === action.targetPersonName)
-      ?? persons.find(p => p.name.includes(action.targetPersonName!) || action.targetPersonName!.includes(p.name))
-
+    const target = await this.findPersonByName(action.targetPersonName)
     if (!target) {
       this.logger.warn(`[Executor] ask_colleague: target "${action.targetPersonName}" not found`)
-      return `Person "${action.targetPersonName}" not found — cannot ask`
+      return await this.personNotFoundHint(person, action.targetPersonName)
     }
 
     // 检查通信权限（公司边界）
@@ -843,57 +948,112 @@ export class ExecutorService {
       return `Cannot communicate with "${target.name}": not in the same company`
     }
 
-    // 找到或创建 Direct Chat
-    const chat = await this.findOrCreateDirectChat(person.id, target.id)
-    const sessionId = await this.ensureSession(chat.id, person.id)
+    // 路由到任务协作通道 (协作群优先, 让提问对全员可见), 不再硬编码 direct chat
+    const route = await this.resolveTaskChat(person, todo, target)
 
     // 记录挂起时间点（用于之后检测「此时间点之后」是否有新回复）
     const suspendedAt = new Date()
 
-    // 写入 CHAT intent 消息（让 person-service 的 ChatService 在下次处理时触发 AI 回复）
     await this.store.createChatMessage({
-      chatId: chat.id,
-      sessionId,
+      chatId: route.chatId,
+      sessionId: route.sessionId,
       fromPersonId: person.id,
       toPersonId: target.id,
-      content: action.content,
+      content: route.isGroup ? `@${target.name} ${action.content}` : action.content,
       intent: 'CHAT',
-      mentionedIds: [],
+      mentionedIds: [target.id],
       relayDepth: 0,
     })
-    await this.store.touchChat(chat.id)
+    await this.store.touchChat(route.chatId)
 
-    // 挂起 todo：记录等待的 chatId，IdleLoop 检测到新消息后恢复
+    // 核心修复: 给目标 AI 创建一个"回答问题"todo, 走 IdleLoop 正常调度。
+    // 此前问题直接写 DB 的消息不会触发 person-service 的自动回复 (那条链路只在
+    // HTTP sendMessage 时存在), 也不给对方建 todo — 被问的人根本不知道有人在等,
+    // 提问方 waiting_reply 挂满 24h 被超时 defer。这是"任务永久挂起"的根因。
+    // HUMAN 不建 todo (人通过 UI 未读消息看到并回复)。
+    if (target.cognitiveType !== 'HUMAN') {
+      await this.ensureReplyTodo(person, todo, target, route, action.content)
+    }
+
+    // 挂起 todo：记录等待的 chat + 具体等谁 (群聊中防止无关消息误唤醒)
     await this.store.updateTodo(todo.id, {
       status: 'waiting_reply',
-      waitingChatId: chat.id,
+      waitingChatId: route.chatId,
+      waitingForPersonId: target.id,
       startedAt: suspendedAt,
     })
 
-    // BUG-FIX (死锁修复): 如果问的是自己的 delegator (= 我父任务的 owner), 而 delegator
-    // 当前正在 waiting_for_subtasks (静默等子任务), IdleLoop 不会拾起他执行, 他不会发消息,
-    // 我 (子任务) 永远 resume 不了 → 死锁.
-    // 修法: 主动把 delegator 父 todo 唤醒到 pending, 让 IdleLoop 立刻派他来回答.
-    // 父任务答完 send_message 后会自动回到 waiting_for_subtasks (在 execute 循环里检测).
-    if (todo.parentTodoId && todo.delegatedByPersonId && target.id === todo.delegatedByPersonId) {
-      try {
-        const parent = await this.store.findTodoById(todo.parentTodoId).catch(() => null)
-        if (parent && parent.status === 'waiting_for_subtasks') {
-          await this.store.updateTodo(parent.id, { status: 'pending' })
-          this.logger.log(
-            `[Executor] DEADLOCK-PREVENT: child ${todo.id} asked delegator ${target.name}, ` +
-            `parent ${parent.id} promoted waiting_for_subtasks → pending so IdleLoop can dispatch the answer`,
-          )
-          // 立即派发, 不等 30s tick
-          await this.tryDispatchNext(target as DbPersonWithRelations).catch(() => {})
-        }
-      } catch (err: any) {
-        this.logger.warn(`[Executor] deadlock-prevent promote-parent failed: ${err?.message}`)
-      }
-    }
-
-    this.logger.log(`[Executor] ask_colleague from=${person.name} to=${target.name} chat=${chat.id} todo=${todo.id} → waiting_reply`)
+    this.logger.log(`[Executor] ask_colleague from=${person.name} to=${target.name} via=${route.isGroup ? 'group' : 'direct'} chat=${route.chatId} todo=${todo.id} → waiting_reply`)
     return ASK_SUSPENDED
+  }
+
+  /**
+   * 为被提问的 AI 创建"回答问题"todo (幂等: 同 chat 同提问人已有未完结的问答 todo 则跳过)。
+   *
+   * 该 todo 继承提问方任务的 repo / 需求 / 分支上下文, 让回答者能查阅代码后作答。
+   * 回答者完成路径: 在 chat 里 send_message 回答 → complete。send_message 或
+   * notifyCompletion 落到同一个 chat 后, 提问方的 waiting_reply 即被 IdleLoop 唤醒。
+   *
+   * 这一机制同时天然消解了旧 BUG-4 死锁 (子任务问 delegator, delegator 在
+   * waiting_for_subtasks 静默): delegator 会收到一个独立的高优回答 todo 被正常调度,
+   * 无需再把父任务硬拉回 pending。
+   */
+  private async ensureReplyTodo(
+    asker: DbPersonWithRelations,
+    askerTodo: DbTodo,
+    target: { id: string; name: string },
+    route: { chatId: string; sessionId: string | null; isGroup: boolean },
+    question: string,
+  ): Promise<void> {
+    try {
+      const [pending, inProgress] = await Promise.all([
+        this.store.findTodos(target.id, 'pending').catch(() => [] as DbTodo[]),
+        this.store.findTodos(target.id, 'in_progress').catch(() => [] as DbTodo[]),
+      ])
+      const dup = [...pending, ...inProgress].find(
+        t => t.sourceType === 'QUESTION' && t.sourcePersonId === asker.id && t.chatId === route.chatId,
+      )
+      if (dup) {
+        this.logger.log(`[Executor] reply-todo dedup: open QUESTION todo ${dup.id} already exists for ${target.name}`)
+        return
+      }
+
+      const snippet = question.replace(/\s+/g, ' ').slice(0, 60)
+      await this.store.createTodo({
+        personId: target.id,
+        title: `回复 ${asker.name} 的提问: ${snippet}`,
+        description: [
+          `${asker.name} 在等你的回复才能继续手头任务「${askerTodo.title}」。`,
+          ``,
+          `问题内容:`,
+          question,
+          ``,
+          `请阅读所在会话的上下文 (必要时用 file-read / workspace-pull 查看项目),`,
+          `然后用 send_message 回复 ${asker.name}, 回答完毕后 complete 本任务。`,
+          `不要 delegate 本任务; 如果确实答不了, 用 send_message 如实告知对方并 complete。`,
+        ].join('\n'),
+        // 高于提问方任务的优先级: 有人被挂起等着, 插队处理
+        priority: (askerTodo.priority ?? 50) + 10,
+        status: 'pending',
+        sourceType: 'QUESTION',
+        sourceId: route.chatId,
+        sourcePersonId: asker.id,
+        chatId: route.chatId,
+        sessionId: route.sessionId,
+        projectId: askerTodo.projectId,
+        requirementId: (askerTodo as any).requirementId ?? null,
+        codeRepoId: (askerTodo as any).codeRepoId ?? null,
+        branch: (askerTodo as any).branch ?? null,
+        interruptable: true,
+        dueAt: null,
+      })
+
+      // 目标空闲则立即派发, 不等 30s tick
+      await this.tryDispatchNext(target as DbPersonWithRelations).catch(() => {})
+      this.logger.log(`[Executor] reply-todo created for ${target.name} (asker=${asker.name} chat=${route.chatId})`)
+    } catch (err: any) {
+      this.logger.warn(`[Executor] ensureReplyTodo failed: ${err?.message}`)
+    }
   }
 
   /** use_tool: 调用已授权工具
@@ -916,18 +1076,20 @@ export class ExecutorService {
     }
 
     // M0.2 / M5.3 Phase 6: 沙箱注入 (file-write / file-read / file-list / file-search 共用).
-    // 优先 codeRepoWorkspacePath; standalone 任务无 codeRepo 时退 workersBasePath/_local/<slug>.
+    // 单一事实源修复: 任务解析不到 codeRepo 时不再静默退到 workersBasePath/_local/<slug>
+    // 私有沙箱 — 那里的产出不进 git, 队友和用户永远看不到 ("说完成了文档却找不到"的根因之一)。
+    // 改为明确报错, 引导 AI 问清楚归属或 block NEED_INFO。
     let input: Record<string, unknown> = { ...(action.input ?? {}) }
     const FILE_TOOLS_WITH_SANDBOX = new Set(['file-write', 'file-read', 'file-list', 'file-search'])
     if (FILE_TOOLS_WITH_SANDBOX.has(action.toolId)) {
       delete (input as any)._workspaceRoot
-      const fallbackLocalRoot = workspace?.workersBasePath
-        ? `${workspace.workersBasePath}/_local/${this.toSlug(todo.title || 'task')}`
-        : null
-      const writeRoot = workspace?.codeRepoWorkspacePath ?? fallbackLocalRoot
+      const writeRoot = workspace?.codeRepoWorkspacePath
       if (!writeRoot) {
-        this.logger.warn(`[Executor] use_tool BLOCKED ${action.toolId} without workspace root person=${person.name}`)
-        return `TOOL_FAILED: ${action.toolId} requires a workspace root, but no company workspace is available for this person.`
+        this.logger.warn(`[Executor] use_tool BLOCKED ${action.toolId} without code repo person=${person.name} todo=${todo.id}`)
+        return `TOOL_FAILED: ${action.toolId} requires this task to be bound to a code repo, but none is. ` +
+          `File output MUST live in a project code repo so teammates and the user can see it. ` +
+          `Fix: ask_colleague your delegator which project/repo this work belongs to, ` +
+          `or block with reason=NEED_INFO explaining the missing repo binding. Do NOT write files elsewhere.`
       }
       input._workspaceRoot = writeRoot
     }
@@ -992,6 +1154,13 @@ export class ExecutorService {
 
       this.logger.log(`[Executor] use_tool OK toolId=${action.toolId} person=${person.name}`)
       await this.writeBehaviorLog(person.id, 'tool_succeeded', `executor:${person.id}`, action.toolId).catch(() => {})
+
+      // 单一事实源: file-write 成功后立即自动 commit+push 到任务分支。
+      // 不依赖 LLM 记得调 workspace-push — 忘推是"队友/用户找不到产出"的主要原因。
+      if (action.toolId === 'file-write' && workspace?.codeRepoWorkspacePath && workspace.branch) {
+        const pushNote = await this.autoPushWorkspace(workspace, `auto-sync: ${todo.title}`.slice(0, 120))
+        if (pushNote) return `${summary}\n${pushNote}`
+      }
       return summary
     } catch (err: any) {
       this.logger.warn(`[Executor] use_tool exception toolId=${action.toolId}: ${err?.message}`)
@@ -1048,13 +1217,11 @@ export class ExecutorService {
     }
 
     // 1. 找目标 person
-    const persons = await this.store.findPersons()
-    const target = persons.find(p => p.name === action.assignToPersonName)
-      ?? persons.find(p => p.name.includes(action.assignToPersonName!) || action.assignToPersonName!.includes(p.name))
-
+    const target = await this.findPersonByName(action.assignToPersonName)
     if (!target) {
       this.logger.warn(`[Executor] delegate: target "${action.assignToPersonName}" not found`)
-      return `Person "${action.assignToPersonName}" not found in your company; consider using block with NEED_PERSON instead.`
+      const hint = await this.personNotFoundHint(person, action.assignToPersonName)
+      return `${hint} If no listed colleague fits this work, use block with reason=NEED_PERSON instead.`
     }
     if (target.id === person.id) {
       return `Cannot delegate to yourself; consider create_subtodo instead.`
@@ -1138,9 +1305,10 @@ export class ExecutorService {
       `• 你有自己私有的 worker workspace, executor 已自动注入沙箱根. 不要用消息里出现的`,
       `  其他人的 worker/<id>/ 绝对路径; 把它当 REPO-RELATIVE 路径用 (例如 docs/PRD.md).`,
       `• 任务级开发分支: ${(todo as any).branch ?? '<由 executor 注入>'}  (所有同任务子任务都用这个 branch)`,
-      `• 推荐流程: workspace-pull (拉最新) → file-list/file-read (了解项目) → file-write (写)`,
-      `  → workspace-push (推到 dev 分支, 让队友能 pull 到你的产出). 不要走 workspace-pr,`,
-      `  那只在最终交付到 main/prod/pre 时用.`,
+      `• 推荐流程: workspace-pull (拉最新) → file-list/file-read (了解项目) → file-write (写).`,
+      `  file-write 会自动 commit+push 到任务分支 (结果里有 [auto-push] 标记), 队友立刻能 pull 到;`,
+      `  自动 push 失败时才需要手动 workspace-pull + workspace-push. 最终交付 main 的 PR 由`,
+      `  根任务完成时系统自动创建, 不要自己 workspace-pr.`,
     ]
     const taskBriefing = [
       briefingHead,
@@ -1728,13 +1896,16 @@ export class ExecutorService {
     try {
       const msgs = await this.store.findChatMessages(todo.waitingChatId, { limit: 20 })
       const suspendedAt = new Date(todo.startedAt)
+      // waitingForPersonId 有值时只认被问人的消息 (群聊中其它成员的消息不是"回复")
+      const waitingFor = (todo as any).waitingForPersonId as string | null | undefined
       const reply = msgs.find(
-        m => m.fromPersonId !== personId && new Date(m.createdAt) > suspendedAt,
+        m => (waitingFor ? m.fromPersonId === waitingFor : m.fromPersonId !== personId)
+          && new Date(m.createdAt) > suspendedAt,
       )
       if (!reply) return undefined
 
-      // 清除 waitingChatId，防止同一条回复在下次执行时被重复注入
-      await this.store.updateTodo(todo.id, { waitingChatId: null }).catch(() => {})
+      // 清除等待标记，防止同一条回复在下次执行时被重复注入
+      await this.store.updateTodo(todo.id, { waitingChatId: null, waitingForPersonId: null }).catch(() => {})
 
       const sender = await this.store.findPersonBasic(reply.fromPersonId)
       return {
@@ -1866,6 +2037,64 @@ export class ExecutorService {
 
     const sessionId = await this.ensureSession(group.id, delegator.id)
     return { chat: group, sessionId, isGroup: true }
+  }
+
+  /**
+   * 为任务期沟通 (send_message / ask_colleague) 选择正确的会话通道。
+   *
+   * 修复"群聊退化成两两私聊"：此前两个 action 无条件走 direct chat，任务一开始
+   * 执行，所有沟通就离开群聊。现在优先级：
+   *   1. 本任务(或父任务)的协作群 `_coord:<todoId>` — 目标不在群则拉入
+   *   2. todo.chatId 本身 (双方都是参与者时；群聊缺目标则拉入)
+   *   3. 兜底：两人 Direct Chat (无任务群上下文的场景，如 standalone 任务)
+   *
+   * 调用方须先通过 canCommunicate 校验(同公司)，这里不重复校验。
+   */
+  private async resolveTaskChat(
+    person: DbPersonWithRelations,
+    todo: DbTodo,
+    target: { id: string; name: string },
+  ): Promise<{ chatId: string; sessionId: string | null; isGroup: boolean }> {
+    // 1. 协作群: 本 todo 自己开的群 (我是委派方) 或父 todo 的群 (我是受派人)
+    for (const key of [todo.id, todo.parentTodoId]) {
+      if (!key) continue
+      const group = await this.store.findCoordinationGroupChat(key).catch(() => null)
+      if (!group) continue
+      const hasTarget = group.participants.some((p: any) => p.personId === target.id)
+      if (!hasTarget) {
+        await this.store.addChatParticipant(group.id, target.id, 'member').catch((err: any) => {
+          this.logger.warn(`[Executor] resolveTaskChat addParticipant failed group=${group.id}: ${err?.message}`)
+        })
+      }
+      const sessionId = await this.ensureSession(group.id, person.id)
+      return { chatId: group.id, sessionId, isGroup: true }
+    }
+
+    // 2. todo.chatId (受派人任务的 chatId 就是协作群/委派直聊; 顶层任务是用户派单的 chat)
+    if (todo.chatId) {
+      const chat = await this.store.findChat(todo.chatId).catch(() => null)
+      if (chat) {
+        const hasPerson = chat.participants.some((p: any) => p.personId === person.id)
+        const hasTarget = chat.participants.some((p: any) => p.personId === target.id)
+        if (hasPerson && hasTarget) {
+          const sessionId = await this.resolveTodoTargetSession(chat.id, todo, person)
+          return { chatId: chat.id, sessionId, isGroup: chat.type === 'group' }
+        }
+        // 群聊且目标是可通信同事但还不在群 → 拉进来 (让协作对旁观者可见)
+        if (hasPerson && chat.type === 'group') {
+          await this.store.addChatParticipant(chat.id, target.id, 'member').catch((err: any) => {
+            this.logger.warn(`[Executor] resolveTaskChat addParticipant failed chat=${chat.id}: ${err?.message}`)
+          })
+          const sessionId = await this.resolveTodoTargetSession(chat.id, todo, person)
+          return { chatId: chat.id, sessionId, isGroup: true }
+        }
+      }
+    }
+
+    // 3. 兜底: Direct Chat
+    const direct = await this.findOrCreateDirectChat(person.id, target.id)
+    const sessionId = await this.ensureSession(direct.id, person.id)
+    return { chatId: direct.id, sessionId, isGroup: false }
   }
 
   private async findOrCreateDirectChat(personAId: string, personBId: string) {

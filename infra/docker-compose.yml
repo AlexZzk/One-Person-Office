@@ -67,6 +67,11 @@ services:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-clawoffice}:${POSTGRES_PASSWORD:-password}@postgres:5432/${POSTGRES_DB:-clawoffice}
       - REDIS_URL=redis://redis:6379
       - COMPANY_PORT=8083
+      - PERSON_SERVICE_URL=http://person:8081
+    volumes:
+      # company 与 worker-engine 必须共享同一 workspace 文件系统
+      # (bare repo 由 company 管理, worker clone / auto-push 由 worker-engine 操作)
+      - workspace_data:/workspace
     depends_on:
       postgres: { condition: service_healthy }
       redis:    { condition: service_healthy }
@@ -86,12 +91,31 @@ services:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-clawoffice}:${POSTGRES_PASSWORD:-password}@postgres:5432/${POSTGRES_DB:-clawoffice}
       - REDIS_URL=redis://redis:6379
       - PERSON_SERVICE_URL=http://person:8081
+      - COMPANY_SERVICE_URL=http://company:8083
+    volumes:
+      - workspace_data:/workspace
     depends_on:
       postgres:  { condition: service_healthy }
       redis:     { condition: service_healthy }
       person:    { condition: service_healthy }
+      company:   { condition: service_healthy }
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8082/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # 可选模块: 2D 虚拟办公室 (启动失败不影响主应用; 不需要可整段删除)
+  virtual-office:
+    build:
+      context: ..
+      dockerfile: infra/docker/virtual-office.Dockerfile
+    restart: unless-stopped
+    env_file: ../.env
+    environment:
+      - VIRTUAL_OFFICE_PORT=8084
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8084/health"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -110,6 +134,7 @@ services:
       - PERSON_SERVICE_URL=http://person:8081
       - COMPANY_SERVICE_URL=http://company:8083
       - WORKER_ENGINE_URL=http://worker-engine:8082
+      - VIRTUAL_OFFICE_URL=http://virtual-office:8084
     ports:
       - "8080:8080"
     depends_on:
@@ -135,3 +160,5 @@ services:
 volumes:
   postgres_data:
   redis_data:
+  # 公司 workspace (bare repos + worker clones + deliveries), company 与 worker-engine 共享
+  workspace_data:

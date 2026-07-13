@@ -136,6 +136,7 @@ export class IdleLoopService implements OnModuleInit, OnModuleDestroy {
                 blockedReason: 'NEED_INFO',
                 blockedDetail: `Auto-deferred: waited 24h with no reply on chat=${t.waitingChatId ?? '?'}`,
                 waitingChatId: null,
+                waitingForPersonId: null,
               }).catch(() => {})
             } else if (status === 'waiting_for_subtasks' && elapsed > WAITING_SUBTASK_TIMEOUT_MS) {
               // 不自动 defer,只 log;子 todo 可能还在跑/blocked,需要 CEO 介入
@@ -168,8 +169,11 @@ export class IdleLoopService implements OnModuleInit, OnModuleDestroy {
             const recentMsgs = await this.store.findChatMessages(todo.waitingChatId, { limit: 20 })
             const suspendedAt = new Date(todo.startedAt)
 
+            // waitingForPersonId 有值时只认被问人的消息, 防止群聊中无关消息误唤醒
+            const waitingFor = (todo as any).waitingForPersonId as string | null | undefined
             const newReply = recentMsgs.find(
-              m => m.fromPersonId !== todo.personId && new Date(m.createdAt) > suspendedAt,
+              m => (waitingFor ? m.fromPersonId === waitingFor : m.fromPersonId !== todo.personId)
+                && new Date(m.createdAt) > suspendedAt,
             )
 
             if (newReply) {

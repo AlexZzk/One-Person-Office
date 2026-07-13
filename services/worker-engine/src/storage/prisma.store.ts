@@ -187,6 +187,7 @@ export class PrismaStore extends IStore {
     parentTodoId?: string | null; delegatedByPersonId?: string | null;
     waitingForTodoIds?: string; blockedReason?: string | null; blockedDetail?: string | null;
     interruptable: boolean; dueAt?: Date | null; waitingChatId?: string | null;
+    waitingForPersonId?: string | null;
     branch?: string | null;
   }): Promise<DbTodo> {
     return this.db.todoItem.create({ data: data as any }) as unknown as DbTodo
@@ -194,7 +195,7 @@ export class PrismaStore extends IStore {
 
   async updateTodo(id: string, data: {
     status?: string; startedAt?: Date | null; completedAt?: Date | null;
-    waitingChatId?: string | null;
+    waitingChatId?: string | null; waitingForPersonId?: string | null;
     waitingForTodoIds?: string; blockedReason?: string | null; blockedDetail?: string | null;
     chatId?: string | null; sessionId?: string | null;
     branch?: string | null;

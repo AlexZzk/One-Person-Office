@@ -154,7 +154,8 @@ commit `0a8cd2b`，25 文件 net **−1134 行**
 
 ### 已知遗留
 1. **services/person/src/company/** 是 gateway 不路由到的死代码副本。M0.5 已经把 legacy 路由删除（保持编译），但整个目录的去除留给 controller dedup（暂未做）。
-2. **`nest build` 失败**：rootDir 与 path 映射策略冲突。dev 模式（ts-node-dev）+ typecheck 都正常。这是 commit `b623d52` 引入的 pre-existing 状态。
+2. ~~**`nest build` 失败**~~ 已过时：2026-07-13 实测 5 个服务 `nest build` + web `vite build` 全部通过，部署链路（Dockerfile / PM2 / deployment.md）已同步修复。
+3. **文件模式多服务并发写丢数据**：`STORAGE_ADAPTER=file` 下各服务持内存快照、保存时整体覆盖 store.json（last-writer-wins）。文件模式仅用于单服务体验，多服务/生产必须用 prisma。详见 deployment.md §二。
 
 ### 数据迁移注意
 M0.5 删除了 3 张表（`ProjectDocument / PersonalProjectCopy / PersonalDocument`）。生产部署前需备份 + 写一次性脚本把 `ProjectDocument.content` 写到 git。文件模式（`STORAGE_ADAPTER=file`）下旧 JSON 字段会被忽略。
