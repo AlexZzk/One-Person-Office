@@ -84,6 +84,9 @@
   --transition-normal: 220ms ease;
   --transition-slow:   350ms ease;
 
+  /* UI-v4 悬浮壳层: 卡片与屏幕边缘/彼此的间距 */
+  --shell-gap: 14px;
+
   /* 侧边栏宽度 */
   --sidebar-width:          220px;
   --sidebar-collapsed-width: 56px;
@@ -171,10 +174,10 @@ html.dark .bl-tag-dangerous_blocked { background: rgba(230,162,60,.14) !importan
   font-weight: 500;
   transition: all var(--transition-fast);
 }
-.el-button--primary {
+.el-button--primary:not(.is-text):not(.is-link) {
   box-shadow: 0 1px 2px rgba(94,106,210,.30);
 }
-.el-button--primary:hover {
+.el-button--primary:not(.is-text):not(.is-link):hover {
   box-shadow: 0 2px 8px rgba(94,106,210,.35);
   transform: translateY(-1px);
 }
@@ -332,14 +335,17 @@ html.dark  { --color-bg-surface: rgba(27,29,35,.72); }
   -webkit-backdrop-filter: var(--glass-blur);
 }
 
-/* 主按钮: 品牌渐变, 打破单色死板 */
-.el-button--primary {
+/* 主按钮: 品牌渐变, 打破单色死板。
+   BUGFIX: 只作用于实心主按钮 — text/link/plain 变体必须保持透明底,
+   否则紫字压紫底完全不可读 (交付审核页操作列踩过此坑)。 */
+.el-button--primary:not(.is-text):not(.is-link):not(.is-plain) {
   background: linear-gradient(135deg, #6D79E8 0%, #5E6AD2 55%, #4A54C0 100%);
   border: none;
 }
-.el-button--primary:hover {
+.el-button--primary:not(.is-text):not(.is-link):not(.is-plain):hover {
   background: linear-gradient(135deg, #7B85DB 0%, #6D79E8 55%, #5E6AD2 100%);
 }
+.el-button--primary.is-text, .el-button--primary.is-link { background: transparent; }
 
 /* 表格/输入在玻璃上保持可读: 提高内层不透明度 */
 .el-input__wrapper, .el-textarea__inner { background: var(--glass-bg-strong); }

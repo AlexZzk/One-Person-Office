@@ -418,7 +418,7 @@ watch(
 <style scoped>
 .conv-view {
   display: flex;
-  height: 100vh;
+  height: 100%;
   overflow: hidden;
   background: var(--color-bg-base);
 }
