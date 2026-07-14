@@ -5,7 +5,7 @@
   <div v-if="!selectedId" class="persons-view">
     <div class="page-header">
       <div>
-        <h1 class="page-title">Persons</h1>
+        <h1 class="page-title">员工</h1>
         <p class="page-subtitle">{{ store.list.length }} 个成员</p>
       </div>
       <el-button type="primary" :icon="Plus" @click="showCreate = true">
@@ -284,40 +284,39 @@
           </template>
         </div>
 
-        <!-- ── 工具 tab ─────────────────────────────────────────────── -->
+        <!-- ── 工具 tab（简化：内置默认可用，这里只管个人覆盖） ──────── -->
         <div v-else-if="activeTab === 'tools'" class="tab-tools">
           <div class="tools-tab-header">
-            <span class="section-label" style="margin-bottom:0">已授权工具</span>
-            <el-button size="small" type="primary" @click="showToolGrant = true">授权工具</el-button>
+            <span class="section-label" style="margin-bottom:0">工具访问</span>
+          </div>
+          <div class="tools-tab-hint">
+            内置工具全员默认可用，角色（JobProfile）自动约束边界；凭证请在「工具」页做公司级配置。
+            这里只处理<b>个人覆盖</b>——该成员需要独立凭证、或外部工具需个别放行时才使用。
           </div>
           <div v-if="loadingTools" class="tab-loading">加载中…</div>
-          <div v-else-if="!personTools.length" class="tools-empty">
-            <el-empty description="暂无工具授权" :image-size="56">
-              <el-button size="small" type="primary" @click="showToolGrant = true">立即授权</el-button>
-            </el-empty>
-          </div>
           <div v-else class="person-tool-list">
-            <div v-for="tool in personTools" :key="tool.id" class="person-tool-card">
+            <div v-for="row in toolAccessList" :key="row.tool.id" class="person-tool-card">
               <div class="ptc-left">
-                <el-tag :type="toolTypeColor(tool.type)" size="small">{{ toolTypeLabel(tool.type) }}</el-tag>
+                <el-tag :type="toolTypeColor(row.tool.type)" size="small">{{ toolTypeLabel(row.tool.type) }}</el-tag>
                 <div class="ptc-info">
-                  <span class="ptc-name">{{ tool.name }}</span>
-                  <span class="ptc-handler">{{ tool.handler }}</span>
+                  <span class="ptc-name">{{ row.tool.name }}</span>
+                  <span class="ptc-handler">{{ row.tool.handler }}</span>
                 </div>
+                <el-tag size="small" :type="row.tool.builtIn ? 'success' : 'warning'" class="ptc-config-tag">
+                  {{ row.tool.builtIn ? '默认可用' : '外部' }}
+                </el-tag>
                 <el-tag
-                  v-if="hasToolConfigSchema(tool)"
-                  size="small"
-                  :type="hasToolAuthConfig(tool) ? 'success' : 'warning'"
-                  class="ptc-config-tag"
-                >{{ hasToolAuthConfig(tool) ? '已配置' : '需配置' }}</el-tag>
+                  v-if="row.override && hasToolAuthConfig(row.override)"
+                  size="small" class="ptc-config-tag"
+                >个人覆盖生效中</el-tag>
               </div>
               <div class="ptc-actions">
                 <el-button
-                  v-if="hasToolConfigSchema(tool)"
+                  v-if="hasToolConfigSchema(row.tool) || !row.tool.builtIn"
                   text size="small"
-                  @click="editToolAuthConfig(tool)"
-                >配置</el-button>
-                <el-button text type="danger" size="small" @click="handleRevokePersonTool(tool.id)">撤销</el-button>
+                  @click="row.override ? editToolAuthConfig(row.override) : toggleToolGrantAction(row.tool)"
+                >{{ row.override ? '编辑覆盖' : '个人覆盖' }}</el-button>
+                <el-button v-if="row.override" text type="danger" size="small" @click="handleRevokePersonTool(row.tool.id)">移除覆盖</el-button>
               </div>
             </div>
           </div>
@@ -429,35 +428,10 @@
       </template>
     </el-dialog>
 
-    <!-- ── Tool grant dialog ────────────────────────────────────── -->
-    <el-dialog v-model="showToolGrant" title="授权工具" width="480px" append-to-body>
-      <div v-if="loadingAllTools" class="tab-loading">加载中…</div>
-      <div v-else-if="!availableToolsForGrant.length" class="tab-loading">暂无可授权的工具</div>
-      <div v-else class="grant-tool-list">
-        <div v-for="tool in availableToolsForGrant" :key="tool.id" class="grant-tool-item">
-          <div class="gti-left">
-            <el-tag :type="toolTypeColor(tool.type)" size="small">{{ toolTypeLabel(tool.type) }}</el-tag>
-            <div class="gti-meta">
-              <span class="gti-name">{{ tool.name }}</span>
-              <span class="gti-desc">{{ tool.description }}</span>
-            </div>
-          </div>
-          <el-button
-            size="small"
-            :type="isToolGranted(tool.id) ? 'danger' : 'primary'"
-            @click="toggleToolGrantAction(tool)"
-          >{{ isToolGranted(tool.id) ? '撤销' : '授权' }}</el-button>
-        </div>
-      </div>
-      <template #footer>
-        <el-button @click="showToolGrant = false">关闭</el-button>
-      </template>
-    </el-dialog>
-
-    <!-- ── Tool config dialog ───────────────────────────────────── -->
+    <!-- ── Tool config dialog（个人覆盖配置） ─────────────────────── -->
     <el-dialog
       v-model="showToolConfig"
-      :title="`配置工具：${configuringTool?.name ?? ''}`"
+      :title="`个人覆盖：${configuringTool?.name ?? ''}`"
       width="480px"
       append-to-body
       :close-on-click-modal="false"
@@ -484,7 +458,7 @@
       <template #footer>
         <el-button @click="showToolConfig = false">取消</el-button>
         <el-button type="primary" :loading="savingConfig" @click="submitToolConfig">
-          {{ configGrantMode ? '授权并保存' : '保存配置' }}
+          保存覆盖
         </el-button>
       </template>
     </el-dialog>
@@ -607,8 +581,6 @@ function formatDateTime(d: Date | string) {
 const personTools       = ref<PersonToolDTO[]>([])
 const allToolsForGrant  = ref<ToolDTO[]>([])
 const loadingTools      = ref(false)
-const loadingAllTools   = ref(false)
-const showToolGrant     = ref(false)
 const showToolConfig    = ref(false)
 const configuringTool   = ref<ToolDTO | null>(null)
 const configFormValues  = ref<Record<string, string>>({})
@@ -645,7 +617,15 @@ const soulFileSummary = computed<{ identityHint: string; sectionCount: number } 
   return { identityHint, sectionCount }
 })
 
-const availableToolsForGrant = computed(() => allToolsForGrant.value.filter(t => t.enabled))
+// 简化后的访问视图: 每个启用工具一行, 附带该 Person 的个人覆盖 (若有)
+const toolAccessList = computed(() =>
+  allToolsForGrant.value
+    .filter(t => t.enabled)
+    .map(tool => ({
+      tool,
+      override: personTools.value.find(pt => pt.id === tool.id) ?? null,
+    })),
+)
 
 const toolConfigFields = computed(() => {
   if (!configuringTool.value) return []
@@ -704,22 +684,14 @@ async function loadPersonToolsTab() {
   if (!selectedId.value) return
   loadingTools.value = true
   try {
-    personTools.value = await listPersonTools(selectedId.value)
-  } catch {
-    personTools.value = []
+    const [mine, all] = await Promise.all([
+      listPersonTools(selectedId.value).catch(() => [] as PersonToolDTO[]),
+      listTools().catch(() => [] as ToolDTO[]),
+    ])
+    personTools.value = mine
+    allToolsForGrant.value = all
   } finally {
     loadingTools.value = false
-  }
-}
-
-async function loadAllToolsForGrantDialog() {
-  loadingAllTools.value = true
-  try {
-    allToolsForGrant.value = await listTools()
-  } catch {
-    allToolsForGrant.value = []
-  } finally {
-    loadingAllTools.value = false
   }
 }
 
@@ -969,10 +941,6 @@ watch(selectedId, async (id) => {
 watch(activeTab, (tab) => {
   if (tab === 'tools') loadPersonToolsTab()
   if (tab === 'workspace') loadWorkspaceCopies()
-})
-
-watch(showToolGrant, (v) => {
-  if (v) loadAllToolsForGrantDialog()
 })
 
 // ── Activity status polling (refreshes every 15s to reflect Worker Engine changes) ─
@@ -1447,7 +1415,17 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: var(--space-5);
+  margin-bottom: var(--space-3);
+}
+.tools-tab-hint {
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--color-text-secondary);
+  background: var(--color-primary-bg);
+  border: 1px solid rgba(94, 106, 210, 0.18);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-4);
 }
 .tab-loading {
   font-size: 13px;

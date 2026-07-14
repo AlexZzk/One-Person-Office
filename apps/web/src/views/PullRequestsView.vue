@@ -2,7 +2,7 @@
   <div class="pull-requests-view">
     <div class="page-header">
       <div>
-        <h1 class="page-title">PR 审核中心</h1>
+        <h1 class="page-title">交付审核</h1>
         <p class="page-subtitle">按公司与项目统一查看所有 Workspace PR</p>
       </div>
       <el-button :icon="Refresh" @click="refresh" :loading="loading">刷新</el-button>

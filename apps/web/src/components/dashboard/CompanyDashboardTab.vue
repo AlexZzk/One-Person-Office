@@ -347,24 +347,32 @@ function statusLabel(s: string) {
   background: var(--color-bg-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  padding: 10px 16px;
-  min-width: 96px;
+  padding: 12px 18px;
+  min-width: 108px;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  box-shadow: var(--shadow-sm);
+  transition: box-shadow var(--transition-fast), transform var(--transition-fast);
 }
+.summary-card:hover { box-shadow: var(--shadow-md); transform: translateY(-1px); }
 .summary-card.has-blockers {
-  border-color: #EF4444;
+  border-color: #FCA5A5;
   background: #FEF2F2;
 }
+.summary-card.has-blockers .summary-value { color: var(--color-danger); }
 .summary-label {
   font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.2px;
   color: var(--color-text-secondary);
 }
 .summary-value {
-  font-size: 20px;
+  font-size: 22px;
   font-weight: 700;
+  letter-spacing: -0.5px;
   color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
 }
 
 .dash-meta {
