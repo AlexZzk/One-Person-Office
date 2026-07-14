@@ -24,7 +24,7 @@
               :key="t.value"
               class="type-option"
               :class="{ selected: form.cognitiveType === t.value }"
-              @click="form.cognitiveType = t.value as 'AI' | 'HUMAN'"
+              @click="form.cognitiveType = t.value as 'AI' | 'HUMAN'; currentStep = 0"
             >
               <div class="type-icon" :style="{ color: t.color, background: t.color + '18' }">
                 <el-icon><component :is="t.icon" /></el-icon>
@@ -35,6 +35,13 @@
           </div>
         </el-form-item>
 
+        <el-alert
+          v-if="form.cognitiveType === 'HUMAN'"
+          type="info" :closable="false" show-icon
+          title="人类成员是平台的真实用户"
+          description="只需要一个名字。不需要 SOUL、模型配置 — 那些是 AI 员工的内在配置。"
+          style="margin-bottom: 12px"
+        />
         <el-row :gutter="16">
           <el-col :span="12">
             <el-form-item label="姓名" prop="name">
@@ -56,7 +63,7 @@
           :closable="false"
           show-icon
           title="粘贴或上传 SOUL Markdown 文件"
-          description="建议包含 frontmatter (name/description) + 身份卡 / 核心心智模型 / 决策启发式 / 表达DNA / 使用说明. 留空也可, 创建后到 SOUL 工作台再写."
+          description="建议包含 frontmatter (name/description) + 身份卡 / 核心心智模型 / 决策启发式 / 表达DNA / 使用说明. 留空也可, 创建后到 SOUL 工作台再写. 参考格式: github.com/jnMetaCode/agency-agents-zh"
           style="margin-bottom: 12px"
         />
         <el-form-item label="上传本地文件">
@@ -76,14 +83,9 @@
         </div>
       </template>
 
-      <!-- Step 3: Cognition (AI only) -->
+      <!-- Step 3: 模型 (AI only; HUMAN 流程只有一步, 到不了这里) -->
       <template v-if="currentStep === 2">
-        <div v-if="form.cognitiveType !== 'AI'" class="skip-notice">
-          <el-icon><InfoFilled /></el-icon>
-          人类 Person 不需要配置大脑，可跳过此步骤
-        </div>
-
-        <template v-else>
+        <template v-if="form.cognitiveType === 'AI'">
           <el-form-item label="LLM 提供商">
             <el-select v-model="form.provider" placeholder="选择提供商" style="width: 100%">
               <el-option label="Anthropic (Claude)" value="anthropic" />
@@ -174,7 +176,10 @@ const personsStore = usePersonsStore()
 const formRef = ref<FormInstance>()
 const currentStep = ref(0)
 const submitting  = ref(false)
-const steps = ['身份', 'SOUL', '大脑配置']
+// UX: 按类型分流 — 人类是真实用户, 不需要 SOUL/模型 (那是 AI 的东西)
+const steps = computed(() =>
+  form.value.cognitiveType === 'HUMAN' ? ['身份'] : ['身份', 'SOUL', '模型'],
+)
 
 const form = ref({
   cognitiveType: 'AI' as 'AI' | 'HUMAN',
@@ -192,15 +197,17 @@ const form = ref({
   customBypassProxy: false,
 })
 
-const rules = {
+const rules = computed(() => ({
   name: [{ required: true, message: '请输入姓名', trigger: 'blur' }],
-  role: [{ required: true, message: '请输入职能', trigger: 'blur' }],
-}
+  ...(form.value.cognitiveType === 'AI'
+    ? { role: [{ required: true, message: '请输入职能', trigger: 'blur' }] }
+    : {}),
+}))
 
 const cogTypes = [
   { value: 'AI',    label: 'AI',   icon: 'Cpu',  color: '#5E6AD2', desc: 'LLM 驱动，有独立思维' },
   // 注: 真实人类未来接入系统账号; 当前 HUMAN Person 主要用于"标记被引用的合作者"
-  { value: 'HUMAN', label: '人类', icon: 'User', color: '#0EA5E9', desc: '真实人类 (暂占位; 未来由账号系统接管)' },
+  { value: 'HUMAN', label: '人类', icon: 'User', color: '#0EA5E9', desc: '平台的真实用户 (你自己或同事)' },
 ]
 
 const modelPlaceholder = computed(() => {
@@ -219,13 +226,19 @@ async function nextStep() {
 async function handleSubmit() {
   submitting.value = true
   try {
-    const hasCognition = form.value.cognitiveType === 'AI' && form.value.model
+    // BUGFIX: 此前 model 留空 (用户以为占位符即默认) 会把整个 cognition 静默丢弃,
+    // token/provider 全部不保存。现在 model 缺省用推荐值, 只要是 AI 就保存模型配置。
+    const effectiveModel = form.value.model.trim() || modelPlaceholder.value
+    const hasCognition = form.value.cognitiveType === 'AI'
     // 旧版的 soul.backstory / personality / values / communicationStyle 不再在创建对话框收集,
     // 由 SOUL Markdown profile 统一表达 (创建成功后单独 POST 上传).
     // 老字段保留 schema 但置空, PersonsView 的 SoulMarkdownView 会优先用 markdown profile.
     const person = await personsStore.create({
       cognitiveType: form.value.cognitiveType,
-      identity: { name: form.value.name, role: form.value.role },
+      identity: {
+        name: form.value.name,
+        role: form.value.cognitiveType === 'HUMAN' ? (form.value.role || '成员') : form.value.role,
+      },
       soul: {
         personality: [],
         values: [],
@@ -234,7 +247,7 @@ async function handleSubmit() {
         cognition: {
           mode: 'LLM',
           provider: form.value.provider,
-          model: form.value.model,
+          model: effectiveModel,
           token: form.value.token || undefined,
           // custom provider 透传 (新建时只采集核心几项, 更细的去大脑配置里改)
           ...(form.value.provider === 'custom' ? {

@@ -44,9 +44,13 @@
     </div>
     <div v-else-if="!gridFiltered.length" class="empty-state">
       <el-empty
-        :description="gridSearch ? `没有匹配「${gridSearch}」的结果` : '还没有 Person'"
+        :description="gridSearch ? `没有匹配「${gridSearch}」的结果` : '还没有员工 — 从创建你的第一个 AI 员工开始'"
         :image-size="80"
-      />
+      >
+        <el-button v-if="!gridSearch" type="primary" size="large" :icon="Plus" @click="showCreate = true">
+          创建第一个员工
+        </el-button>
+      </el-empty>
     </div>
     <div v-else class="persons-grid">
       <PersonCard
@@ -158,69 +162,8 @@
       <!-- Tab content (scrollable) -->
       <div class="detail-tab-content">
 
-        <!-- ── 资料 tab ─────────────────────────────────────────────── -->
-        <div v-if="activeTab === 'info'" class="tab-info">
-          <section class="info-section">
-            <div class="section-label">
-              SOUL
-              <el-button text size="small" type="primary" @click="activeTab = 'soul'">进入 SOUL 工作台</el-button>
-            </div>
-            <div class="info-row">
-              <span class="info-key">文件状态</span>
-              <div class="soul-file-status">
-                <el-tag :type="soulProfile.exists ? 'success' : 'info'" size="small">
-                  {{ soulProfile.exists
-                      ? `已配置 (${soulProfile.format === 'json' ? 'JSON' : 'Markdown'})`
-                      : '未配置 — 使用 Person 设置中的内置字段' }}
-                </el-tag>
-              </div>
-            </div>
-            <div v-if="soulProfile.exists && soulFileSummary" class="info-row">
-              <span class="info-key">摘要</span>
-              <p class="info-val soul-summary">
-                {{ soulFileSummary.identityHint }}
-                <span v-if="soulFileSummary.sectionCount" class="soul-summary-meta">
-                  · {{ soulFileSummary.sectionCount }} 个段落
-                </span>
-              </p>
-            </div>
-            <div v-else-if="!soulProfile.exists" class="info-empty">
-              该 Person 未配置 SOUL 文件。可在 SOUL 工作台中根据 Person 资料一键生成、或导入已有 markdown。
-            </div>
-          </section>
-
-          <section class="info-section">
-            <div class="section-label">
-              大脑配置
-              <el-button text size="small" :icon="Setting" @click="showCognitionEdit = true">配置</el-button>
-            </div>
-            <template v-if="person.cognition?.mode === 'LLM' && person.cognition.llm">
-              <div class="info-row">
-                <span class="info-key">模型来源</span>
-                <el-tag size="small" :type="person.cognition.modelSource === 'company' ? 'success' : 'info'">
-                  {{ person.cognition.modelSource === 'company' ? '公司统一' : '独立配置' }}
-                </el-tag>
-              </div>
-              <div class="info-row">
-                <span class="info-key">提供商 / 模型</span>
-                <span class="info-val mono">{{ person.cognition.llm.provider }} / {{ person.cognition.llm.model }}</span>
-              </div>
-              <div class="info-row">
-                <span class="info-key">API Token</span>
-                <el-tag :type="person.cognition.llm.hasCredential ? 'success' : 'danger'" size="small">
-                  {{ person.cognition.llm.hasCredential ? '已配置' : '未配置' }}
-                </el-tag>
-              </div>
-            </template>
-            <div v-else class="info-empty">
-              未配置大脑
-              <el-button text size="small" @click="showCognitionEdit = true">立即配置</el-button>
-            </div>
-          </section>
-        </div>
-
         <!-- ── SOUL tab ────────────────────────────────────────────────────── -->
-        <div v-else-if="activeTab === 'soul'" class="tab-soul">
+        <div v-if="activeTab === 'soul'" class="tab-soul">
           <section class="soul-workbench-card">
             <div class="soul-head">
               <div>
@@ -318,8 +261,10 @@
                   v-if="hasToolConfigSchema(row.tool) || !row.tool.builtIn"
                   text size="small"
                   @click="row.override ? editToolAuthConfig(row.override) : toggleToolGrantAction(row.tool)"
-                >{{ row.override ? '编辑覆盖' : '个人覆盖' }}</el-button>
-                <el-button v-if="row.override" text type="danger" size="small" @click="handleRevokePersonTool(row.tool.id)">移除覆盖</el-button>
+                >{{ row.override ? (row.tool.builtIn ? '编辑覆盖' : '编辑授权') : (row.tool.builtIn ? '个人覆盖' : '授权') }}</el-button>
+                <el-button v-if="row.override" text type="danger" size="small" @click="handleRevokePersonTool(row.tool.id)">
+                  {{ row.tool.builtIn ? '移除覆盖' : '撤销授权' }}
+                </el-button>
               </div>
             </div>
           </div>
@@ -327,6 +272,38 @@
 
         <!-- ── 配置 tab ─────────────────────────────────────────────── -->
         <div v-else-if="activeTab === 'settings'" class="tab-settings">
+          <!-- 模型配置: 核心字段内联直改, 高级项 (自定义网关/embedding/公司统一) 进完整弹框 -->
+          <section v-if="person.cognitiveType === 'AI'" class="info-section quick-model-card">
+            <div class="section-label">
+              模型配置
+              <el-button text size="small" :icon="Setting" @click="showCognitionEdit = true">高级设置</el-button>
+            </div>
+            <template v-if="person.cognition?.modelSource === 'company'">
+              <div class="qm-company-note">
+                当前使用<b>公司统一模型配置</b>。如需该员工独立配置, 请进入「高级设置」切换来源。
+              </div>
+            </template>
+            <template v-else>
+              <div class="qm-grid">
+                <el-select v-model="quickModel.provider" style="width: 140px">
+                  <el-option label="Anthropic" value="anthropic" />
+                  <el-option label="OpenAI" value="openai" />
+                  <el-option label="智谱" value="zhipu" />
+                  <el-option label="自定义" value="custom" />
+                </el-select>
+                <el-input v-model="quickModel.model" placeholder="模型名, 如 claude-sonnet-4-6" style="flex:1" />
+                <el-input
+                  v-model="quickModel.token" type="password" show-password
+                  :placeholder="person.cognition?.llm ? '密钥已保存, 修改请重新输入' : 'API Key'"
+                  style="flex:1"
+                />
+                <el-button type="primary" :loading="savingQuickModel" @click="saveQuickModel">保存</el-button>
+              </div>
+              <div v-if="quickModel.provider === 'custom'" class="field-hint" style="margin-top:6px">
+                自定义网关的 Base URL / 鉴权头等请在「高级设置」中配置。
+              </div>
+            </template>
+          </section>
           <EditPersonForm :person="person" @updated="refreshPerson" />
         </div>
 
@@ -525,14 +502,59 @@ const person = computed(() =>
 )
 
 // UX 重排: CEO 点开员工最想看'它正在干什么' → 待办第一且为默认落地页;
-// '工作区'tab 展示的是 P0-B 后已废弃的旧目录模型, 纯冗余 → 删除。
-const detailTabs = [
-  { key: 'todos',     label: '待办',    icon: '✅' },
-  { key: 'info',      label: '资料',    icon: '📋' },
-  { key: 'soul',      label: 'SOUL',   icon: '🧠' },
-  { key: 'tools',     label: '工具',    icon: '🔧' },
-  { key: 'settings',  label: '配置',    icon: '⚙️' },
-]
+// 按类型分流: 人类是真实用户, 没有 SOUL/工具执行面 — 只保留 待办/资料/配置。
+// '资料'tab 已删除 — 它是配置的只读投影 (历史冗余); 模型配置内联进'设置'。
+const detailTabs = computed(() => {
+  const base = [{ key: 'todos', label: '待办', icon: '✅' }]
+  if (person.value?.cognitiveType === 'AI') {
+    base.push(
+      { key: 'soul',   label: 'SOUL', icon: '🧠' },
+      { key: 'tools',  label: '工具', icon: '🔧' },
+    )
+  }
+  base.push({ key: 'settings', label: '设置', icon: '⚙️' })
+  return base
+})
+
+// 切换 Person (如 AI→HUMAN) 后当前 tab 可能不存在 → 回落到待办
+watch(detailTabs, tabs => {
+  if (!tabs.some(t => t.key === activeTab.value)) activeTab.value = 'todos'
+})
+
+// ── 内联模型配置 (设置 tab) ──────────────────────────────────────────────
+const quickModel = ref({ provider: 'anthropic', model: '', token: '' })
+const savingQuickModel = ref(false)
+
+watch(person, p => {
+  quickModel.value = {
+    provider: p?.cognition?.llm?.provider ?? 'anthropic',
+    model: p?.cognition?.llm?.model ?? '',
+    token: '',
+  }
+}, { immediate: true })
+
+async function saveQuickModel() {
+  if (!person.value) return
+  if (!quickModel.value.model.trim()) { ElMessage.warning('请填写模型名'); return }
+  savingQuickModel.value = true
+  try {
+    const { setCognition } = await import('@/api/persons')
+    await setCognition(person.value.id, {
+      mode: 'LLM',
+      modelSource: 'personal',
+      provider: quickModel.value.provider,
+      model: quickModel.value.model.trim(),
+      ...(quickModel.value.token ? { token: quickModel.value.token } : {}),
+    })
+    ElMessage.success('模型配置已保存')
+    quickModel.value.token = ''
+    await refreshPerson()
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.message ?? e.message)
+  } finally {
+    savingQuickModel.value = false
+  }
+}
 
 function formatDateTime(d: Date | string) {
   return new Date(d).toLocaleString('zh-CN')
@@ -1185,7 +1207,7 @@ onUnmounted(() => {
 .detail-tab-content {
   flex: 1;
   overflow-y: auto;
-  padding: var(--space-6);
+  padding: var(--space-6) max(var(--space-6), calc((100% - 880px) / 2));
   background: var(--surface-gradient);
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-lg);
@@ -1193,7 +1215,13 @@ onUnmounted(() => {
 }
 
 /* ── Tab: 资料 ───────────────────────────────────────────────────────────── */
-.tab-info { max-width: 680px; }
+.quick-model-card { margin-bottom: var(--space-5); }
+.qm-grid { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+.qm-company-note {
+  font-size: 12px; color: var(--color-text-secondary); line-height: 1.7;
+  background: var(--color-primary-bg); border: 1px solid rgba(94,106,210,.18);
+  border-radius: var(--radius-md); padding: var(--space-3) var(--space-4);
+}
 .tab-soul { max-width: 920px; display: flex; flex-direction: column; gap: var(--space-4); }
 
 .info-section {
