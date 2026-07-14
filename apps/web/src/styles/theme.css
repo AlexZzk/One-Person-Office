@@ -269,7 +269,9 @@ body {
  * 可读性红线: 文字所在表面透明度 ≥ 0.72, blur ≥ 12px, 保证对比度。
  * ============================================================================ */
 
-/* 环境光背景 (固定, 不随滚动) */
+/* 环境光背景 (固定, 不随滚动)
+ * v4.1 色彩层次强化: 五点色光 (靛/天青/紫罗兰/玫瑰/琥珀微量) + 纵向明度斜坡,
+ * 背景不再是"灰底加两团光"的单调结构, 而是有冷暖对比的渐变场。 */
 body::before {
   content: '';
   position: fixed;
@@ -277,35 +279,51 @@ body::before {
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(680px 480px at 12% -6%,  rgba(94,106,210,.16), transparent 60%),
-    radial-gradient(560px 420px at 88% 12%,  rgba(14,165,233,.12), transparent 60%),
-    radial-gradient(720px 560px at 55% 108%, rgba(139,92,246,.10), transparent 62%),
-    #F4F5F7;
+    linear-gradient(178deg, rgba(255,255,255,.50) 0%, rgba(255,255,255,0) 30%),
+    radial-gradient(900px 620px at 8% -10%,   rgba(99,102,241,.30), transparent 58%),
+    radial-gradient(700px 520px at 92% 6%,    rgba(56,189,248,.24), transparent 58%),
+    radial-gradient(640px 500px at 70% 46%,   rgba(244,114,182,.12), transparent 60%),
+    radial-gradient(820px 640px at 42% 112%,  rgba(139,92,246,.22), transparent 62%),
+    radial-gradient(520px 420px at -4% 78%,   rgba(251,191,36,.10), transparent 58%),
+    linear-gradient(165deg, #E9ECF7 0%, #EFEDF6 42%, #E9EFF4 100%);
 }
 html.dark body::before {
   background:
-    radial-gradient(720px 520px at 12% -6%,  rgba(94,106,210,.22), transparent 60%),
-    radial-gradient(560px 420px at 88% 10%,  rgba(14,165,233,.13), transparent 60%),
-    radial-gradient(760px 600px at 55% 110%, rgba(139,92,246,.15), transparent 62%),
-    #131418;
+    radial-gradient(900px 620px at 8% -10%,   rgba(99,102,241,.26), transparent 58%),
+    radial-gradient(700px 520px at 92% 6%,    rgba(56,189,248,.14), transparent 58%),
+    radial-gradient(640px 500px at 70% 46%,   rgba(244,114,182,.07), transparent 60%),
+    radial-gradient(820px 640px at 42% 112%,  rgba(139,92,246,.18), transparent 62%),
+    linear-gradient(165deg, #101118 0%, #14141C 48%, #111318 100%);
 }
 
 /* 页面容器底色改半透明, 让环境光透过 (各视图仍写 background: var(--color-bg-base)) */
 :root     { --color-bg-base: rgba(244,245,247,.42); }
 html.dark { --color-bg-base: rgba(19,20,24,.42); }
 
-/* 玻璃 token */
+/* 玻璃 token
+ * v4.1: 平色玻璃 → 渐变玻璃。surface-gradient 是带轻微色温变化的对角渐变
+ * (顶部偏亮白 → 底部透出淡靛), 配 top-highlight 内高光模拟玻璃切边。 */
 :root {
   --glass-bg:        rgba(255,255,255,.72);
   --glass-bg-strong: rgba(255,255,255,.86);
-  --glass-border:    rgba(255,255,255,.55);
-  --glass-blur:      saturate(1.4) blur(16px);
+  --glass-border:    rgba(255,255,255,.60);
+  --glass-blur:      saturate(1.5) blur(18px);
+  --surface-gradient: linear-gradient(165deg,
+    rgba(255,255,255,.88) 0%, rgba(255,255,255,.66) 46%, rgba(240,240,252,.58) 100%);
+  --surface-gradient-strong: linear-gradient(165deg,
+    rgba(255,255,255,.94) 0%, rgba(255,255,255,.82) 52%, rgba(243,243,253,.78) 100%);
+  --surface-highlight: inset 0 1px 0 rgba(255,255,255,.9);
 }
 html.dark {
   --glass-bg:        rgba(27,29,35,.72);
   --glass-bg-strong: rgba(27,29,35,.88);
   --glass-border:    rgba(255,255,255,.08);
   --glass-blur:      saturate(1.2) blur(18px);
+  --surface-gradient: linear-gradient(165deg,
+    rgba(34,36,46,.80) 0%, rgba(27,29,35,.66) 46%, rgba(24,25,34,.62) 100%);
+  --surface-gradient-strong: linear-gradient(165deg,
+    rgba(36,38,48,.92) 0%, rgba(27,29,35,.86) 52%, rgba(25,26,35,.84) 100%);
+  --surface-highlight: inset 0 1px 0 rgba(255,255,255,.06);
 }
 
 /* surface 语义色改为半透明 → 所有引用它的面板自动"透"出环境光 */
@@ -327,12 +345,40 @@ html.dark  { --color-bg-surface: rgba(27,29,35,.72); }
 }
 .el-dialog { border-radius: var(--radius-xl); }
 
-/* 卡片类: 玻璃描边 + 通透底 */
-.card, .el-card {
-  background: var(--glass-bg);
+/* 卡片类: 渐变玻璃底 + 玻璃切边高光 + 带色阴影 (v4.1 去平色) */
+.card, .el-card,
+.stat-card, .summary-card, .tool-card, .person-tool-card, .type-chart-card {
+  background: var(--surface-gradient) !important;
   border: 1px solid var(--glass-border);
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
+  box-shadow: var(--surface-highlight), 0 2px 8px rgba(94,106,210,.06), 0 8px 24px rgba(17,19,24,.05);
+}
+.stat-card:hover, .tool-card:hover, .summary-card:hover {
+  box-shadow: var(--surface-highlight), 0 4px 14px rgba(94,106,210,.14), 0 14px 36px rgba(17,19,24,.08);
+  border-color: rgba(94,106,210,.35);
+}
+
+/* 主内容悬浮卡 (MainLayout .content-card): 比小卡片更通透 —
+ * 它面积最大, 太不透明会把环境光全部盖掉, 整屏发白发闷。
+ * 可读性由内层卡片/表格自身的 surface 保证。 */
+.content-card {
+  background: linear-gradient(168deg,
+    rgba(255,255,255,.55) 0%, rgba(255,255,255,.38) 50%, rgba(244,242,255,.34) 100%) !important;
+  box-shadow: var(--surface-highlight), 0 12px 40px rgba(17,19,24,.10), 0 2px 10px rgba(94,106,210,.06) !important;
+}
+html.dark .content-card {
+  background: linear-gradient(168deg,
+    rgba(27,29,35,.55) 0%, rgba(24,25,33,.42) 50%, rgba(24,25,34,.40) 100%) !important;
+}
+
+/* 侧栏: 渐变玻璃 + active 项渐变胶囊 */
+.sidebar {
+  background: var(--surface-gradient-strong) !important;
+  box-shadow: var(--surface-highlight), 0 12px 40px rgba(17,19,24,.10);
+}
+.nav-item.active {
+  background: linear-gradient(120deg, rgba(99,102,241,.16), rgba(139,92,246,.10)) !important;
 }
 
 /* 主按钮: 品牌渐变, 打破单色死板。
@@ -344,8 +390,31 @@ html.dark  { --color-bg-surface: rgba(27,29,35,.72); }
 }
 .el-button--primary:not(.is-text):not(.is-link):not(.is-plain):hover {
   background: linear-gradient(135deg, #7B85DB 0%, #6D79E8 55%, #5E6AD2 100%);
+  box-shadow: 0 4px 16px rgba(94,106,210,.42);
 }
 .el-button--primary.is-text, .el-button--primary.is-link { background: transparent; }
+
+/* 次级按钮 (default): 平白底 → 玻璃底 + hover 淡靛染色, 与整体质感一致 */
+.el-button--default:not(.is-text):not(.is-link) {
+  background: rgba(255,255,255,.62);
+  border-color: rgba(17,19,24,.10);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.el-button--default:not(.is-text):not(.is-link):hover {
+  background: rgba(99,102,241,.10);
+  border-color: rgba(99,102,241,.35);
+  color: var(--color-primary-dark);
+}
+html.dark .el-button--default:not(.is-text):not(.is-link) {
+  background: rgba(255,255,255,.06);
+  border-color: rgba(255,255,255,.12);
+}
+html.dark .el-button--default:not(.is-text):not(.is-link):hover {
+  background: rgba(123,133,219,.16);
+  border-color: rgba(123,133,219,.40);
+  color: var(--color-primary-light);
+}
 
 /* 表格/输入在玻璃上保持可读: 提高内层不透明度 */
 .el-input__wrapper, .el-textarea__inner { background: var(--glass-bg-strong); }
