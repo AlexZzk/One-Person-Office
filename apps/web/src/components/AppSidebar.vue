@@ -43,6 +43,12 @@
 
     <!-- Bottom actions -->
     <div class="sidebar-bottom">
+      <button class="collapse-btn" @click="toggleTheme" :title="isDark ? '切换到浅色' : '切换到暗色'">
+        <el-icon>
+          <Sunny v-if="isDark" />
+          <Moon v-else />
+        </el-icon>
+      </button>
       <button class="collapse-btn" @click="$emit('toggle')" :title="collapsed ? '展开' : '收起'">
         <el-icon>
           <DArrowLeft v-if="!collapsed" />
@@ -54,12 +60,20 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import {
   OfficeBuilding, Grid, User, ChatDotRound,
-  Setting, DArrowLeft, DArrowRight, Tools, Connection,
+  Setting, DArrowLeft, DArrowRight, Tools, Connection, Moon, Sunny,
 } from '@element-plus/icons-vue'
+
+// ── 主题切换 (初始化在 main.ts, 这里只负责切换与记忆) ─────────────────────
+const isDark = ref(document.documentElement.classList.contains('dark'))
+function toggleTheme() {
+  isDark.value = !isDark.value
+  document.documentElement.classList.toggle('dark', isDark.value)
+  localStorage.setItem('claw-theme', isDark.value ? 'dark' : 'light')
+}
 
 defineProps<{ collapsed: boolean }>()
 defineEmits<{ toggle: [] }>()
@@ -250,6 +264,8 @@ function isActive(item: { path: string }) {
   border-top: 1px solid var(--color-sidebar-border);
   padding: var(--space-3) var(--space-2);
   flex-shrink: 0;
+  display: flex;
+  gap: var(--space-1);
 }
 
 .collapse-btn {

@@ -61,6 +61,14 @@ CEO 无法快速扫出"哪些是在跟我说话、哪些是团队协作过程"�
 - 修复 `onBeforeUnmount` 重复注册的 bug
 - 全局用语统一：面向用户的 `Person(s)` → 员工（总览页/员工页/聊天提示）
 
+### 6. 暗色模式（第三轮，2026-07-14）
+
+- `html.dark` 语义 token 全套覆盖（背景/文字/边框/侧栏/主色/阴影/焦点环），页面代码零改动换肤
+- 接入 Element Plus 官方暗色变量（`theme-chalk/dark/css-vars.css`）
+- 侧栏底部月亮/太阳切换按钮；localStorage 记忆，默认跟随系统 `prefers-color-scheme`
+- 局部浅色硬编码（聊天过程气泡 / intent 徽标 / 看板阻塞卡 / BehaviorLog 标签）补暗色降饱和覆盖
+- Playwright 截图验证明暗两版渲染正常
+
 ---
 
 ## 二、后续待办（按优先级）
@@ -70,7 +78,6 @@ CEO 无法快速扫出"哪些是在跟我说话、哪些是团队协作过程"�
 | P1 | CompanyDetailView 拆分 | 2802 行单文件，每个 tab 应拆为独立组件；顺带做各 tab 空状态/加载态统一 |
 | P1 | 会话页（ConversationsView + ChatPanel）体验 | 一人公司最高频页面：消息气泡视觉、协作群 [group] 标识、RESULT_REPORT/系统消息的视觉区分、未读定位 |
 | P1 | 看板信息密度 | 5 张 summary 卡 + 三栏 grid 在小屏溢出；委派树节点信息层级 |
-| P2 | 暗色模式 | tokens 已集中在 theme.css，加 `data-theme` 切换成本可控 |
 | P2 | PersonsView 拆分 | 1500+ 行，SOUL/工具/待办 tab 组件化 |
 | P2 | 全局空状态/错误态规范 | 统一插画风格 + 引导动作 |
 | P3 | 虚拟办公室视觉 | PixiJS 场景美术资产升级（等主 UI 稳定后整体做） |
