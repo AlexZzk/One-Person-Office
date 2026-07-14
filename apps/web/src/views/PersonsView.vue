@@ -122,6 +122,9 @@
         <div class="hero-body">
           <div class="hero-name">{{ person.identity.name }}</div>
           <div class="hero-role">{{ person.identity.role }}</div>
+          <div v-if="person.state?.currentActivity" class="hero-activity">
+            正在：{{ person.state.currentActivity }}
+          </div>
           <div class="hero-tags">
             <el-tag :color="typeColor" size="small" class="type-tag-chip">
               {{ cogTypeLabel(person.cognitiveType) }}
@@ -332,34 +335,6 @@
           <TodoList :person-id="person.id" />
         </div>
 
-        <!-- ── 工作区 tab ────────────────────────────────────────────── -->
-        <div v-else-if="activeTab === 'workspace'" class="tab-workspace">
-          <div v-if="loadingWorkspace" style="padding:16px 0">
-            <el-skeleton :rows="3" animated />
-          </div>
-          <template v-else>
-            <!-- 工作空间目录信息 -->
-            <div v-if="personCompanies.length" class="workspace-dirs">
-              <div class="ws-dir-title">工作空间目录</div>
-              <div v-for="info in personCompanies" :key="info.companyId" class="ws-dir-row">
-                <span class="ws-dir-company">{{ info.companyName }}</span>
-                <div class="ws-dir-paths">
-                  <div class="ws-dir-item">
-                    <span class="ws-dir-label">我的目录</span>
-                    <code class="ws-dir-path">{{ info.workspacePath || '（未配置）' }}</code>
-                  </div>
-                  <div v-if="info.sharedWorkspacePath" class="ws-dir-item">
-                    <span class="ws-dir-label">共享目录</span>
-                    <!-- sharedWorkspacePath 存的是根目录，共享目录 = 根目录/share -->
-                    <code class="ws-dir-path">{{ info.sharedWorkspacePath }}/share</code>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- M0.5: 项目副本列表已删除(PersonalProjectCopy 表废止);项目页可直接编辑文件 -->
-          </template>
-        </div>
 
       </div><!-- /detail-tab-content -->
     </main>
@@ -519,7 +494,7 @@ const gridFiltered = computed(() => {
 const sidebarSearch  = ref('')
 const sidebarFilter  = ref('all')
 const detailLoading  = ref(false)
-const activeTab      = ref('info')
+const activeTab      = ref('todos')
 const showCognitionEdit = ref(false)
 
 const sidebarFilterTabs = [
@@ -549,30 +524,16 @@ const person = computed(() =>
     : store.current
 )
 
+// UX 重排: CEO 点开员工最想看'它正在干什么' → 待办第一且为默认落地页;
+// '工作区'tab 展示的是 P0-B 后已废弃的旧目录模型, 纯冗余 → 删除。
 const detailTabs = [
+  { key: 'todos',     label: '待办',    icon: '✅' },
   { key: 'info',      label: '资料',    icon: '📋' },
   { key: 'soul',      label: 'SOUL',   icon: '🧠' },
   { key: 'tools',     label: '工具',    icon: '🔧' },
   { key: 'settings',  label: '配置',    icon: '⚙️' },
-  { key: 'todos',     label: '待办',    icon: '✅' },
-  { key: 'workspace', label: '工作区',  icon: '📁' },
 ]
 
-// ── Workspace tab state ──────────────────────────────────────────────────────
-const personCompanies    = ref<import('@/api/persons').PersonCompanyInfo[]>([])
-const loadingWorkspace   = ref(false)
-
-async function loadWorkspaceCopies() {
-  if (!person.value) return
-  loadingWorkspace.value = true
-  try {
-    // M0.5: 不再展示 PersonalProjectCopy 列表(表已废止);只显示工作目录
-    const { getPersonCompanies } = await import('@/api/persons')
-    personCompanies.value = await getPersonCompanies(person.value.id)
-  } finally {
-    loadingWorkspace.value = false
-  }
-}
 function formatDateTime(d: Date | string) {
   return new Date(d).toLocaleString('zh-CN')
 }
@@ -940,7 +901,6 @@ watch(selectedId, async (id) => {
 
 watch(activeTab, (tab) => {
   if (tab === 'tools') loadPersonToolsTab()
-  if (tab === 'workspace') loadWorkspaceCopies()
 })
 
 // ── Activity status polling (refreshes every 15s to reflect Worker Engine changes) ─
@@ -1169,6 +1129,17 @@ onUnmounted(() => {
   font-size: 13px;
   color: var(--color-text-secondary);
   margin-top: 2px;
+}
+.hero-activity {
+  margin-top: var(--space-1);
+  font-size: 12px;
+  color: var(--color-primary-dark);
+  background: var(--color-primary-bg);
+  border-radius: var(--radius-full);
+  padding: 2px 10px;
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .hero-tags {
   display: flex;
