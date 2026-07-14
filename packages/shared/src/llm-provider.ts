@@ -208,7 +208,38 @@ export class CustomProvider implements LLMProvider {
     }
   }
 
+  /**
+   * 瞬时错误自动重试:
+   *   - 上游 429 (限流/并发上限) 与 5xx (如华为网关 '网络繁忙, 请稍后重试')
+   *     属可恢复错误, 按指数退避重试 (默认 3 次: 1.5s / 4.5s / 13.5s)。
+   *   - 4xx 鉴权/参数错误不重试 (重试也不会好)。
+   *   - 次数用 LLM_RETRY_ATTEMPTS 环境变量调整 (0=关闭重试)。
+   */
   private async callOpenAICompatible(
+    params: LLMCallParams,
+    messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
+  ) {
+    const maxRetries = Number(process.env.LLM_RETRY_ATTEMPTS ?? '3')
+    let lastErr: unknown
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        return await this.tryAllEndpoints(params, messages)
+      } catch (err: any) {
+        lastErr = err
+        const msg = String(err?.message ?? err)
+        // 只重试瞬时错误: 429 / 5xx / 网络层失败 (ECONNRESET 等)
+        const transient = /HTTP (429|5\d\d) /.test(msg)
+          || /ECONNRESET|ETIMEDOUT|ECONNREFUSED|socket hang up|network/i.test(msg)
+        if (!transient || attempt === maxRetries) throw err
+        const delay = 1500 * Math.pow(3, attempt)
+        console.warn(`[CustomProvider] transient error (attempt ${attempt + 1}/${maxRetries + 1}), retry in ${delay}ms: ${msg.slice(0, 200)}`)
+        await new Promise(r => setTimeout(r, delay))
+      }
+    }
+    throw lastErr
+  }
+
+  private async tryAllEndpoints(
     params: LLMCallParams,
     messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
   ) {
@@ -262,7 +293,7 @@ export class CustomProvider implements LLMProvider {
     }
 
     const message = lastError instanceof Error ? `${lastError.message}` : String(lastError)
-    throw new Error(`Custom provider request failed after ${candidateUrls.length} attempt(s): ${message}`)
+    throw new Error(`Custom provider request failed (${candidateUrls.length} endpoint(s) tried): ${message}`)
   }
 
 
