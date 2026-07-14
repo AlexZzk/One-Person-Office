@@ -125,8 +125,8 @@
       </div>
     </div>
 
-    <!-- Quick guide -->
-    <div class="section">
+    <!-- Quick guide: 仅空系统 (无公司且无员工) 时显示引导 -->
+    <div class="section" v-if="!companiesStore.list.length && !personsStore.list.length">
       <div class="section-header">
         <h2 class="section-title">快速开始</h2>
       </div>

@@ -693,10 +693,10 @@ onBeforeUnmount(() => {
 .members-bar > * { margin-right: -6px; transition: transform var(--transition-fast); }
 .members-bar > *:hover { transform: translateY(-2px) scale(1.08); z-index: 1; }
 
-/* Messages */
+/* Messages: 宽屏下居中限宽, 保持阅读舒适 */
 .messages-area {
   flex: 1; overflow-y: auto;
-  padding: var(--space-4) var(--space-6);
+  padding: var(--space-5) max(var(--space-6), calc((100% - 860px) / 2));
   display: flex; flex-direction: column; gap: var(--space-4);
 }
 .messages-loading, .messages-empty {
@@ -705,7 +705,14 @@ onBeforeUnmount(() => {
   gap: var(--space-3); color: var(--color-text-tertiary);
   padding: var(--space-12) 0;
 }
-.empty-icon { font-size: 32px; opacity: 0.35; }
+.empty-icon {
+  font-size: 40px;
+  width: 88px; height: 88px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: var(--radius-xl);
+  background: linear-gradient(135deg, rgba(99,102,241,.14), rgba(139,92,246,.10));
+  border: 1px solid rgba(99,102,241,.18);
+}
 .empty-text { font-size: 13px; }
 
 /* Message row */
@@ -829,12 +836,12 @@ onBeforeUnmount(() => {
   padding: 0 4px;
 }
 
-/* Input: 悬浮玻璃 composer, 不再是贴底通栏 */
+/* Input: 悬浮玻璃 composer, 与消息流同宽居中 */
 .input-area {
   position: relative;
   border-top: none;
   background: transparent;
-  padding: var(--space-2) var(--space-5) var(--space-4);
+  padding: var(--space-2) max(var(--space-5), calc((100% - 860px) / 2)) var(--space-4);
   display: flex; flex-direction: column; gap: var(--space-2);
   flex-shrink: 0;
 }

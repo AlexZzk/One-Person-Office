@@ -1027,14 +1027,19 @@ onUnmounted(() => {
   display: flex;
   height: 100%;
   overflow: hidden;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background: transparent;
 }
 
 /* ── Left sidebar ────────────────────────────────────────────────────────── */
 .split-sidebar {
   width: 240px;
   flex-shrink: 0;
-  background: var(--color-bg-surface);
-  border-right: 1px solid var(--color-border);
+  background: var(--surface-gradient-strong);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--surface-highlight), 0 4px 16px rgba(17,19,24,.06);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1138,6 +1143,7 @@ onUnmounted(() => {
   flex-direction: column;
   overflow: hidden;
   min-width: 0;
+  gap: var(--space-3);
 }
 
 /* Person header */
@@ -1145,9 +1151,11 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  padding: var(--space-5) var(--space-8);
-  background: var(--color-bg-surface);
-  border-bottom: 1px solid var(--color-border);
+  padding: var(--space-5) var(--space-6);
+  background: var(--surface-gradient);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--surface-highlight), 0 4px 16px rgba(17,19,24,.06);
   flex-shrink: 0;
 }
 .hero-body { flex: 1; min-width: 0; }
@@ -1174,30 +1182,31 @@ onUnmounted(() => {
 /* Tabs bar */
 .detail-tabs-bar {
   display: flex;
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-bg-surface);
-  padding: 0 var(--space-8);
+  gap: var(--space-1);
+  background: transparent;
+  padding: 0;
   flex-shrink: 0;
 }
 .detail-tab {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  border: none;
+  padding: 8px 16px;
+  border: 1px solid transparent;
   background: transparent;
   font-size: 13px;
   color: var(--color-text-secondary);
   cursor: pointer;
-  border-bottom: 2px solid transparent;
+  border-radius: var(--radius-full);
   transition: all var(--transition-fast);
   white-space: nowrap;
 }
-.detail-tab:hover { color: var(--color-text-primary); }
+.detail-tab:hover { color: var(--color-text-primary); background: var(--color-primary-bg); }
 .detail-tab.active {
-  color: var(--color-primary);
-  border-bottom-color: var(--color-primary);
-  font-weight: 500;
+  color: var(--color-primary-dark);
+  background: linear-gradient(120deg, rgba(99,102,241,.16), rgba(139,92,246,.10));
+  border-color: rgba(99,102,241,.25);
+  font-weight: 600;
 }
 .tab-icon { font-size: 14px; }
 
@@ -1205,7 +1214,11 @@ onUnmounted(() => {
 .detail-tab-content {
   flex: 1;
   overflow-y: auto;
-  padding: var(--space-6) var(--space-8);
+  padding: var(--space-6);
+  background: var(--surface-gradient);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--surface-highlight), 0 4px 16px rgba(17,19,24,.06);
 }
 
 /* ── Tab: 资料 ───────────────────────────────────────────────────────────── */
@@ -1213,7 +1226,11 @@ onUnmounted(() => {
 .tab-soul { max-width: 920px; display: flex; flex-direction: column; gap: var(--space-4); }
 
 .info-section {
-  margin-bottom: var(--space-8);
+  margin-bottom: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
 }
 
 .section-label {

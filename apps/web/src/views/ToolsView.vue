@@ -396,12 +396,12 @@ onMounted(load)
 
 /* Left: list */
 .tool-list {
-  width: 280px;
+  width: 300px;
   flex-shrink: 0;
-  border-right: 1px solid var(--color-border);
+  border-right: 1px solid var(--glass-border);
   overflow-y: auto;
   padding: var(--space-3);
-  background: var(--color-bg-surface);
+  background: transparent;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -429,9 +429,10 @@ onMounted(load)
 .tool-detail {
   flex: 1;
   overflow-y: auto;
-  padding: var(--space-6);
-  max-width: 760px;
+  padding: var(--space-8) var(--space-6);
 }
+/* 内容居中 + 舒适阅读宽度 */
+.tool-detail > * { max-width: 720px; margin-left: auto; margin-right: auto; }
 .tool-detail-empty {
   display: flex;
   align-items: center;
