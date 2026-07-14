@@ -269,6 +269,9 @@ function isActive(item: { path: string }) {
   display: flex;
   gap: var(--space-1);
 }
+/* 折叠态: 两个按钮纵向堆叠, 不再挤在 56px 宽度里 */
+.sidebar.collapsed .sidebar-bottom { flex-direction: column; align-items: center; }
+.sidebar.collapsed .collapse-btn { width: 36px; }
 
 .collapse-btn {
   display: flex;

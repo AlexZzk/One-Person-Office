@@ -88,7 +88,7 @@
   --shell-gap: 14px;
 
   /* 侧边栏宽度 */
-  --sidebar-width:          220px;
+  --sidebar-width:          200px;
   --sidebar-collapsed-width: 56px;
 
   /* 字体 */
@@ -215,14 +215,32 @@ html.dark .bl-tag-dangerous_blocked { background: rgba(230,162,60,.14) !importan
 /* Tag: 无边框软色块 */
 .el-tag { border-radius: var(--radius-full); border: none; font-weight: 500; }
 
-/* 表格: 去重线, 行 hover 提亮 */
-.el-table { --el-table-border-color: var(--color-border-light); }
+/* 表格: 完全融入玻璃语言 — fixed 列的白块根因是 el-table 内部用
+   --el-bg-color 画不透明底, 这里在表格作用域内整体置透明。 */
+.el-table {
+  --el-table-border-color: var(--glass-border);
+  --el-table-bg-color: transparent;
+  --el-table-tr-bg-color: transparent;
+  --el-table-header-bg-color: transparent;
+  --el-table-fixed-left-column: none;
+  --el-table-fixed-right-column: none;
+  --el-bg-color: transparent;
+  background: transparent;
+}
 .el-table th.el-table__cell {
-  background: var(--color-bg-base);
+  background: transparent;
   font-size: 12px;
   font-weight: 600;
-  color: var(--color-text-secondary);
+  letter-spacing: .3px;
+  color: var(--color-text-tertiary);
+  text-transform: uppercase;
 }
+.el-table .el-table__cell { background: transparent; }
+.el-table__body tr:hover > td.el-table__cell { background: var(--color-primary-bg) !important; }
+/* 抽屉: 玻璃面板 + 去分割线感 */
+.el-drawer { border-radius: var(--radius-xl) 0 0 var(--radius-xl); }
+.el-drawer__header { margin-bottom: 0; padding: var(--space-5) var(--space-6) var(--space-3); color: var(--color-text-primary); font-weight: 600; }
+.el-drawer__body { padding: var(--space-4) var(--space-6); }
 
 /* Tabs: 现代下划线式 */
 .el-tabs__item { font-weight: 500; transition: color var(--transition-fast); }

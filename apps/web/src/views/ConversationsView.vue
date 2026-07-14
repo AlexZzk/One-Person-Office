@@ -420,7 +420,9 @@ watch(
   display: flex;
   height: 100%;
   overflow: hidden;
-  background: var(--color-bg-base);
+  background: transparent;
+  gap: var(--space-3);
+  padding: var(--space-3);
 }
 
 /* ── Sidebar ─────────────────────────────────────────────────────────────── */
@@ -429,8 +431,11 @@ watch(
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  background: transparent;
-  border-right: 1px solid var(--glass-border);
+  background: var(--surface-gradient-strong);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--surface-highlight), 0 4px 16px rgba(17,19,24,.06);
+  overflow: hidden;
   overflow: hidden;
 }
 .sidebar-header {
@@ -509,7 +514,13 @@ watch(
 .sidebar-skeleton { padding: 10px var(--space-3); }
 
 /* ── Main area ───────────────────────────────────────────────────────────── */
-.conv-main { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
+.conv-main {
+  flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0;
+  background: var(--surface-gradient);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--surface-highlight), 0 4px 16px rgba(17,19,24,.06);
+}
 
 .no-chat {
   flex: 1; display: flex; flex-direction: column;

@@ -2358,23 +2358,27 @@ watch(activeMainTab, (tab) => {
 /* ── Tab bar ─────────────────────────────────────────────────────────────── */
 .tab-bar {
   display: flex;
-  gap: 2px;
+  gap: var(--space-1);
   margin-bottom: var(--space-5);
-  border-bottom: 1px solid var(--color-border);
+  flex-wrap: wrap;
 }
 .tab-btn {
-  padding: var(--space-2) var(--space-4);
-  background: none;
-  border: none;
+  padding: 8px 16px;
+  background: transparent;
+  border: 1px solid transparent;
   cursor: pointer;
-  font-size: 14px;
+  font-size: 13px;
   color: var(--color-text-secondary);
-  border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
+  border-radius: var(--radius-full);
   transition: all var(--transition-fast);
 }
-.tab-btn:hover { color: var(--color-primary); }
-.tab-btn.active { color: var(--color-primary); border-bottom-color: var(--color-primary); font-weight: 600; }
+.tab-btn:hover { color: var(--color-text-primary); background: var(--color-primary-bg); }
+.tab-btn.active {
+  color: var(--color-primary-dark);
+  background: linear-gradient(120deg, rgba(99,102,241,.16), rgba(139,92,246,.10));
+  border-color: rgba(99,102,241,.25);
+  font-weight: 600;
+}
 
 /* ── Workspace config card ──────────────────────────────────────────────── */
 .workspace-config-card {
