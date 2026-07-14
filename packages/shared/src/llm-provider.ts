@@ -497,23 +497,74 @@ export class CustomProvider implements LLMProvider {
 
 // ─── Provider 工厂 ─────────────────────────────────────────────────────────────
 
+/**
+ * 统一 LLM 调用日志包装 — 所有 provider 共享一处观测点。
+ *
+ * 解决的问题 (用户实跑反馈):
+ *   - 后台完全看不到模型调用过程 (何时调/调了多久/返回了什么)
+ *   - 失败时真实上游错误 (如 429 并发上限) 被上层吞成 500, 无从排查
+ *
+ * 日志格式 (stdout, 各服务日志直接可见):
+ *   [LLM>] provider=x model=y prompt=1234ch msgs=5      — 请求发出
+ *   [LLM<] ok 2345ms in=1200 out=340 cacheR=800 | <内容前 500 字符>
+ *   [LLM!] fail 2345ms provider=x model=y | <完整错误, 含上游 HTTP 状态与响应体>
+ *
+ * 内容截断长度可用 LLM_LOG_CONTENT_CHARS 环境变量调整 (0=不打印内容)。
+ */
+class LoggingProvider implements LLMProvider {
+  constructor(private readonly inner: LLMProvider, private readonly label: string) {}
+
+  async call(params: LLMCallParams): Promise<LLMCallResult> {
+    const maxChars = Number(process.env.LLM_LOG_CONTENT_CHARS ?? '500')
+    const started = Date.now()
+    console.info(
+      `[LLM>] provider=${this.label} model=${params.model} prompt=${params.systemPrompt.length}ch msgs=${params.messages.length} user=${params.userMessage.length}ch`,
+    )
+    try {
+      const result = await this.inner.call(params)
+      const dur = Date.now() - started
+      const preview = maxChars > 0
+        ? ` | ${result.content.slice(0, maxChars).replace(/\s+/g, ' ')}${result.content.length > maxChars ? '…' : ''}`
+        : ''
+      console.info(
+        `[LLM<] ok ${dur}ms provider=${this.label} model=${params.model} in=${result.inputTokens ?? '?'} out=${result.outputTokens ?? '?'} cacheR=${result.cacheReadTokens ?? 0}${preview}`,
+      )
+      return result
+    } catch (err: any) {
+      const dur = Date.now() - started
+      // err.message 已含上游真实信息 (custom: HTTP 状态+响应体; SDK: status+error type)
+      const status = err?.status ?? err?.response?.status
+      console.error(
+        `[LLM!] fail ${dur}ms provider=${this.label} model=${params.model}${status ? ` status=${status}` : ''} | ${err?.message ?? err}`,
+      )
+      throw err
+    }
+  }
+}
+
 export function createLLMProvider(
   provider: string,
   customOptions?: CustomProviderOptions,
 ): LLMProvider {
-  switch (provider.toLowerCase()) {
-    case 'anthropic':
-      return new AnthropicProvider()
-    case 'openai':
-      return new OpenAIProvider()
-    case 'custom':
-      if (!customOptions?.baseUrl) {
-        throw new Error('Custom provider requires baseUrl. Set it via PATCH /persons/{id}/cognition')
-      }
-      return new CustomProvider(customOptions)
-    default:
-      throw new Error(
-        `Unsupported LLM provider: "${provider}". Supported: anthropic, openai, custom`,
-      )
+  const key = provider.toLowerCase()
+  const make = (): LLMProvider => {
+    switch (key) {
+      case 'anthropic':
+        return new AnthropicProvider()
+      case 'openai':
+        return new OpenAIProvider()
+      case 'custom':
+        if (!customOptions?.baseUrl) {
+          throw new Error('Custom provider requires baseUrl. Set it via PATCH /persons/{id}/cognition')
+        }
+        return new CustomProvider(customOptions)
+      default:
+        throw new Error(unknownProviderMessage(provider))
+    }
   }
+  return new LoggingProvider(make(), key)
+}
+
+function unknownProviderMessage(provider: string): string {
+  return `Unsupported LLM provider: "${provider}". Supported: anthropic, openai, custom`
 }

@@ -1894,14 +1894,22 @@ export class ExecutorService {
     if (!todo.waitingChatId || !todo.startedAt) return undefined
 
     try {
-      const msgs = await this.store.findChatMessages(todo.waitingChatId, { limit: 20 })
       const suspendedAt = new Date(todo.startedAt)
-      // waitingForPersonId 有值时只认被问人的消息 (群聊中其它成员的消息不是"回复")
       const waitingFor = (todo as any).waitingForPersonId as string | null | undefined
-      const reply = msgs.find(
+      const msgs = await this.store.findChatMessages(todo.waitingChatId, { limit: 20 })
+      // waitingForPersonId 有值时只认被问人的消息 (群聊中其它成员的消息不是"回复")
+      let reply = msgs.find(
         m => (waitingFor ? m.fromPersonId === waitingFor : m.fromPersonId !== personId)
           && new Date(m.createdAt) > suspendedAt,
       )
+      // 兜底: 被问人在别的会话 (如与提问人的直聊) 回复也算 — 群里问、私聊答不再丢
+      if (!reply && waitingFor) {
+        const direct = await this.store.findDirectChat(personId, waitingFor).catch(() => null)
+        if (direct && direct.id !== todo.waitingChatId) {
+          const directMsgs = await this.store.findChatMessages(direct.id, { limit: 20 }).catch(() => [])
+          reply = directMsgs.find(m => m.fromPersonId === waitingFor && new Date(m.createdAt) > suspendedAt)
+        }
+      }
       if (!reply) return undefined
 
       // 清除等待标记，防止同一条回复在下次执行时被重复注入
@@ -1966,6 +1974,24 @@ export class ExecutorService {
     delegator: DbPersonWithRelations,
     newAssignee: { id: string; name: string },
   ): Promise<{ chat: any; sessionId: string | null; isGroup: boolean }> {
+    // 群聊协作修复: 任务源头本来就是群聊 (用户建的需求群, 成员齐全) 时,
+    // 直接用它作为协作通道 — 委派/过程/汇报全部发生在用户眼前的群里,
+    // 而不是第一次委派先落进 1v1 私聊。受派人不在群则拉入。
+    if (parentTodo.chatId) {
+      const originChat = await this.store.findChat(parentTodo.chatId).catch(() => null)
+      if (originChat && originChat.type === 'group'
+          && originChat.participants.some((p: any) => p.personId === delegator.id)) {
+        if (!originChat.participants.some((p: any) => p.personId === newAssignee.id)) {
+          await this.store.addChatParticipant(originChat.id, newAssignee.id, 'member').catch((err: any) => {
+            this.logger.warn(`[Executor] add assignee to origin group failed chat=${originChat.id}: ${err?.message}`)
+          })
+        }
+        const sessionId = await this.ensureSession(originChat.id, delegator.id)
+        this.logger.log(`[Executor] delegation uses origin group chat=${originChat.id} (task-born-in-group)`)
+        return { chat: originChat, sessionId, isGroup: true }
+      }
+    }
+
     // BUG-FIX: 之前只看 waitingForTodoIds (活跃兄弟). 顺序委派时第一个子任务可能已完成,
     // waitingIds=[] → 永远走 direct chat, 即便 PM 已派了 N 个不同人也建不出群。
     // 改为: 看父任务下所有曾派出过的子任务(含已完成),只要曾经存在 ≥1 个不同受派人, 就建协作群。

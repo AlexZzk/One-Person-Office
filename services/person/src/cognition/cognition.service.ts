@@ -10,7 +10,7 @@
  * CognitionService 负责其余所有细节
  */
 
-import { Inject, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common'
+import { BadGatewayException, Inject, Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common'
 import { IStore } from '../storage/store.interface'
 import { createLLMProvider, CustomProviderOptions, DEFAULT_MAX_TOKENS, LLMMessage } from '@claw/shared'
 import { MemoryService } from '../memory/memory.service'
@@ -138,17 +138,27 @@ export class CognitionService {
       `[LLM] calling provider=${effective.provider} model=${effective.model} person=${person.name} source=${cog.modelSource ?? 'personal'} history=${history.length}(raw=${rawHistory.length}) apiKey=${effective.token ? 'configured' : 'absent'} x-auth-token=${effective.authToken ? 'configured' : 'absent'}`,
     )
     const startedAt = Date.now()
-    const result = await llmProvider.call({
-      model: effective.model,
-      apiKey: effective.token ?? '',
-      systemPrompt,
-      messages: history,
-      userMessage,
-      maxTokens,
-      timeoutMs: effective.timeoutMs ?? cog.llmTimeoutMs ?? undefined,
-      // T1-6: chat 场景下 system prompt (identity + company context + tools) 跨轮稳定, 启用 prompt cache
-      cacheSystemPrompt: true,
-    })
+    let result: import('@claw/shared').LLMCallResult
+    try {
+      result = await llmProvider.call({
+        model: effective.model,
+        apiKey: effective.token ?? '',
+        systemPrompt,
+        messages: history,
+        userMessage,
+        maxTokens,
+        timeoutMs: effective.timeoutMs ?? cog.llmTimeoutMs ?? undefined,
+        // T1-6: chat 场景下 system prompt (identity + company context + tools) 跨轮稳定, 启用 prompt cache
+        cacheSystemPrompt: true,
+      })
+    } catch (err: any) {
+      // BUGFIX: 此前非 HttpException 的 LLM 错误被 Nest 吞成 500 'Internal server error',
+      // 上游真实原因 (如 429 并发上限、401 无效 key) 完全不可见。
+      // 现在转 502 并携带真实错误信息, 前端/日志都能看到根因。
+      throw new BadGatewayException(
+        `LLM 调用失败 (provider=${effective.provider} model=${effective.model}): ${err?.message ?? err}`,
+      )
+    }
 
     this.logger.log(
       `[LLM] provider returned in ${Date.now() - startedAt}ms inputTokens=${result.inputTokens ?? 'n/a'} outputTokens=${result.outputTokens ?? 'n/a'}`,

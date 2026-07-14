@@ -171,10 +171,18 @@ export class IdleLoopService implements OnModuleInit, OnModuleDestroy {
 
             // waitingForPersonId 有值时只认被问人的消息, 防止群聊中无关消息误唤醒
             const waitingFor = (todo as any).waitingForPersonId as string | null | undefined
-            const newReply = recentMsgs.find(
+            let newReply = recentMsgs.find(
               m => (waitingFor ? m.fromPersonId === waitingFor : m.fromPersonId !== todo.personId)
                 && new Date(m.createdAt) > suspendedAt,
             )
+            // 兜底: 被问人在与提问人的直聊里回复也算 (群里问、私聊答)
+            if (!newReply && waitingFor) {
+              const direct = await this.store.findDirectChat(todo.personId, waitingFor).catch(() => null)
+              if (direct && direct.id !== todo.waitingChatId) {
+                const dm = await this.store.findChatMessages(direct.id, { limit: 20 }).catch(() => [])
+                newReply = dm.find(m => m.fromPersonId === waitingFor && new Date(m.createdAt) > suspendedAt)
+              }
+            }
 
             if (newReply) {
               await this.store.updateTodo(todo.id, { status: 'pending' })
