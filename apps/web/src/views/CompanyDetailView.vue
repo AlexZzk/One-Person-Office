@@ -417,7 +417,7 @@
     </div>
 
     <!-- M4.3: 归档详情 dialog -->
-    <el-dialog
+    <el-dialog append-to-body
       v-model="showArchiveDetail"
       :title="archiveDetail?.project?.name ? `${archiveDetail.project.name} · 档案` : '项目档案'"
       width="780px"
@@ -474,7 +474,7 @@
     </el-dialog>
 
     <!-- M5.3: 新建仓 dialog -->
-    <el-dialog v-model="showCreateRepo" title="新建仓" width="540px" :close-on-click-modal="false">
+    <el-dialog append-to-body v-model="showCreateRepo" title="新建仓" width="540px" :close-on-click-modal="false">
       <el-form label-position="top" ref="createRepoFormRef" :model="createRepoForm">
         <el-form-item label="名称 (slug, 字母数字 . _ -)" required>
           <el-input v-model="createRepoForm.name" placeholder="例：myapp-frontend" />
@@ -517,7 +517,7 @@
     </el-dialog>
 
     <!-- Skill 详情 dialog (M2.5) -->
-    <el-dialog v-model="showSkillDetail" :title="selectedSkill?.name || ''" width="720px" top="6vh">
+    <el-dialog append-to-body v-model="showSkillDetail" :title="selectedSkill?.name || ''" width="720px" top="6vh">
       <div v-if="selectedSkill" class="skill-detail">
         <div class="skill-detail-meta">
           <code>{{ selectedSkill.id }}</code> · v{{ selectedSkill.version }} ·
@@ -533,7 +533,7 @@
       </div>
     </el-dialog>
 
-    <el-dialog v-model="showReviewPolicyConfig" title="配置 PR 审核规则" width="560px" :close-on-click-modal="false">
+    <el-dialog append-to-body v-model="showReviewPolicyConfig" title="配置 PR 审核规则" width="560px" :close-on-click-modal="false">
       <el-form label-position="top">
         <el-form-item label="最少审核人数">
           <el-input-number v-model="reviewPolicyForm.minReviewers" :min="1" :max="20" />
@@ -556,7 +556,7 @@
     </el-dialog>
 
     <!-- Edit Dialog -->
-    <el-dialog v-model="showEdit" title="编辑公司信息" width="460px" :close-on-click-modal="false">
+    <el-dialog append-to-body v-model="showEdit" title="编辑公司信息" width="460px" :close-on-click-modal="false">
       <el-form ref="editFormRef" :model="editForm" label-position="top">
         <el-form-item label="公司名称" :rules="[{ required: true, message: '请输入公司名称' }]">
           <el-input v-model="editForm.name" />
@@ -581,7 +581,7 @@
     </el-dialog>
 
     <!-- Workspace Config Dialog -->
-    <el-dialog v-model="showWorkspaceConfig" title="配置工作空间根目录" width="520px" :close-on-click-modal="false">
+    <el-dialog append-to-body v-model="showWorkspaceConfig" title="配置工作空间根目录" width="520px" :close-on-click-modal="false">
       <el-alert type="info" :closable="false" style="margin-bottom:16px">
         <template #title>
           设置公司工作空间根目录（服务器绝对路径）。系统会自动派生：<br>
@@ -611,7 +611,7 @@
     />
 
     <!-- 新建项目对话框 -->
-    <el-dialog v-model="showCreateProject" title="新建项目" width="440px" :close-on-click-modal="false">
+    <el-dialog append-to-body v-model="showCreateProject" title="新建项目" width="440px" :close-on-click-modal="false">
       <el-form label-position="top">
         <el-form-item label="项目名称" required>
           <el-input v-model="newProjectForm.name" placeholder="例：Q2 营销策划" />
@@ -627,7 +627,7 @@
     </el-dialog>
 
     <!-- 项目文件弹窗 (M0.5: git 单轨制,操作的是 owner 的 worker 副本) -->
-    <el-dialog v-model="showProjectDetail" :title="activeProject?.name" width="780px" :close-on-click-modal="false" top="5vh">
+    <el-dialog append-to-body v-model="showProjectDetail" :title="activeProject?.name" width="780px" :close-on-click-modal="false" top="5vh">
       <div v-if="activeProject">
         <!-- M5.3 Phase 2 补漏: 关联仓卡片 -->
         <div class="project-repos-card">
@@ -883,7 +883,7 @@
     </el-dialog>
 
     <!-- 新增/编辑文件弹窗 -->
-    <el-dialog v-model="showDocEditor" :title="editingDoc ? '编辑文件' : '新建文件'" width="680px" :close-on-click-modal="false">
+    <el-dialog append-to-body v-model="showDocEditor" :title="editingDoc ? '编辑文件' : '新建文件'" width="680px" :close-on-click-modal="false">
       <el-form label-position="top">
         <el-form-item label="文件路径 (相对项目根)">
           <el-input v-model="docForm.title" :disabled="!!editingDoc" placeholder="例如 README.md" />
@@ -899,7 +899,7 @@
     </el-dialog>
 
     <!-- 新增文件弹窗 -->
-    <el-dialog v-model="showAddDoc" title="添加文件" width="440px" :close-on-click-modal="false">
+    <el-dialog append-to-body v-model="showAddDoc" title="添加文件" width="440px" :close-on-click-modal="false">
       <el-form label-position="top">
         <el-form-item label="文件路径 (相对项目根)" required>
           <el-input v-model="newDocForm.title" placeholder="例如 README.md / docs/spec.md" />

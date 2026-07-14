@@ -60,7 +60,7 @@
     </div>
 
     <!-- PR 详情抽屉 -->
-    <el-drawer
+    <el-drawer append-to-body
       v-model="drawerVisible"
       :title="activePR ? `PR #${activePR.id.slice(-8)} · ${activePR.companyName}` : 'PR 详情'"
       size="90%"

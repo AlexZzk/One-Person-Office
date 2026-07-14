@@ -1,5 +1,5 @@
 <template>
-  <el-dialog
+  <el-dialog append-to-body
     :model-value="modelValue"
     title="新建群聊"
     width="520px"

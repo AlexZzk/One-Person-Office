@@ -124,7 +124,7 @@
     </div>
 
     <!-- 选中 todo 详情 dialog -->
-    <el-dialog v-model="showDetail" :title="selectedTodo?.title || ''" width="540px">
+    <el-dialog append-to-body v-model="showDetail" :title="selectedTodo?.title || ''" width="540px">
       <div v-if="selectedTodo" class="todo-detail">
         <div class="td-row"><span class="td-label">负责人：</span>{{ memberName(selectedTodo.personId) }}</div>
         <div class="td-row"><span class="td-label">状态：</span>{{ statusLabel(selectedTodo.status) }}</div>

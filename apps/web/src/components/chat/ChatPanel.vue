@@ -182,7 +182,7 @@
     </div>
 
     <!-- New session dialog -->
-    <el-dialog v-model="showNewSession" title="新建话题" width="400px">
+    <el-dialog append-to-body v-model="showNewSession" title="新建话题" width="400px">
       <el-form @submit.prevent>
         <el-form-item label="话题名称">
           <el-input v-model="newSessionTopic" placeholder="如：项目A需求讨论" autofocus />
@@ -195,7 +195,7 @@
     </el-dialog>
 
     <!-- Add member dialog (group only) -->
-    <el-dialog v-model="showAddMember" title="添加成员" width="400px">
+    <el-dialog append-to-body v-model="showAddMember" title="添加成员" width="400px">
       <el-select v-model="addMemberPersonId" placeholder="选择要添加的 Person" style="width:100%">
         <el-option
           v-for="p in availableToAdd"
@@ -211,7 +211,7 @@
     </el-dialog>
 
     <!-- Promote-to-group dialog (direct only) -->
-    <el-dialog v-model="showPromote" title="升级为群聊" width="480px">
+    <el-dialog append-to-body v-model="showPromote" title="升级为群聊" width="480px">
       <p style="margin: 0 0 12px; color: var(--el-text-color-regular); font-size: 13px;">
         当前为 1v1 私聊。新成员可看到完整历史消息, 系统会用 LLM 自动生成一段前情提要并发到群里。
       </p>

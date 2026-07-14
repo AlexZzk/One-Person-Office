@@ -1,5 +1,5 @@
 <template>
-  <el-drawer
+  <el-drawer append-to-body
     :model-value="visible"
     @update:model-value="$emit('update:visible', $event)"
     direction="rtl"
