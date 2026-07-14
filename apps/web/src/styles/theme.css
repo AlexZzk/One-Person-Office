@@ -16,13 +16,13 @@
   --color-primary-dark:   #4A54C0;
   --color-primary-bg:     #EEF0FB;
 
-  /* 侧边栏 */
-  --color-sidebar-bg:     #111318;
-  --color-sidebar-hover:  #1C1E25;
-  --color-sidebar-active: #232530;
-  --color-sidebar-text:   #9DA3AE;
-  --color-sidebar-text-active: #F0F2F5;
-  --color-sidebar-border: #1E2028;
+  /* 侧边栏 (Glass v3: 浅色玻璃面, 深色文字; 暗色模式在 html.dark 中翻转) */
+  --color-sidebar-bg:     rgba(255,255,255,.72);
+  --color-sidebar-hover:  rgba(17,19,24,.06);
+  --color-sidebar-active: rgba(94,106,210,.12);
+  --color-sidebar-text:   #5B6270;
+  --color-sidebar-text-active: #111318;
+  --color-sidebar-border: rgba(17,19,24,.08);
 
   /* 页面背景 */
   --color-bg-base:        #F4F5F7;
@@ -255,6 +255,135 @@ body {
   background: var(--color-bg-base);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* ============================================================================
+ * Glassmorphism v3 — 环境光背景 + 玻璃表面
+ *
+ * 设计决策: 抛弃"平灰底+白卡片"的死板结构。页面底层是柔和的彩色环境光
+ * (light: 晨雾渐变 / dark: 深空辉光), 所有 surface 半透明 + backdrop blur,
+ * 界面产生纵深与呼吸感。会话等高频页面获得最强的玻璃层次。
+ * 可读性红线: 文字所在表面透明度 ≥ 0.72, blur ≥ 12px, 保证对比度。
+ * ============================================================================ */
+
+/* 环境光背景 (固定, 不随滚动) */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(680px 480px at 12% -6%,  rgba(94,106,210,.16), transparent 60%),
+    radial-gradient(560px 420px at 88% 12%,  rgba(14,165,233,.12), transparent 60%),
+    radial-gradient(720px 560px at 55% 108%, rgba(139,92,246,.10), transparent 62%),
+    #F4F5F7;
+}
+html.dark body::before {
+  background:
+    radial-gradient(720px 520px at 12% -6%,  rgba(94,106,210,.22), transparent 60%),
+    radial-gradient(560px 420px at 88% 10%,  rgba(14,165,233,.13), transparent 60%),
+    radial-gradient(760px 600px at 55% 110%, rgba(139,92,246,.15), transparent 62%),
+    #131418;
+}
+
+/* 页面容器底色改半透明, 让环境光透过 (各视图仍写 background: var(--color-bg-base)) */
+:root     { --color-bg-base: rgba(244,245,247,.42); }
+html.dark { --color-bg-base: rgba(19,20,24,.42); }
+
+/* 玻璃 token */
+:root {
+  --glass-bg:        rgba(255,255,255,.72);
+  --glass-bg-strong: rgba(255,255,255,.86);
+  --glass-border:    rgba(255,255,255,.55);
+  --glass-blur:      saturate(1.4) blur(16px);
+}
+html.dark {
+  --glass-bg:        rgba(27,29,35,.72);
+  --glass-bg-strong: rgba(27,29,35,.88);
+  --glass-border:    rgba(255,255,255,.08);
+  --glass-blur:      saturate(1.2) blur(18px);
+}
+
+/* surface 语义色改为半透明 → 所有引用它的面板自动"透"出环境光 */
+:root      { --color-bg-surface: rgba(255,255,255,.72); }
+html.dark  { --color-bg-surface: rgba(27,29,35,.72); }
+
+/* 主要浮层 chrome 上真正的玻璃 (blur 只加在数量可控的大面上, 保性能) */
+.el-dialog,
+.el-message,
+.el-message-box,
+.el-popper.is-light,
+.el-drawer,
+.mention-popup,
+.sidebar {
+  background: var(--glass-bg-strong) !important;
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+}
+.el-dialog { border-radius: var(--radius-xl); }
+
+/* 卡片类: 玻璃描边 + 通透底 */
+.card, .el-card {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+}
+
+/* 主按钮: 品牌渐变, 打破单色死板 */
+.el-button--primary {
+  background: linear-gradient(135deg, #6D79E8 0%, #5E6AD2 55%, #4A54C0 100%);
+  border: none;
+}
+.el-button--primary:hover {
+  background: linear-gradient(135deg, #7B85DB 0%, #6D79E8 55%, #5E6AD2 100%);
+}
+
+/* 表格/输入在玻璃上保持可读: 提高内层不透明度 */
+.el-input__wrapper, .el-textarea__inner { background: var(--glass-bg-strong); }
+.el-table { background: transparent; }
+.el-table tr, .el-table th.el-table__cell { background: transparent; }
+
+/* --- 形态语言与交互反馈 (UI≠配色: 统一卡片形态 + 明确的可点击示能) ------- */
+
+/* 统一卡片形态: 大圆角 + 玻璃描边; 所有 *-card 类共享同一形态基因 */
+.card, .el-card,
+.stat-card, .summary-card, .tool-card, .person-tool-card,
+.sidebar-item, .sidebar-person-item, .grant-tool-item {
+  border-radius: var(--radius-lg);
+}
+
+/* 可点击卡片/行: hover 抬升 + 按压回落, 让"能点"一眼可感 */
+.tool-card, .sidebar-item, .sidebar-person-item, .stat-card {
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast),
+              border-color var(--transition-fast), background var(--transition-fast);
+}
+.tool-card:active, .sidebar-item:active, .sidebar-person-item:active {
+  transform: scale(.985);
+}
+.stat-card:hover { box-shadow: var(--shadow-md); transform: translateY(-2px); }
+
+/* 列表行 hover 通用提亮 (交互示能) */
+.sidebar-item:hover, .sidebar-person-item:hover { background: var(--color-primary-bg); }
+
+/* 内容出场动画: 页面切换不再生硬跳变 */
+@keyframes claw-fade-up {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.persons-view, .persons-split, .dashboard, .tools-view, .conv-view, .company-detail {
+  animation: claw-fade-up .28s ease both;
+}
+
+/* 无障碍: 尊重系统"减少动态效果"设置 */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
 }
 
 /* --- 滚动条美化 ------------------------------------------------------------ */
