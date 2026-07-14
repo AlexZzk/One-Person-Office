@@ -347,14 +347,16 @@ html.dark  { --color-bg-surface: rgba(27,29,35,.72); }
 
 /* 卡片类: 渐变玻璃底 + 玻璃切边高光 + 带色阴影 (v4.1 去平色) */
 .card, .el-card,
-.stat-card, .summary-card, .tool-card, .person-tool-card, .type-chart-card {
+.stat-card, .summary-card, .tool-card, .person-tool-card, .type-chart-card,
+.company-card, .person-card {
   background: var(--surface-gradient) !important;
   border: 1px solid var(--glass-border);
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
   box-shadow: var(--surface-highlight), 0 2px 8px rgba(94,106,210,.06), 0 8px 24px rgba(17,19,24,.05);
 }
-.stat-card:hover, .tool-card:hover, .summary-card:hover {
+.stat-card:hover, .tool-card:hover, .summary-card:hover,
+.company-card:hover, .person-card:hover {
   box-shadow: var(--surface-highlight), 0 4px 14px rgba(94,106,210,.14), 0 14px 36px rgba(17,19,24,.08);
   border-color: rgba(94,106,210,.35);
 }
@@ -426,16 +428,18 @@ html.dark .el-button--default:not(.is-text):not(.is-link):hover {
 /* 统一卡片形态: 大圆角 + 玻璃描边; 所有 *-card 类共享同一形态基因 */
 .card, .el-card,
 .stat-card, .summary-card, .tool-card, .person-tool-card,
+.company-card, .person-card,
 .sidebar-item, .sidebar-person-item, .grant-tool-item {
   border-radius: var(--radius-lg);
 }
 
 /* 可点击卡片/行: hover 抬升 + 按压回落, 让"能点"一眼可感 */
-.tool-card, .sidebar-item, .sidebar-person-item, .stat-card {
+.tool-card, .sidebar-item, .sidebar-person-item, .stat-card, .company-card, .person-card {
   transition: transform var(--transition-fast), box-shadow var(--transition-fast),
               border-color var(--transition-fast), background var(--transition-fast);
 }
-.tool-card:active, .sidebar-item:active, .sidebar-person-item:active {
+.tool-card:active, .sidebar-item:active, .sidebar-person-item:active,
+.company-card:active, .person-card:active {
   transform: scale(.985);
 }
 .stat-card:hover { box-shadow: var(--shadow-md); transform: translateY(-2px); }

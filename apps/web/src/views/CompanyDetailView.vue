@@ -2129,8 +2129,7 @@ watch(activeMainTab, (tab) => {
 <style scoped>
 .company-detail {
   padding: var(--space-6) var(--space-8);
-  max-width: 1200px;
-  margin: 0 auto;
+  /* UI-v4: 去限宽, 宽屏自适应 */
 }
 
 /* Header */
