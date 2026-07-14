@@ -88,7 +88,7 @@
   --shell-gap: 14px;
 
   /* 侧边栏宽度 */
-  --sidebar-width:          200px;
+  --sidebar-width:          clamp(200px, 13vw, 264px);
   --sidebar-collapsed-width: 56px;
 
   /* 字体 */

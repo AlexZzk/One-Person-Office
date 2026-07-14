@@ -15,81 +15,40 @@
       </div>
     </div>
 
+    <!-- UX 重排: 去左右分栏 — 左侧静态信息压缩为顶部 hero 卡, 全宽工作区留给 tabs.
+         元数据(创建/更新时间)移入编辑 dialog 场景, 不再常驻占位。 -->
+    <div class="company-hero card">
+      <div class="company-logo-xl">
+        <img v-if="company.logoUrl" :src="company.logoUrl" :alt="company.name" class="logo-img" />
+        <el-icon v-else class="logo-placeholder"><OfficeBuilding /></el-icon>
+      </div>
+      <div class="hero-info">
+        <div class="hero-title-row">
+          <h2 class="hero-name">{{ company.name }}</h2>
+          <el-tag :type="company.status === 'ACTIVE' ? 'success' : 'info'" size="small">
+            {{ company.status === 'ACTIVE' ? '运营中' : '停用' }}
+          </el-tag>
+          <el-tag size="small" type="info">
+            <el-icon style="margin-right: 3px;"><User /></el-icon>
+            {{ company.memberCount }} 人
+          </el-tag>
+          <span v-if="company.industry" class="hero-industry">{{ company.industry }}</span>
+        </div>
+        <p v-if="company.description" class="company-desc hero-desc">{{ company.description }}</p>
+        <div v-if="company.members?.length" class="comp-role-summary">
+          <span v-for="r in memberRoleBreakdown" :key="r.role" class="comp-role-chip" :class="r.role">
+            {{ r.label }} × {{ r.count }}
+          </span>
+        </div>
+      </div>
+      <div class="hero-actions">
+        <el-button size="small" type="primary" plain
+          @click="$router.push(`/companies/${company.id}/office`)">🏢 虚拟办公室</el-button>
+        <el-button size="small" :icon="Edit" @click="showEdit = true">编辑</el-button>
+      </div>
+    </div>
+
     <div class="detail-layout">
-      <!-- Left: Company info panel -->
-      <aside class="profile-panel">
-        <div class="profile-hero">
-          <div class="company-logo-xl">
-            <img v-if="company.logoUrl" :src="company.logoUrl" :alt="company.name" class="logo-img" />
-            <el-icon v-else class="logo-placeholder"><OfficeBuilding /></el-icon>
-          </div>
-          <div class="hero-info">
-            <h2 class="hero-name">{{ company.name }}</h2>
-            <div v-if="company.industry" class="hero-industry">{{ company.industry }}</div>
-            <div class="hero-tags">
-              <el-tag :type="company.status === 'ACTIVE' ? 'success' : 'info'" size="small">
-                {{ company.status === 'ACTIVE' ? '运营中' : '停用' }}
-              </el-tag>
-              <el-tag size="small" type="info">
-                <el-icon style="margin-right: 3px;"><User /></el-icon>
-                {{ company.memberCount }} 人
-              </el-tag>
-            </div>
-            <el-button size="small" style="margin-top: 10px" type="primary" plain
-              @click="$router.push(`/companies/${company.id}/office`)">
-              🏢 进入虚拟办公室
-            </el-button>
-          </div>
-        </div>
-
-        <!-- Description -->
-        <div v-if="company.description" class="info-section">
-          <div class="info-section-title">简介</div>
-          <p class="company-desc">{{ company.description }}</p>
-        </div>
-
-        <!-- Member composition -->
-        <div v-if="company.members?.length" class="info-section">
-          <div class="info-section-title">成员构成</div>
-          <div class="composition-bars">
-            <div v-for="t in memberTypeBreakdown" :key="t.label" class="comp-bar-row">
-              <div class="comp-bar-label" :style="{ color: t.color }">{{ t.label }}</div>
-              <div class="comp-bar-track">
-                <div
-                  class="comp-bar-fill"
-                  :style="{ width: t.pct + '%', background: t.color }"
-                />
-              </div>
-              <div class="comp-bar-count">{{ t.count }}</div>
-            </div>
-          </div>
-          <div class="comp-role-summary">
-            <span v-for="r in memberRoleBreakdown" :key="r.role" class="comp-role-chip" :class="r.role">
-              {{ r.label }} × {{ r.count }}
-            </span>
-          </div>
-        </div>
-
-        <!-- Metadata -->
-        <div class="info-section">
-          <div class="info-section-title">信息</div>
-          <div class="meta-item">
-            <span class="meta-label">创建时间</span>
-            <span class="meta-value">{{ formatDate(company.createdAt) }}</span>
-          </div>
-          <div class="meta-item">
-            <span class="meta-label">更新时间</span>
-            <span class="meta-value">{{ formatDate(company.updatedAt) }}</span>
-          </div>
-        </div>
-
-        <!-- Edit -->
-        <div class="info-section">
-          <el-button style="width: 100%" @click="showEdit = true" :icon="Edit">编辑公司信息</el-button>
-        </div>
-      </aside>
-
-      <!-- Right: Main content with tabs -->
       <main class="main-content">
         <!-- Tab bar -->
         <div class="tab-bar">
@@ -2146,13 +2105,25 @@ watch(activeMainTab, (tab) => {
 .breadcrumb-sep { color: var(--color-text-tertiary); }
 .header-actions { display: flex; gap: var(--space-2); }
 
-/* Layout */
-.detail-layout {
-  display: grid;
-  grid-template-columns: 280px 1fr;
-  gap: var(--space-6);
-  align-items: start;
+/* Layout: UX 重排后单列全宽 */
+.detail-layout { display: block; }
+
+/* Hero 卡 (替代原左侧常驻面板) */
+.company-hero {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-6);
+  margin-bottom: var(--space-5);
 }
+.company-hero .company-logo-xl { width: 56px; height: 56px; flex-shrink: 0; }
+.hero-title-row { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.hero-desc {
+  margin: var(--space-2) 0;
+  overflow: hidden; display: -webkit-box;
+  -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
+.hero-actions { display: flex; gap: var(--space-2); flex-shrink: 0; }
 
 /* Profile panel */
 .profile-panel {
