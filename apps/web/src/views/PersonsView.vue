@@ -961,8 +961,7 @@ onUnmounted(() => {
 /* ══ GRID MODE ══════════════════════════════════════════════════════════════ */
 .persons-view {
   padding: var(--space-8);
-  max-width: 1200px;
-  margin: 0 auto;
+  /* UI-v4: 去限宽, 宽屏自适应 */
 }
 
 .filter-bar {
@@ -1026,7 +1025,7 @@ onUnmounted(() => {
 /* ══ SPLIT MODE ════════════════════════════════════════════════════════════ */
 .persons-split {
   display: flex;
-  height: 100vh;
+  height: 100%;
   overflow: hidden;
 }
 

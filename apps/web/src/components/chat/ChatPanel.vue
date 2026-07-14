@@ -94,21 +94,25 @@
 
       <template v-else>
         <div
-          v-for="msg in messages"
+          v-for="(msg, idx) in messages"
           :key="msg.id"
           class="message-row"
-          :class="{ 'is-mine': msg.fromPersonId === supervisorPersonId }"
+          :class="{ 'is-mine': msg.fromPersonId === supervisorPersonId, 'is-grouped': isGrouped(idx) }"
         >
-          <PersonAvatar
-            v-if="msg.fromPersonId !== supervisorPersonId"
-            :name="senderName(msg.fromPersonId)"
-            :type="senderType(msg.fromPersonId)"
-            size="sm"
-            class="msg-avatar"
-          />
+          <!-- 连发分组: 同一人 3 分钟内的后续消息不重复头像, 用占位对齐 -->
+          <template v-if="msg.fromPersonId !== supervisorPersonId">
+            <PersonAvatar
+              v-if="!isGrouped(idx)"
+              :name="senderName(msg.fromPersonId)"
+              :type="senderType(msg.fromPersonId)"
+              size="sm"
+              class="msg-avatar"
+            />
+            <div v-else class="msg-avatar-spacer" />
+          </template>
           <div class="msg-body">
-            <!-- sender row (only for others' messages) -->
-            <div class="msg-sender-row" v-if="msg.fromPersonId !== supervisorPersonId">
+            <!-- sender row (only for others' messages, 分组消息不重复) -->
+            <div class="msg-sender-row" v-if="msg.fromPersonId !== supervisorPersonId && !isGrouped(idx)">
               <span class="msg-sender">{{ senderName(msg.fromPersonId) }}</span>
               <span v-if="intentMeta(msg.intent)" class="intent-chip" :class="intentMeta(msg.intent)!.cls">
                 {{ intentMeta(msg.intent)!.label }}
@@ -289,6 +293,15 @@ function bubbleClass(msg: ChatMessageDTO): string {
   if (msg.intent === 'RESULT_REPORT') return 'bubble-report'
   if (msg.intent === 'NOTIFY') return 'bubble-notify'
   return ''
+}
+
+/** UX: 连发分组 — 与上一条同发送者且间隔 < 3 分钟, 收紧行距并省略头像/名字 */
+function isGrouped(idx: number): boolean {
+  if (idx === 0) return false
+  const cur = messages.value[idx]
+  const prev = messages.value[idx - 1]
+  if (!prev || prev.fromPersonId !== cur.fromPersonId) return false
+  return new Date(cur.createdAt).getTime() - new Date(prev.createdAt).getTime() < 3 * 60 * 1000
 }
 
 const props = defineProps<{
@@ -636,18 +649,18 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: var(--color-bg-base);
+  background: transparent; /* 让环境光透过 content-card */
   overflow: hidden;
 }
 
-/* Header */
+/* Header: 透明玻璃, 与消息区融为一体 */
 .panel-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: var(--space-3) var(--space-5);
-  background: var(--color-bg-surface);
-  border-bottom: 1px solid var(--color-border);
+  background: transparent;
+  border-bottom: 1px solid var(--glass-border);
   flex-shrink: 0;
 }
 .header-left { display: flex; align-items: center; gap: var(--space-3); }
@@ -669,14 +682,16 @@ onBeforeUnmount(() => {
 .session-tag { color: var(--color-primary); }
 .header-actions { display: flex; align-items: center; gap: var(--space-2); }
 
-/* Members bar */
+/* Members bar: 头像轻微叠放, 压缩纵向空间 */
 .members-bar {
-  display: flex; gap: var(--space-1); padding: var(--space-2) var(--space-5);
-  background: var(--color-bg-surface);
-  border-bottom: 1px solid var(--color-border);
+  display: flex; padding: var(--space-2) var(--space-5);
+  background: transparent;
+  border-bottom: 1px solid var(--glass-border);
   flex-wrap: wrap;
   flex-shrink: 0;
 }
+.members-bar > * { margin-right: -6px; transition: transform var(--transition-fast); }
+.members-bar > *:hover { transform: translateY(-2px) scale(1.08); z-index: 1; }
 
 /* Messages */
 .messages-area {
@@ -698,7 +713,10 @@ onBeforeUnmount(() => {
   display: flex; align-items: flex-start; gap: var(--space-3);
 }
 .message-row.is-mine { flex-direction: row-reverse; }
+/* 连发分组: 行距收紧 (messages-area gap 由分组行自身负 margin 抵消) */
+.message-row.is-grouped { margin-top: calc(var(--space-4) * -1 + 4px); }
 .msg-avatar { flex-shrink: 0; margin-top: 2px; }
+.msg-avatar-spacer { width: 28px; flex-shrink: 0; }
 .msg-body { max-width: 72%; display: flex; flex-direction: column; gap: 4px; }
 .is-mine .msg-body { align-items: flex-end; }
 
@@ -811,14 +829,28 @@ onBeforeUnmount(() => {
   padding: 0 4px;
 }
 
-/* Input */
+/* Input: 悬浮玻璃 composer, 不再是贴底通栏 */
 .input-area {
   position: relative;
-  border-top: 1px solid var(--color-border);
-  background: var(--color-bg-surface);
-  padding: var(--space-3) var(--space-5);
+  border-top: none;
+  background: transparent;
+  padding: var(--space-2) var(--space-5) var(--space-4);
   display: flex; flex-direction: column; gap: var(--space-2);
   flex-shrink: 0;
+}
+.input-row {
+  background: var(--glass-bg-strong);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--surface-highlight), 0 6px 20px rgba(17,19,24,.08);
+  padding: var(--space-2);
+}
+.input-row :deep(.el-textarea__inner) {
+  background: transparent;
+  box-shadow: none !important;
+  border: none;
 }
 
 /* Inline @mention popup */
@@ -857,13 +889,15 @@ onBeforeUnmount(() => {
 }
 
 .send-btn {
-  width: 44px; height: 44px; border-radius: var(--radius-md);
-  background: var(--color-primary); color: white; border: none;
+  width: 40px; height: 40px; border-radius: var(--radius-md);
+  background: linear-gradient(135deg, var(--color-primary-light), var(--color-primary-dark));
+  color: white; border: none;
   cursor: pointer; display: flex; align-items: center; justify-content: center;
   font-size: 18px; flex-shrink: 0; align-self: flex-end;
-  transition: background var(--transition-fast), opacity var(--transition-fast);
+  box-shadow: 0 2px 8px rgba(94,106,210,.30);
+  transition: box-shadow var(--transition-fast), transform var(--transition-fast), opacity var(--transition-fast);
 }
-.send-btn:hover:not(:disabled) { background: var(--color-primary-dark); }
+.send-btn:hover:not(:disabled) { box-shadow: 0 4px 14px rgba(94,106,210,.45); transform: translateY(-1px); }
 .send-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
 .no-supervisor-warn {

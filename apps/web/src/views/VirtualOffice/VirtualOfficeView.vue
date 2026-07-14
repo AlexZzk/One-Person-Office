@@ -101,7 +101,7 @@ function formatRelative(iso: string) {
 
 <style scoped>
 .office-view {
-  display: flex; flex-direction: column; height: 100vh; background: #14171e;
+  display: flex; flex-direction: column; height: 100%; background: #14171e;
 }
 .office-bar {
   display: flex; align-items: center; gap: 16px;

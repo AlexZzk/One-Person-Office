@@ -10,16 +10,17 @@
 
     <!-- 筛选栏 -->
     <div class="filter-bar card">
-      <el-select v-model="filters.companyId" clearable placeholder="公司" style="width: 200px">
+      <el-select v-model="filters.companyId" clearable placeholder="公司" style="width: 200px" @change="refresh">
         <el-option v-for="c in companies" :key="c.id" :label="c.name" :value="c.id" />
       </el-select>
-      <el-select v-model="filters.status" clearable placeholder="状态" style="width: 160px">
-        <el-option label="Open" value="open" />
-        <el-option label="Approved" value="approved" />
-        <el-option label="Merged" value="merged" />
-        <el-option label="Rejected" value="rejected" />
-      </el-select>
-      <el-button type="primary" :icon="Search" @click="refresh">查询</el-button>
+      <!-- UX: 状态用一键 pill 切换 (审核收件箱高频操作), 筛选即时生效 -->
+      <div class="status-pills">
+        <button
+          v-for="opt in STATUS_PILLS" :key="opt.value ?? 'all'"
+          class="status-pill" :class="{ active: filters.status === opt.value }"
+          @click="filters.status = opt.value; refresh()"
+        >{{ opt.label }}</button>
+      </div>
     </div>
 
     <!-- PR 列表 -->
@@ -236,7 +237,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { Refresh, Search } from '@element-plus/icons-vue'
+import { Refresh } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   listCompanies,
@@ -260,6 +261,13 @@ const loading = ref(false)
 const companies = ref<CompanyDTO[]>([])
 const rows = ref<WorkspaceGlobalPushRequestDTO[]>([])
 
+const STATUS_PILLS: Array<{ label: string; value: import('@claw/shared').WorkspacePushRequestStatus | undefined }> = [
+  { label: '全部', value: undefined },
+  { label: '待审核', value: 'open' },
+  { label: '已批准', value: 'approved' },
+  { label: '已合并', value: 'merged' },
+  { label: '已拒绝', value: 'rejected' },
+]
 const filters = reactive<{
   companyId?: string
   status?: WorkspacePushRequestDTO['status']
@@ -510,6 +518,24 @@ onMounted(async () => {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   padding: var(--space-4);
+}
+
+.status-pills { display: flex; gap: var(--space-1); }
+.status-pill {
+  padding: 6px 14px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--glass-border);
+  background: var(--color-bg-surface);
+  color: var(--color-text-secondary);
+  font-size: 12px; font-weight: 500;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+.status-pill:hover { border-color: var(--color-primary); color: var(--color-primary); }
+.status-pill.active {
+  background: linear-gradient(120deg, var(--color-primary-light), var(--color-primary));
+  border-color: transparent;
+  color: #fff;
 }
 
 .filter-bar {

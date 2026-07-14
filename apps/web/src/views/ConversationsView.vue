@@ -418,19 +418,19 @@ watch(
 <style scoped>
 .conv-view {
   display: flex;
-  height: 100vh;
+  height: 100%;
   overflow: hidden;
   background: var(--color-bg-base);
 }
 
 /* ── Sidebar ─────────────────────────────────────────────────────────────── */
 .conv-sidebar {
-  width: 260px;
+  width: 280px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  background: var(--color-bg-surface);
-  border-right: 1px solid var(--color-border);
+  background: transparent;
+  border-right: 1px solid var(--glass-border);
   overflow: hidden;
 }
 .sidebar-header {
@@ -462,10 +462,17 @@ watch(
 .sidebar-item {
   display: flex; align-items: center; gap: var(--space-3);
   padding: 8px var(--space-3); cursor: pointer;
-  transition: background var(--transition-fast);
+  margin: 0 var(--space-2) 2px;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
 }
-.sidebar-item:hover { background: var(--color-bg-hover); }
-.sidebar-item.active { background: var(--color-primary-bg); }
+.sidebar-item:hover { background: var(--color-primary-bg); }
+.sidebar-item.active {
+  background: linear-gradient(120deg, rgba(99,102,241,.16), rgba(139,92,246,.10));
+  border-color: rgba(99,102,241,.25);
+}
+.sidebar-item.has-unread .item-name { font-weight: 700; }
 .sidebar-item.active .item-name { color: var(--color-primary); }
 
 .item-avatar { flex-shrink: 0; }

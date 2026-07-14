@@ -223,7 +223,7 @@ function onCompanyCreated(company: CompanyDTO) {
 <style scoped>
 .dashboard {
   padding: var(--space-8);
-  max-width: 1200px;
+  /* UI-v4: 去限宽, 宽屏下由内部 grid 自适应 */
   margin: 0 auto;
 }
 

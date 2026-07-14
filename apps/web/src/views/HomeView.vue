@@ -1,5 +1,5 @@
 <template>
-  <el-container style="height: 100vh;">
+  <el-container style="height: 100%;">
     <el-main style="display: flex; align-items: center; justify-content: center;">
       <el-result
         title="ClawOffice"
