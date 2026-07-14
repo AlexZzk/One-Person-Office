@@ -160,7 +160,7 @@
     <!-- ── Dialogs ─────────────────────────────────────────────────── -->
 
     <!-- Person picker（新建直接对话） -->
-    <el-dialog v-model="showPersonPicker" title="选择 Person 开始对话" width="480px">
+    <el-dialog append-to-body v-model="showPersonPicker" title="选择 Person 开始对话" width="480px">
       <div v-if="!identityStore.personId" class="picker-warn">
         <el-alert type="warning" :closable="false" title="未设置身份" description="请先在设置中选择代表你的 Person 身份。" />
         <el-button type="primary" style="margin-top: 12px" @click="$router.push('/settings'); showPersonPicker = false">
