@@ -44,9 +44,13 @@
     </div>
     <div v-else-if="!gridFiltered.length" class="empty-state">
       <el-empty
-        :description="gridSearch ? `没有匹配「${gridSearch}」的结果` : '还没有 Person'"
+        :description="gridSearch ? `没有匹配「${gridSearch}」的结果` : '还没有员工 — 从创建你的第一个 AI 员工开始'"
         :image-size="80"
-      />
+      >
+        <el-button v-if="!gridSearch" type="primary" size="large" :icon="Plus" @click="showCreate = true">
+          创建第一个员工
+        </el-button>
+      </el-empty>
     </div>
     <div v-else class="persons-grid">
       <PersonCard
@@ -318,8 +322,10 @@
                   v-if="hasToolConfigSchema(row.tool) || !row.tool.builtIn"
                   text size="small"
                   @click="row.override ? editToolAuthConfig(row.override) : toggleToolGrantAction(row.tool)"
-                >{{ row.override ? '编辑覆盖' : '个人覆盖' }}</el-button>
-                <el-button v-if="row.override" text type="danger" size="small" @click="handleRevokePersonTool(row.tool.id)">移除覆盖</el-button>
+                >{{ row.override ? (row.tool.builtIn ? '编辑覆盖' : '编辑授权') : (row.tool.builtIn ? '个人覆盖' : '授权') }}</el-button>
+                <el-button v-if="row.override" text type="danger" size="small" @click="handleRevokePersonTool(row.tool.id)">
+                  {{ row.tool.builtIn ? '移除覆盖' : '撤销授权' }}
+                </el-button>
               </div>
             </div>
           </div>
@@ -525,14 +531,21 @@ const person = computed(() =>
 )
 
 // UX 重排: CEO 点开员工最想看'它正在干什么' → 待办第一且为默认落地页;
-// '工作区'tab 展示的是 P0-B 后已废弃的旧目录模型, 纯冗余 → 删除。
-const detailTabs = [
-  { key: 'todos',     label: '待办',    icon: '✅' },
-  { key: 'info',      label: '资料',    icon: '📋' },
-  { key: 'soul',      label: 'SOUL',   icon: '🧠' },
-  { key: 'tools',     label: '工具',    icon: '🔧' },
-  { key: 'settings',  label: '配置',    icon: '⚙️' },
-]
+// 按类型分流: 人类是真实用户, 没有 SOUL/工具执行面 — 只保留 待办/资料/配置。
+const detailTabs = computed(() => {
+  const base = [
+    { key: 'todos',    label: '待办', icon: '✅' },
+    { key: 'info',     label: '资料', icon: '📋' },
+  ]
+  if (person.value?.cognitiveType === 'AI') {
+    base.push(
+      { key: 'soul',   label: 'SOUL', icon: '🧠' },
+      { key: 'tools',  label: '工具', icon: '🔧' },
+    )
+  }
+  base.push({ key: 'settings', label: '配置', icon: '⚙️' })
+  return base
+})
 
 function formatDateTime(d: Date | string) {
   return new Date(d).toLocaleString('zh-CN')
@@ -1185,7 +1198,7 @@ onUnmounted(() => {
 .detail-tab-content {
   flex: 1;
   overflow-y: auto;
-  padding: var(--space-6);
+  padding: var(--space-6) max(var(--space-6), calc((100% - 880px) / 2));
   background: var(--surface-gradient);
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-lg);
@@ -1193,7 +1206,7 @@ onUnmounted(() => {
 }
 
 /* ── Tab: 资料 ───────────────────────────────────────────────────────────── */
-.tab-info { max-width: 680px; }
+.tab-info { }
 .tab-soul { max-width: 920px; display: flex; flex-direction: column; gap: var(--space-4); }
 
 .info-section {
