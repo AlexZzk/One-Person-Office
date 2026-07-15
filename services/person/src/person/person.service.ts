@@ -128,6 +128,44 @@ export class PersonService {
     return toCognitionDto(cognition)
   }
 
+  /**
+   * 一键覆盖: 把某个公司级 LLM 配置应用到该公司全部 AI 员工。
+   * 员工 cognition 只改 modelSource/companyLlmConfigId (upsert 的 update 分支
+   * 只写传入字段, 个人 token 等不受影响); 之后想改回独立配置到员工设置页切换即可。
+   */
+  async applyCompanyLlmToAllMembers(companyId: string, companyLlmConfigId: string) {
+    const company = await this.store.findCompany(companyId)
+    if (!company) throw new NotFoundException(`Company ${companyId} not found`)
+    const cfg = await this.store.findCompanyLLMConfig(companyLlmConfigId)
+    if (!cfg || (cfg as any).companyId !== companyId) {
+      throw new NotFoundException(`LLM config ${companyLlmConfigId} not found in company ${companyId}`)
+    }
+
+    const members = ((company as any).members ?? []) as Array<{ personId: string; person?: { cognitiveType: string; status: string } }>
+    const targets = members.filter(m => m.person && m.person.cognitiveType !== 'HUMAN' && m.person.status === 'ACTIVE')
+
+    let applied = 0
+    for (const m of targets) {
+      await this.store.upsertCognition(
+        m.personId,
+        {
+          personId: m.personId,
+          mode: 'LLM',
+          modelSource: 'company',
+          companyLlmConfigId,
+        } as any,
+        {
+          mode: 'LLM',
+          modelSource: 'company',
+          companyLlmConfigId,
+        } as any,
+      )
+      applied++
+    }
+    console.info(`[Cognition] company llm config ${companyLlmConfigId} applied to ${applied} member(s) of company ${companyId}`)
+    return { applied, total: targets.length }
+  }
+
   async setCognition(personId: string, dto: UpdateCognitionDto) {
     await this.assertExists(personId)
 

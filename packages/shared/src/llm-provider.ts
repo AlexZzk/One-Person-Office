@@ -20,8 +20,18 @@ export interface LLMMessage {
   content: string
 }
 
-/** LLM 请求默认超时：10 分钟。私有化部署模型推理可能较慢，不应使用短超时。 */
-const DEFAULT_LLM_TIMEOUT_MS = 10 * 60 * 1000  // 10 minutes
+/**
+ * LLM 请求默认超时: 实际不限时 (24h)。
+ * 对话式协作不是实时问答 — 模型"基本都会返回, 只是时间长短问题",
+ * 短超时只会把慢响应变成假错误。仍可用 Person cognition.llmTimeoutMs 设定上限;
+ * 传 0 或负数同样视为不限时。
+ */
+const DEFAULT_LLM_TIMEOUT_MS = 24 * 60 * 60 * 1000  // 24h ≈ 无限
+
+/** 归一化超时: undefined/0/负数 → 不限时 (24h) */
+function resolveTimeout(timeoutMs?: number): number {
+  return timeoutMs && timeoutMs > 0 ? timeoutMs : DEFAULT_LLM_TIMEOUT_MS
+}
 
 /**
  * 单次 LLM 回复默认最大 Token 数：8192。
@@ -78,7 +88,7 @@ export interface LLMProvider {
 export class AnthropicProvider implements LLMProvider {
   async call(params: LLMCallParams): Promise<LLMCallResult> {
     const Anthropic = (await import('@anthropic-ai/sdk')).default
-    const client = new Anthropic({ apiKey: params.apiKey, timeout: params.timeoutMs ?? DEFAULT_LLM_TIMEOUT_MS })
+    const client = new Anthropic({ apiKey: params.apiKey, timeout: resolveTimeout(params.timeoutMs) })
 
     const messages: LLMMessage[] = [
       ...params.messages,
@@ -118,7 +128,7 @@ export class AnthropicProvider implements LLMProvider {
 export class OpenAIProvider implements LLMProvider {
   async call(params: LLMCallParams): Promise<LLMCallResult> {
     const OpenAI = (await import('openai')).default
-    const client = new OpenAI({ apiKey: params.apiKey, timeout: params.timeoutMs ?? DEFAULT_LLM_TIMEOUT_MS })
+    const client = new OpenAI({ apiKey: params.apiKey, timeout: resolveTimeout(params.timeoutMs) })
 
     const messages = [
       { role: 'system' as const, content: params.systemPrompt },
@@ -128,7 +138,8 @@ export class OpenAIProvider implements LLMProvider {
 
     const response = await client.chat.completions.create({
       model: params.model,
-      max_tokens: params.maxTokens ?? DEFAULT_MAX_TOKENS,
+      // 未显式配置时不限制输出长度 (max_tokens 对 OpenAI 协议是可选参数)
+      ...(params.maxTokens ? { max_tokens: params.maxTokens } : {}),
       messages,
     })
 
@@ -251,7 +262,8 @@ export class CustomProvider implements LLMProvider {
       try {
         const payload = {
           model: params.model,
-          max_tokens: params.maxTokens ?? DEFAULT_MAX_TOKENS,
+          // 未显式配置时不下发 max_tokens, 由网关/模型自行决定输出上限
+          ...(params.maxTokens ? { max_tokens: params.maxTokens } : {}),
           messages,
           // 显式关闭流式，避免部分网关返回 SSE 导致 JSON 解析失败
           stream: false,
@@ -262,7 +274,7 @@ export class CustomProvider implements LLMProvider {
           'Content-Type': 'application/json',
           ...(params.apiKey ? { Authorization: `Bearer ${params.apiKey}` } : {}),
           ...(this.options.authToken ? { 'x-auth-token': this.options.authToken } : {}),
-        }, this.options.skipSsl ?? false, params.timeoutMs ?? DEFAULT_LLM_TIMEOUT_MS)
+        }, this.options.skipSsl ?? false, resolveTimeout(params.timeoutMs))
 
         if (raw.status < 200 || raw.status >= 300) {
           throw new Error(

@@ -151,12 +151,18 @@
         </div>
       </div>
 
-      <div class="input-row">
+      <!-- 等待回复提示: 对话不是实时问答, 未返回前不允许追加消息 -->
+      <div v-if="sending" class="awaiting-reply">
+        <span class="awaiting-dots"><i></i><i></i><i></i></span>
+        对方思考中… 模型返回可能需要一段时间, 请耐心等待
+      </div>
+      <div class="input-row" :class="{ 'is-waiting': sending }">
         <el-input
           v-model="inputText"
           type="textarea"
           :rows="2"
-          :placeholder="chat.type === 'group' ? '输入消息… 输入 @ 可提及成员 · Enter 发送 · Shift+Enter 换行' : '输入消息… (Enter 发送 · Shift+Enter 换行)'"
+          :disabled="sending"
+          :placeholder="sending ? '等待回复中, 暂不能追加消息…' : (chat.type === 'group' ? '输入消息… 输入 @ 可提及成员 · Enter 发送 · Shift+Enter 换行' : '输入消息… (Enter 发送 · Shift+Enter 换行)')"
           resize="none"
           @input="handleTextInput"
           @keydown.enter.exact.prevent="handleEnterKey"
@@ -835,6 +841,26 @@ onBeforeUnmount(() => {
   background: var(--color-bg-hover); border-radius: 4px;
   padding: 0 4px;
 }
+
+/* 等待回复提示 */
+.awaiting-reply {
+  display: flex; align-items: center; gap: var(--space-2);
+  font-size: 12px; color: var(--color-text-secondary);
+  padding: 0 var(--space-2);
+}
+.awaiting-dots { display: inline-flex; gap: 3px; }
+.awaiting-dots i {
+  width: 5px; height: 5px; border-radius: 50%;
+  background: var(--color-primary);
+  animation: awaiting-bounce 1.2s ease-in-out infinite;
+}
+.awaiting-dots i:nth-child(2) { animation-delay: .15s; }
+.awaiting-dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes awaiting-bounce {
+  0%, 60%, 100% { transform: translateY(0); opacity: .4; }
+  30% { transform: translateY(-4px); opacity: 1; }
+}
+.input-row.is-waiting { opacity: .75; }
 
 /* Input: 悬浮玻璃 composer, 与消息流同宽居中 */
 .input-area {
