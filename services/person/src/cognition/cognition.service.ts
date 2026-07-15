@@ -116,7 +116,8 @@ export class CognitionService {
 
     // 4. 从 ChatMessage 加载历史（按时间升序，以 personId 区分 assistant/user）
     const rawHistory = await this.loadChatHistory(chatId, sessionId, personId)
-    const maxTokens = effective.maxTokens ?? cog.llmMaxTokens ?? DEFAULT_MAX_TOKENS
+    // max_tokens: 只有显式配置才限制; anthropic 场景 provider 内部有必填兜底
+    const maxTokens = effective.maxTokens ?? cog.llmMaxTokens ?? undefined
 
     // 5. 调用 LLM
     const customOptions =
@@ -210,7 +211,7 @@ export class CognitionService {
       systemPrompt,
       messages: [],
       userMessage,
-      maxTokens: effective.maxTokens ?? cog.llmMaxTokens ?? DEFAULT_MAX_TOKENS,
+      maxTokens: effective.maxTokens ?? cog.llmMaxTokens ?? undefined,
       timeoutMs: effective.timeoutMs ?? cog.llmTimeoutMs ?? undefined,
       // T1-6: task execution prompt 跨步稳定, 启用 prompt cache
       cacheSystemPrompt: true,

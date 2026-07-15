@@ -378,6 +378,12 @@
                 </div>
               </div>
               <div class="llm-cfg-actions">
+                <el-button
+                  size="small" type="primary" plain
+                  :loading="applyingLlmConfigId === cfg.id"
+                  :disabled="!cfg.hasToken"
+                  @click="handleApplyLlmToAll(cfg)"
+                >应用到全员</el-button>
                 <el-button size="small" text type="primary" @click="openEditLLMConfig(cfg)">编辑</el-button>
                 <el-button size="small" text type="danger" @click="handleDeleteLLMConfig(cfg)">删除</el-button>
               </div>
@@ -1104,6 +1110,26 @@ const attachableRepos = computed(() => {
 
 // ── M5.x 公司共有 LLM 配置 ─────────────────────────────────────────────
 const llmConfigs = ref<CompanyLLMConfigDTO[]>([])
+
+// 一键覆盖: 把某个公司模型配置应用到全部 AI 员工 (员工默认用公司模型, 想独立到员工设置页改)
+const applyingLlmConfigId = ref<string | null>(null)
+async function handleApplyLlmToAll(cfg: CompanyLLMConfigDTO) {
+  if (!company.value) return
+  await ElMessageBox.confirm(
+    `将「${cfg.label}」(${cfg.model}) 设为公司全部 AI 员工的模型来源？员工的个人密钥等设置不受影响, 单个员工仍可在其设置页切回独立配置。`,
+    '应用到全员', { type: 'warning', confirmButtonText: '应用', cancelButtonText: '取消' },
+  )
+  applyingLlmConfigId.value = cfg.id
+  try {
+    const { applyCompanyLlmToAll } = await import('@/api/persons')
+    const res = await applyCompanyLlmToAll(company.value.id, cfg.id)
+    ElMessage.success(`已应用到 ${res.applied} 名 AI 员工`)
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.message ?? e.message)
+  } finally {
+    applyingLlmConfigId.value = null
+  }
+}
 const loadingLLMConfigs = ref(false)
 const showLLMConfigDialog = ref(false)
 const savingLLMConfig = ref(false)

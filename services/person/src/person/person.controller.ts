@@ -109,6 +109,12 @@ export class PersonController {
     return this.personService.setCognition(id, dto)
   }
 
+  /** POST /persons/apply-company-llm — 公司模型一键应用到全员 (AI 成员) */
+  @Post('apply-company-llm')
+  applyCompanyLlm(@Body() body: { companyId: string; companyLlmConfigId: string }) {
+    return this.personService.applyCompanyLlmToAllMembers(body.companyId, body.companyLlmConfigId)
+  }
+
   /**
    * 移除 Cognition（将 Person 降级为无认知驱动，效果等同 HUMAN 类型）
    * DELETE /persons/:id/cognition

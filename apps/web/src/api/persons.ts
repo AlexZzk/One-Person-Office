@@ -100,3 +100,8 @@ export function getPersonCompanies(personId: string) {
 export function clearPersonData(types: ('persons' | 'chats')[]) {
   return client.post<{ cleared: string[] }>('/persons/clear-data', { types }).then((r) => r.data)
 }
+
+/** 公司模型一键应用到全员 (AI 成员) */
+export function applyCompanyLlmToAll(companyId: string, companyLlmConfigId: string) {
+  return client.post<{ applied: number; total: number }>('/persons/apply-company-llm', { companyId, companyLlmConfigId }).then(r => r.data)
+}

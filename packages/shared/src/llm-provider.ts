@@ -20,8 +20,18 @@ export interface LLMMessage {
   content: string
 }
 
-/** LLM 请求默认超时：10 分钟。私有化部署模型推理可能较慢，不应使用短超时。 */
-const DEFAULT_LLM_TIMEOUT_MS = 10 * 60 * 1000  // 10 minutes
+/**
+ * LLM 请求默认超时: 实际不限时 (24h)。
+ * 对话式协作不是实时问答 — 模型"基本都会返回, 只是时间长短问题",
+ * 短超时只会把慢响应变成假错误。仍可用 Person cognition.llmTimeoutMs 设定上限;
+ * 传 0 或负数同样视为不限时。
+ */
+const DEFAULT_LLM_TIMEOUT_MS = 24 * 60 * 60 * 1000  // 24h ≈ 无限
+
+/** 归一化超时: undefined/0/负数 → 不限时 (24h) */
+function resolveTimeout(timeoutMs?: number): number {
+  return timeoutMs && timeoutMs > 0 ? timeoutMs : DEFAULT_LLM_TIMEOUT_MS
+}
 
 /**
  * 单次 LLM 回复默认最大 Token 数：8192。
@@ -78,7 +88,7 @@ export interface LLMProvider {
 export class AnthropicProvider implements LLMProvider {
   async call(params: LLMCallParams): Promise<LLMCallResult> {
     const Anthropic = (await import('@anthropic-ai/sdk')).default
-    const client = new Anthropic({ apiKey: params.apiKey, timeout: params.timeoutMs ?? DEFAULT_LLM_TIMEOUT_MS })
+    const client = new Anthropic({ apiKey: params.apiKey, timeout: resolveTimeout(params.timeoutMs) })
 
     const messages: LLMMessage[] = [
       ...params.messages,
@@ -118,7 +128,7 @@ export class AnthropicProvider implements LLMProvider {
 export class OpenAIProvider implements LLMProvider {
   async call(params: LLMCallParams): Promise<LLMCallResult> {
     const OpenAI = (await import('openai')).default
-    const client = new OpenAI({ apiKey: params.apiKey, timeout: params.timeoutMs ?? DEFAULT_LLM_TIMEOUT_MS })
+    const client = new OpenAI({ apiKey: params.apiKey, timeout: resolveTimeout(params.timeoutMs) })
 
     const messages = [
       { role: 'system' as const, content: params.systemPrompt },
@@ -128,7 +138,8 @@ export class OpenAIProvider implements LLMProvider {
 
     const response = await client.chat.completions.create({
       model: params.model,
-      max_tokens: params.maxTokens ?? DEFAULT_MAX_TOKENS,
+      // 未显式配置时不限制输出长度 (max_tokens 对 OpenAI 协议是可选参数)
+      ...(params.maxTokens ? { max_tokens: params.maxTokens } : {}),
       messages,
     })
 
@@ -208,7 +219,38 @@ export class CustomProvider implements LLMProvider {
     }
   }
 
+  /**
+   * 瞬时错误自动重试:
+   *   - 上游 429 (限流/并发上限) 与 5xx (如华为网关 '网络繁忙, 请稍后重试')
+   *     属可恢复错误, 按指数退避重试 (默认 3 次: 1.5s / 4.5s / 13.5s)。
+   *   - 4xx 鉴权/参数错误不重试 (重试也不会好)。
+   *   - 次数用 LLM_RETRY_ATTEMPTS 环境变量调整 (0=关闭重试)。
+   */
   private async callOpenAICompatible(
+    params: LLMCallParams,
+    messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
+  ) {
+    const maxRetries = Number(process.env.LLM_RETRY_ATTEMPTS ?? '3')
+    let lastErr: unknown
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        return await this.tryAllEndpoints(params, messages)
+      } catch (err: any) {
+        lastErr = err
+        const msg = String(err?.message ?? err)
+        // 只重试瞬时错误: 429 / 5xx / 网络层失败 (ECONNRESET 等)
+        const transient = /HTTP (429|5\d\d) /.test(msg)
+          || /ECONNRESET|ETIMEDOUT|ECONNREFUSED|socket hang up|network/i.test(msg)
+        if (!transient || attempt === maxRetries) throw err
+        const delay = 1500 * Math.pow(3, attempt)
+        console.warn(`[CustomProvider] transient error (attempt ${attempt + 1}/${maxRetries + 1}), retry in ${delay}ms: ${msg.slice(0, 200)}`)
+        await new Promise(r => setTimeout(r, delay))
+      }
+    }
+    throw lastErr
+  }
+
+  private async tryAllEndpoints(
     params: LLMCallParams,
     messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
   ) {
@@ -220,7 +262,8 @@ export class CustomProvider implements LLMProvider {
       try {
         const payload = {
           model: params.model,
-          max_tokens: params.maxTokens ?? DEFAULT_MAX_TOKENS,
+          // 未显式配置时不下发 max_tokens, 由网关/模型自行决定输出上限
+          ...(params.maxTokens ? { max_tokens: params.maxTokens } : {}),
           messages,
           // 显式关闭流式，避免部分网关返回 SSE 导致 JSON 解析失败
           stream: false,
@@ -231,7 +274,7 @@ export class CustomProvider implements LLMProvider {
           'Content-Type': 'application/json',
           ...(params.apiKey ? { Authorization: `Bearer ${params.apiKey}` } : {}),
           ...(this.options.authToken ? { 'x-auth-token': this.options.authToken } : {}),
-        }, this.options.skipSsl ?? false, params.timeoutMs ?? DEFAULT_LLM_TIMEOUT_MS)
+        }, this.options.skipSsl ?? false, resolveTimeout(params.timeoutMs))
 
         if (raw.status < 200 || raw.status >= 300) {
           throw new Error(
@@ -262,7 +305,7 @@ export class CustomProvider implements LLMProvider {
     }
 
     const message = lastError instanceof Error ? `${lastError.message}` : String(lastError)
-    throw new Error(`Custom provider request failed after ${candidateUrls.length} attempt(s): ${message}`)
+    throw new Error(`Custom provider request failed (${candidateUrls.length} endpoint(s) tried): ${message}`)
   }
 
 

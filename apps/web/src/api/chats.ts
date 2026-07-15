@@ -69,7 +69,9 @@ export function closeSession(chatId: string, sessionId: string) {
 // ── Messages ──────────────────────────────────────────────────────────────────
 
 export function sendChatMessage(chatId: string, dto: SendChatMessageDTO) {
-  return client.post<ChatMessageResult>(`/chats/${chatId}/messages`, dto).then(r => r.data)
+  // 对话式协作不是实时问答: 后端要等 AI 生成完才返回, 可能数分钟。
+  // timeout: 0 = 不限时 (全局默认 30s 只适用于普通 CRUD), 等真实异常而不是假超时。
+  return client.post<ChatMessageResult>(`/chats/${chatId}/messages`, dto, { timeout: 0 }).then(r => r.data)
 }
 
 export function getChatMessages(chatId: string, opts?: { sessionId?: string; limit?: number; offset?: number }) {
