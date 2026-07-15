@@ -160,7 +160,7 @@
         <el-input
           v-model="inputText"
           type="textarea"
-          :rows="2"
+          :autosize="{ minRows: 2, maxRows: 10 }"
           :disabled="sending"
           :placeholder="sending ? '等待回复中, 暂不能追加消息…' : (chat.type === 'group' ? '输入消息… 输入 @ 可提及成员 · Enter 发送 · Shift+Enter 换行' : '输入消息… (Enter 发送 · Shift+Enter 换行)')"
           resize="none"

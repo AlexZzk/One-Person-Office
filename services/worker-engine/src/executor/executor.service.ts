@@ -2001,19 +2001,24 @@ export class ExecutorService {
     const terminal = new Set(['done', 'cancelled', 'deferred', 'rejected'])
     const activeSiblings = siblings.filter(s => !terminal.has(s.status))
 
-    // 情况 A: 父任务下从未派过别人 → 直聊
-    if (siblings.length === 0) {
+    // Bug-fix(群聊): 父任务源会话里若有人类主管在旁观 (用户给 PM 下的需求),
+    // 即便是第一次委派也应拉群, 让主管全程可见 —— "增加第三个人时拉入群聊",
+    // 而不是钻进 PM↔dev 私聊把用户排除在外。
+    const humanStakeholders = await this.collectOriginHumanStakeholders(parentTodo, delegator.id, newAssignee.id)
+
+    // 情况 A: 父任务下从未派过别人 且 无人类主管旁观 → 纯 2 人直聊
+    if (siblings.length === 0 && humanStakeholders.length === 0) {
       const chat = await this.findOrCreateDirectChat(delegator.id, newAssignee.id)
       const sessionId = await this.ensureSession(chat.id, delegator.id)
       return { chat, sessionId, isGroup: false }
     }
 
-    // 情况 B: ≥ 第二次委派 → 协作群聊
+    // 情况 B: 多协作者 (≥2 次委派) 或 有人类主管旁观 → 协作群聊
     let group = await this.store.findCoordinationGroupChat(parentTodo.id)
 
     if (!group) {
-      // 新建群: 把 PM + 所有曾经/正在协作的受派人 + 新受派人 拉进来
-      const memberIds = new Set<string>([delegator.id, newAssignee.id])
+      // 新建群: PM + 所有曾经/正在协作的受派人 + 新受派人 + 人类主管
+      const memberIds = new Set<string>([delegator.id, newAssignee.id, ...humanStakeholders])
       for (const s of siblings) memberIds.add(s.personId)
 
       // name 编码: '_coord:<parentTodoId>|<父任务标题截断>'.
@@ -2052,17 +2057,44 @@ export class ExecutorService {
       await this.store.touchChat(group.id)
       this.logger.log(`[Executor] coordinationGroup created parent=${parentTodo.id} chat=${group.id} members=${Array.from(memberIds).length}`)
     } else {
-      // 群已存在: 把新受派人加进去 (若不在)
-      const already = group.participants.some(p => p.personId === newAssignee.id)
-      if (!already) {
-        await this.store.addChatParticipant(group.id, newAssignee.id, 'member').catch(err => {
-          this.logger.warn(`[Executor] addChatParticipant failed group=${group!.id} person=${newAssignee.id}: ${err?.message}`)
+      // 群已存在: 把新受派人 + 尚未在群的人类主管加进去
+      for (const pid of [newAssignee.id, ...humanStakeholders]) {
+        if (group.participants.some(p => p.personId === pid)) continue
+        await this.store.addChatParticipant(group.id, pid, 'member').catch(err => {
+          this.logger.warn(`[Executor] addChatParticipant failed group=${group!.id} person=${pid}: ${err?.message}`)
         })
       }
     }
 
     const sessionId = await this.ensureSession(group.id, delegator.id)
     return { chat: group, sessionId, isGroup: true }
+  }
+
+  /**
+   * 收集父任务源会话里、除委派方与新受派人以外的人类主管 personId。
+   *
+   * 用于判定"是否有人类在旁观本任务": 若用户在一个 (通常是 1v1) 会话里给 PM 下了需求,
+   * PM 委派时应把用户一起拉进协作群, 让整个协作对用户可见, 而不是私下 PM↔dev 私聊。
+   */
+  private async collectOriginHumanStakeholders(
+    parentTodo: DbTodo,
+    delegatorId: string,
+    assigneeId: string,
+  ): Promise<string[]> {
+    if (!parentTodo.chatId) return []
+    try {
+      const chat = await this.store.findChat(parentTodo.chatId)
+      if (!chat) return []
+      const ids: string[] = []
+      for (const p of chat.participants) {
+        if (p.personId === delegatorId || p.personId === assigneeId) continue
+        if (p.person?.cognitiveType === 'HUMAN') ids.push(p.personId)
+      }
+      return ids
+    } catch (err: any) {
+      this.logger.warn(`[Executor] collectOriginHumanStakeholders failed parent=${parentTodo.id}: ${err?.message}`)
+      return []
+    }
   }
 
   /**

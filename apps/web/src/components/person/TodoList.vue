@@ -21,14 +21,18 @@
     <transition-group v-else name="todo-item" tag="div" class="todo-items">
       <div v-for="todo in todos" :key="todo.id" class="todo-item" :class="`status-${todo.status}`">
         <div class="todo-item-left">
-          <button class="status-btn" @click="cycleStatus(todo)" :title="nextStatusLabel(todo.status)">
+          <button class="status-btn" @click.stop="cycleStatus(todo)" :title="nextStatusLabel(todo.status)">
             <span class="status-icon">{{ statusIcon(todo.status) }}</span>
           </button>
-          <div class="todo-info">
+          <div class="todo-info" role="button" tabindex="0" @click="openDetail(todo)" @keydown.enter="openDetail(todo)">
             <div class="todo-title" :class="{ done: todo.status === 'done' }">
               {{ todo.title }}
+              <el-icon class="detail-hint"><View /></el-icon>
             </div>
             <div v-if="todo.description" class="todo-desc">{{ todo.description }}</div>
+            <div v-if="blockedSummary(todo)" class="todo-blocked-hint">
+              <el-icon><Warning /></el-icon> {{ blockedSummary(todo) }}
+            </div>
             <div class="todo-meta">
               <el-tag size="small" :type="statusTagType(todo.status)" class="status-tag">
                 {{ statusLabel(todo.status) }}
@@ -44,7 +48,7 @@
             </div>
           </div>
         </div>
-        <div class="todo-item-actions">
+        <div class="todo-item-actions" @click.stop>
           <el-dropdown trigger="click" @command="(cmd: string) => handleCommand(cmd, todo)">
             <el-button text size="small" class="more-btn">
               <el-icon><MoreFilled /></el-icon>
@@ -61,22 +65,156 @@
         </div>
       </div>
     </transition-group>
+
+    <!-- 任务详情 dialog -->
+    <el-dialog
+      v-model="showDetail"
+      :title="detailTodo?.title || '任务详情'"
+      width="560px"
+      append-to-body
+      class="todo-detail-dialog"
+    >
+      <div v-if="detailTodo" class="td-body">
+        <div class="td-tags">
+          <el-tag size="small" :type="statusTagType(detailTodo.status)">{{ statusLabel(detailTodo.status) }}</el-tag>
+          <span class="priority-badge" :class="`priority-${priorityLevel(detailTodo.priority)}`">
+            {{ priorityLabel(detailTodo.priority) }}
+          </span>
+          <span v-if="detailTodo.dueAt" class="due-date" :class="{ overdue: isOverdue(detailTodo.dueAt) }">
+            <el-icon><Clock /></el-icon> {{ formatDue(detailTodo.dueAt) }}
+          </span>
+          <span class="created-at-inline">创建于 {{ formatTime(detailTodo.createdAt) }}</span>
+        </div>
+
+        <div class="td-section">
+          <div class="td-label">任务内容</div>
+          <div class="td-content">{{ detailTodo.description || '（无详细描述）' }}</div>
+        </div>
+
+        <div v-if="blockedSummary(detailTodo)" class="td-section td-blocked">
+          <div class="td-label">
+            {{ detailTodo.status === 'deferred' ? '延期原因' : '阻塞原因' }}
+          </div>
+          <div class="td-content">{{ blockedSummary(detailTodo) }}</div>
+          <div v-if="blockedDetailText(detailTodo)" class="td-content td-detail-json">
+            {{ blockedDetailText(detailTodo) }}
+          </div>
+        </div>
+
+        <!-- 兜底回复: 卡住的任务可手动补充信息让它继续 -->
+        <div v-if="canReply(detailTodo)" class="td-section td-reply">
+          <div class="td-label">回复 / 补充信息</div>
+          <div class="td-reply-hint">
+            补充说明或给出决策后, 任务会被重新激活并带着你的回复继续处理。
+          </div>
+          <el-input
+            v-model="replyText"
+            type="textarea"
+            :autosize="{ minRows: 3, maxRows: 8 }"
+            placeholder="例如: 缺失的接口用 mock 数据先跑通 / 采用方案 A / 这个字段用 string 类型…"
+          />
+          <div class="td-reply-actions">
+            <el-button
+              type="primary"
+              :loading="replying"
+              :disabled="!replyText.trim()"
+              @click="submitReply"
+            >回复并继续任务</el-button>
+          </div>
+        </div>
+        <div v-else class="td-reply-closed">
+          当前状态（{{ statusLabel(detailTodo.status) }}）无需回复。
+        </div>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
-import { Clock, MoreFilled } from '@element-plus/icons-vue'
+import { Clock, MoreFilled, View, Warning } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import * as personsApi from '@/api/persons'
 import { formatTime } from '@/utils/misc'
+import { useIdentityStore } from '@/stores/identity'
 import client from '@/api/client'
 
 const props = defineProps<{ personId: string }>()
 
+const identity = useIdentityStore()
+
 const todos   = ref<any[]>([])
 const loading = ref(false)
 const filter  = ref('')
+
+// ── 详情 dialog + 兜底回复 ──────────────────────────────────────────────────
+const showDetail  = ref(false)
+const detailTodo  = ref<any | null>(null)
+const replyText   = ref('')
+const replying    = ref(false)
+
+function openDetail(todo: any) {
+  detailTodo.value = todo
+  replyText.value = ''
+  showDetail.value = true
+}
+
+// blocked / deferred / waiting_reply 允许主管兜底回复
+function canReply(todo: any) {
+  return ['blocked', 'deferred', 'waiting_reply'].includes(todo?.status)
+}
+
+/** 阻塞/延期原因摘要 (blockedReason 是枚举, blockedDetail 是 JSON 详情) */
+function blockedSummary(todo: any): string {
+  const reasonMap: Record<string, string> = {
+    NEED_PERSON: '缺少合适的人手',
+    NEED_TOOL:   '缺少所需工具/权限',
+    NEED_INFO:   '缺少必要信息',
+    OTHER:       '其它原因',
+  }
+  if (todo?.blockedReason) {
+    const label = reasonMap[todo.blockedReason] ?? todo.blockedReason
+    const detail = blockedDetailText(todo)
+    return detail ? `${label}` : label
+  }
+  return ''
+}
+
+function blockedDetailText(todo: any): string {
+  const raw = todo?.blockedDetail
+  if (!raw) return ''
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+    if (typeof parsed === 'string') return parsed
+    if (parsed && typeof parsed === 'object') {
+      return parsed.message ?? parsed.detail ?? parsed.reason ?? JSON.stringify(parsed)
+    }
+    return String(parsed)
+  } catch {
+    return typeof raw === 'string' ? raw : ''
+  }
+}
+
+async function submitReply() {
+  if (!detailTodo.value || !replyText.value.trim()) return
+  replying.value = true
+  try {
+    await personsApi.replyTodo(
+      props.personId,
+      detailTodo.value.id,
+      replyText.value.trim(),
+      identity.personId ?? undefined,
+    )
+    ElMessage.success('已回复，任务将继续处理')
+    replyText.value = ''
+    showDetail.value = false
+    await load()
+  } catch (e: any) {
+    ElMessage.error(e?.response?.data?.message ?? '回复失败')
+  } finally {
+    replying.value = false
+  }
+}
 
 // Auto-refresh every 15s to pick up Worker Engine status changes
 let pollTimer: ReturnType<typeof setInterval> | null = null
@@ -311,4 +449,65 @@ async function setStatus(todo: any, status: string) {
 /* transitions */
 .todo-item-enter-active, .todo-item-leave-active { transition: all 0.2s ease; }
 .todo-item-enter-from, .todo-item-leave-to { opacity: 0; transform: translateY(-4px); }
+
+/* clickable todo info */
+.todo-info { cursor: pointer; border-radius: var(--radius-sm); }
+.todo-info:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.todo-title { display: flex; align-items: center; gap: 6px; }
+.detail-hint {
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+  opacity: 0;
+  transition: opacity var(--transition-fast);
+}
+.todo-item:hover .detail-hint { opacity: 1; }
+
+.todo-blocked-hint {
+  display: flex; align-items: center; gap: 4px;
+  font-size: 12px;
+  color: #EF4444;
+  margin-bottom: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* detail dialog */
+.td-body { display: flex; flex-direction: column; gap: var(--space-4); }
+.td-tags { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.created-at-inline { font-size: 12px; color: var(--color-text-tertiary); margin-left: auto; }
+.td-section { display: flex; flex-direction: column; gap: 6px; }
+.td-label {
+  font-size: 11px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase;
+  color: var(--color-text-tertiary);
+}
+.td-content {
+  font-size: 14px; line-height: 1.6; color: var(--color-text-primary);
+  white-space: pre-wrap; word-break: break-word;
+}
+.td-blocked {
+  background: rgba(239,68,68,.06);
+  border: 1px solid rgba(239,68,68,.18);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4);
+}
+.td-blocked .td-content { color: #B91C1C; }
+.td-detail-json {
+  font-size: 12px;
+  color: var(--color-text-secondary) !important;
+  background: var(--color-bg-secondary);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-3);
+  font-family: 'SF Mono', Menlo, Consolas, monospace;
+}
+.td-reply {
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-4);
+}
+.td-reply-hint { font-size: 12px; color: var(--color-text-secondary); line-height: 1.6; }
+.td-reply-actions { display: flex; justify-content: flex-end; margin-top: 4px; }
+.td-reply-closed {
+  font-size: 12px; color: var(--color-text-tertiary);
+  border-top: 1px solid var(--color-border); padding-top: var(--space-3);
+}
 </style>

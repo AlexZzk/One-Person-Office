@@ -193,6 +193,20 @@ export class PersonController {
     return this.personService.updateTodoStatus(id, todoId, dto.status)
   }
 
+  /**
+   * 主管手动回复某个任务 (兜底解卡: 看到阻塞/延期原因后补充信息让任务继续)
+   * POST /persons/:id/todos/:todoId/reply
+   * Body: { content: string, fromPersonId?: string }
+   */
+  @Post(':id/todos/:todoId/reply')
+  replyTodo(
+    @Param('id') id: string,
+    @Param('todoId') todoId: string,
+    @Body() dto: { content: string; fromPersonId?: string },
+  ) {
+    return this.personService.replyTodo(id, todoId, dto.content, dto.fromPersonId)
+  }
+
   // ─── Reflections (Phase E3) ───────────────────────────────────────────────
 
   /**

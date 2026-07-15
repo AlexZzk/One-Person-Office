@@ -231,11 +231,26 @@ export class ToolService implements OnModuleInit {
   /** 获取 Person 授权工具的描述列表，供 Prompt 注入（含 toolId + inputSchema） */
   async getToolDescriptionsForPerson(personId: string): Promise<string[]> {
     try {
+      // BUG-FIX: 内置工具全员默认可用 (与 checkPersonAccess 的"内置默认放行"一致)。
+      // 只列显式 grant 会让 AI 在对话里也误判"我没有工具" → 直接 defer。这里把已启用的
+      // 内置工具并入个人授权工具, 按 handler 去重 (个人授权优先, 保留其覆盖配置)。
+      const byTool = new Map<string, any>()
+      try {
+        const allTools = await this.store.findTools()
+        for (const t of allTools) {
+          if (t.builtIn && t.enabled) byTool.set(t.handler, t)
+        }
+      } catch (err: any) {
+        this.logger.warn(`[ToolService] getToolDescriptionsForPerson: built-in enumeration failed: ${err?.message}`)
+      }
       const auths = await this.store.findPersonToolAuths(personId)
-      return auths
-        .filter(a => a.tool.enabled)
-        .map(a => {
-          const schema = this.parseJson(a.tool.inputSchema)
+      for (const a of auths) {
+        if (a.tool.enabled) byTool.set(a.tool.handler, a.tool)
+      }
+      return Array.from(byTool.values())
+        .filter(tool => tool.enabled)
+        .map(tool => {
+          const schema = this.parseJson(tool.inputSchema)
           const schemaLines: string[] = []
           if (Object.keys(schema).length > 0) {
             const props = (schema as any).properties ?? schema
@@ -250,7 +265,7 @@ export class ToolService implements OnModuleInit {
           const schemaPart = schemaLines.length > 0
             ? `\n  Input parameters:\n${schemaLines.join('\n')}`
             : ''
-          return `${a.tool.name} (toolId: "${a.tool.id}"): ${a.tool.description}${schemaPart}`
+          return `${tool.name} (toolId: "${tool.id}"): ${tool.description}${schemaPart}`
         })
     } catch {
       return []
