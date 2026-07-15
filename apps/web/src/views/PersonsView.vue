@@ -145,7 +145,9 @@
         </div>
       </div>
 
-      <!-- Detail tabs -->
+      <!-- Detail body: 左侧竖排 Tab + 右侧内容 -->
+      <div class="detail-body">
+      <!-- Detail tabs (vertical rail) -->
       <div class="detail-tabs-bar">
         <button
           v-for="tab in detailTabs"
@@ -314,6 +316,7 @@
 
 
       </div><!-- /detail-tab-content -->
+      </div><!-- /detail-body -->
     </main>
 
     <!-- Loading state for right panel -->
@@ -505,21 +508,22 @@ const person = computed(() =>
 // 按类型分流: 人类是真实用户, 没有 SOUL/工具执行面 — 只保留 待办/资料/配置。
 // '资料'tab 已删除 — 它是配置的只读投影 (历史冗余); 模型配置内联进'设置'。
 const detailTabs = computed(() => {
+  // 顺序: 先运营视图 (待办 → 工具), 再配置视图 (SOUL → 设置)。待办为默认落地页。
   const base = [{ key: 'todos', label: '待办', icon: '✅' }]
   if (person.value?.cognitiveType === 'AI') {
     base.push(
-      { key: 'soul',   label: 'SOUL', icon: '🧠' },
       { key: 'tools',  label: '工具', icon: '🔧' },
+      { key: 'soul',   label: 'SOUL', icon: '🧠' },
     )
   }
   base.push({ key: 'settings', label: '设置', icon: '⚙️' })
   return base
 })
 
-// 切换 Person (如 AI→HUMAN) 后当前 tab 可能不存在 → 回落到待办
+// 默认选中第一个 tab; 切换 Person (如 AI→HUMAN) 后当前 tab 可能不存在 → 回落到第一个
 watch(detailTabs, tabs => {
-  if (!tabs.some(t => t.key === activeTab.value)) activeTab.value = 'todos'
-})
+  if (!tabs.some(t => t.key === activeTab.value)) activeTab.value = tabs[0]?.key ?? 'todos'
+}, { immediate: true })
 
 // ── 内联模型配置 (设置 tab) ──────────────────────────────────────────────
 const quickModel = ref({ provider: 'anthropic', model: '', token: '' })
@@ -915,7 +919,8 @@ watch(selectedId, async (id) => {
   try {
     await store.fetchOne(id)
     await loadSoulProfileMeta()
-    activeTab.value = 'info'
+    // 落地到第一个可用 tab (此前硬编码 'info' 已不存在 → 打开员工时无 tab 选中)
+    activeTab.value = detailTabs.value[0]?.key ?? 'todos'
   } finally {
     detailLoading.value = false
   }
@@ -1172,27 +1177,43 @@ onUnmounted(() => {
 .type-tag-chip { color: white !important; border: none !important; font-weight: 600; }
 .hero-actions { display: flex; align-items: center; gap: var(--space-2); flex-shrink: 0; }
 
-/* Tabs bar */
+/* Detail body: 左侧竖排 Tab 导航 + 右侧内容, 左右排列 */
+.detail-body {
+  flex: 1;
+  display: flex;
+  gap: var(--space-3);
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Tabs bar — 竖排侧栏 */
 .detail-tabs-bar {
   display: flex;
+  flex-direction: column;
   gap: var(--space-1);
-  background: transparent;
-  padding: 0;
+  background: var(--surface-gradient);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--surface-highlight), 0 4px 16px rgba(17,19,24,.06);
+  padding: var(--space-3);
   flex-shrink: 0;
+  width: 148px;
 }
 .detail-tab {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 8px 16px;
+  padding: 9px 14px;
   border: 1px solid transparent;
   background: transparent;
   font-size: 13px;
   color: var(--color-text-secondary);
   cursor: pointer;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-md);
   transition: all var(--transition-fast);
   white-space: nowrap;
+  text-align: left;
+  width: 100%;
 }
 .detail-tab:hover { color: var(--color-text-primary); background: var(--color-primary-bg); }
 .detail-tab.active {
@@ -1206,12 +1227,24 @@ onUnmounted(() => {
 /* Tab content */
 .detail-tab-content {
   flex: 1;
+  min-width: 0;
   overflow-y: auto;
-  padding: var(--space-6) max(var(--space-6), calc((100% - 880px) / 2));
+  padding: var(--space-6) max(var(--space-6), calc((100% - 820px) / 2));
   background: var(--surface-gradient);
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-lg);
   box-shadow: var(--surface-highlight), 0 4px 16px rgba(17,19,24,.06);
+}
+
+/* 窄屏回退: Tab 恢复横排在顶部 */
+@media (max-width: 720px) {
+  .detail-body { flex-direction: column; }
+  .detail-tabs-bar {
+    flex-direction: row;
+    width: auto;
+    overflow-x: auto;
+  }
+  .detail-tab { width: auto; }
 }
 
 /* ── Tab: 资料 ───────────────────────────────────────────────────────────── */

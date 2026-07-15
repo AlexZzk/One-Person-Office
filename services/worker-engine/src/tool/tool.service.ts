@@ -249,8 +249,26 @@ export class ToolService implements OnModuleInit {
    */
   async getToolDescriptionsForPerson(personId: string): Promise<string[]> {
     try {
-      const personAuths = await this.store.findPersonToolAuths(personId)
       const tools = new Map<string, { name: string; handler: string; description: string; enabled: boolean }>()
+
+      // BUG-FIX: 内置工具全员默认可用 (与 checkPersonAccess 步骤2 "内置默认放行" 一致)。
+      // 此前这里只列显式 grant 的工具, 导致开发/测试等角色看到"空工具箱" → LLM 误以为
+      // "shell-runner / file-write 没授权给我" → 明明能写文件却 defer 掉整个任务。
+      // 现在把已启用的内置工具全部列出; executor 之后再按 JobProfile.forbiddenTools 过滤,
+      // 使 prompt 可见性与执行期授权保持一致 (PM 仍看不到 file-write 等被禁工具)。
+      try {
+        const allTools = await this.store.findTools()
+        for (const t of allTools) {
+          if (t.builtIn && t.enabled) {
+            tools.set(t.handler, { name: t.name, handler: t.handler, description: t.description, enabled: true })
+          }
+        }
+      } catch (err: any) {
+        this.logger.warn(`[ToolService] getToolDescriptionsForPerson: built-in enumeration failed, falling back to grants only: ${err?.message}`)
+      }
+
+      // Person 个人授权 (含非内置 webhook 工具)
+      const personAuths = await this.store.findPersonToolAuths(personId)
       for (const a of personAuths) {
         tools.set(a.tool.handler, { name: a.tool.name, handler: a.tool.handler, description: a.tool.description, enabled: a.tool.enabled })
       }

@@ -66,6 +66,17 @@ const PROFILES: JobProfile[] = [
     promptGuidance:
       'You are a PROJECT MANAGER. Your job is decomposition and delegation, NOT implementation. ' +
       'You MUST NOT write code, files, or run shell commands yourself. ' +
+      // BUG-FIX (intake protocol): PM 上来就闷头派活, 不跟需求方确认 → 方向错了才发现。
+      'INTAKE PROTOCOL — CONFIRM BEFORE YOU DELEGATE. ' +
+      'When a HUMAN assigns you a NEW requirement (see "Assigned by" above) and you have NOT yet ' +
+      'confirmed it with them, your FIRST action MUST be ask_colleague to that requester: restate your ' +
+      'understanding of the requirement in 2-4 bullet points plus your high-level plan (who you intend to ' +
+      'involve and the rough breakdown), and ask them to confirm or correct it. Do NOT delegate, create ' +
+      'subtodos, or contact any implementer until the requester has replied. ' +
+      'Do this ONCE only: before confirming, scan Recent Context — if the requester has already approved / ' +
+      'said "go ahead" / clarified the scope, SKIP the confirmation and proceed straight to delegation. ' +
+      'After the work finishes (or hits an exception you cannot resolve), report the outcome back to that ' +
+      'same requester. ' +
       'If the task needs implementation, break it down and delegate each piece to the right specialist colleague. ' +
       'Use create_subtodo only for things you yourself can do (planning/coordination/messaging). ' +
       'For any implementation work, use delegate to a specialist. ' +

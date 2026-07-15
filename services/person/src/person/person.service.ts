@@ -260,6 +260,91 @@ export class PersonService {
     return this.store.updateTodo(todoId, patch)
   }
 
+  /**
+   * 主管手动回复某个任务 (兜底解卡)。
+   *
+   * 场景: 任务因阻塞 (blocked)、延期 (deferred)、或等待回复 (waiting_reply) 卡住,
+   * 主管在待办详情里看到阻塞/延期原因后, 直接给出补充信息让任务继续。
+   *
+   * 行为:
+   *   1. 把回复写成一条 CHAT 消息, 落到任务的协作会话 (waitingChatId ?? chatId);
+   *      若该任务没有任何关联会话, 则回退到主管↔该员工的私聊 (按需创建)。
+   *   2. 若任务处于 blocked/deferred/waiting_reply, 重置为 pending 并清理阻塞标记,
+   *      让 Worker Engine 的 IdleLoop 重新调度它 (带着主管刚补充的上下文)。
+   */
+  async replyTodo(personId: string, todoId: string, content: string, fromPersonId?: string) {
+    await this.assertExists(personId)
+    const text = (content ?? '').trim()
+    if (!text) throw new Error('Reply content must not be empty')
+
+    const todo = await this.store.findTodoById(todoId)
+    if (!todo || todo.personId !== personId) {
+      throw new NotFoundException(`Todo ${todoId} not found for person ${personId}`)
+    }
+
+    // 确定回复者: 显式传入优先, 否则回退到任意一个 HUMAN 主管
+    let senderId = fromPersonId ?? null
+    if (!senderId) {
+      const humans = await this.store.findPersons({ cognitiveType: 'HUMAN' }).catch(() => [])
+      senderId = humans[0]?.id ?? null
+    }
+    if (!senderId) {
+      throw new Error('No human supervisor available to send the reply as')
+    }
+
+    // 选定落地会话: waitingChatId (ask_colleague 挂起时记录) → chatId → 私聊兜底
+    let chatId = todo.waitingChatId ?? todo.chatId ?? null
+    let sessionId: string | null = null
+    if (chatId) {
+      const chat = await this.store.findChat(chatId).catch(() => null)
+      if (!chat) chatId = null
+      else {
+        const sessions = await this.store.findChatSessions(chatId).catch(() => [])
+        const active = sessions.filter(s => s.status === 'active')
+        sessionId = (active[active.length - 1] ?? sessions[sessions.length - 1])?.id ?? null
+      }
+    }
+    if (!chatId) {
+      // 无任何关联会话 → 建/取主管↔员工私聊
+      const direct = await this.store.findDirectChat(senderId, personId).catch(() => null)
+      const chat = direct ?? await this.store.createChat({
+        type: 'direct',
+        participantIds: [senderId, personId],
+        initialSessionTopic: 'default',
+        createdByPersonId: senderId,
+      })
+      chatId = chat.id
+      const sessions = await this.store.findChatSessions(chatId).catch(() => [])
+      sessionId = sessions[sessions.length - 1]?.id ?? null
+    }
+
+    await this.store.createChatMessage({
+      chatId,
+      sessionId,
+      fromPersonId: senderId,
+      toPersonId: personId,
+      content: text,
+      intent: 'CHAT',
+      mentionedIds: [personId],
+      relayDepth: 0,
+    })
+    await this.store.touchChat(chatId).catch(() => {})
+
+    // 卡住的任务 → 重置为 pending 让 IdleLoop 带着新上下文重新拾取
+    const reopenable = ['blocked', 'deferred', 'waiting_reply']
+    let updated = todo
+    if (reopenable.includes(todo.status)) {
+      updated = await this.store.updateTodo(todoId, {
+        status: 'pending',
+        blockedReason: null,
+        blockedDetail: null,
+        waitingChatId: null,
+        startedAt: null,
+      })
+    }
+    return { todo: updated, chatId, reopened: reopenable.includes(todo.status) }
+  }
+
   // ─── Reflections (Phase E3) ───────────────────────────────────────────────
 
   async getReflections(personId: string, limit = 20) {

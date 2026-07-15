@@ -76,6 +76,13 @@ export function updateTodoStatus(personId: string, todoId: string, status: 'pend
   return client.patch(`/persons/${personId}/todos/${todoId}`, { status }).then((r) => r.data)
 }
 
+/** 主管手动回复某个任务 (兜底解卡: 补充信息并把卡住的任务拉回 pending)。 */
+export function replyTodo(personId: string, todoId: string, content: string, fromPersonId?: string) {
+  return client
+    .post(`/persons/${personId}/todos/${todoId}/reply`, { content, fromPersonId })
+    .then((r) => r.data)
+}
+
 // ─── Workspace ────────────────────────────────────────────────────────────────
 
 // M0.5: getPersonWorkspaceCopies 已删除(PersonalProjectCopy 表废止);
