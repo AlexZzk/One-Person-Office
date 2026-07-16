@@ -45,7 +45,7 @@ const EXECUTION_TIMEOUT_MS = 15 * 60 * 1000  // 15 minutes
 const ASK_SUSPENDED = '__ASK_SUSPENDED__'
 
 export interface WorkerAction {
-  action: 'complete' | 'send_message' | 'ask_colleague' | 'use_tool' | 'create_subtodo' | 'delegate' | 'block' | 'defer' | 'load_skill' | 'submit_review' | 'cancel_delegate'
+  action: 'complete' | 'send_message' | 'ask_colleague' | 'use_tool' | 'create_subtodo' | 'delegate' | 'block' | 'defer' | 'load_skill' | 'submit_review' | 'cancel_delegate' | 'setup_project'
   // complete
   result?: string
   // send_message / ask_colleague
@@ -79,6 +79,13 @@ export interface WorkerAction {
   // cancel_delegate (M1 推迟项)
   /** 要取消的子任务 id (必须是当前 person 之前 delegate 出去的) */
   cancelTodoId?: string
+  // setup_project — 立项闭环: 创建/绑定 项目 + 需求 + 主代码仓, 并回填当前任务与来源会话
+  /** 项目名 (已存在则复用, 不存在且有 canCreateProject 权限则创建) */
+  projectName?: string
+  /** 需求标题 (一句话) */
+  requirementTitle?: string
+  /** 需求详细描述 (markdown) */
+  requirementDescription?: string
 }
 
 @Injectable()
@@ -137,7 +144,8 @@ export class ExecutorService {
 
     // ── 加载 workspace 上下文（给编码任务提供 workspace 路径、API 端点等）
     // M5.3 Phase 4: 优先 codeRepoId → requirementId → projectId 解析
-    const workspace = await this.loadWorkspaceContext(person, todo)
+    // setup_project 动作立项后会重载 (let 而非 const)
+    let workspace = await this.loadWorkspaceContext(person, todo)
 
     // 任务有代码仓 / 项目绑定时,执行前自动 clone 副本 (幂等).
     // 失败 → defer 当前 todo, 通知委派方
@@ -162,17 +170,27 @@ export class ExecutorService {
     const delegationHistory = await this.loadDelegationHistory(todo)
 
     // ── 超时保障
+    // 中断恢复: 超时不再直接 defer 死任务, 而是带退避重新排队 (requeueOrDefer),
+    // 连续多次失败才真正 defer + 通知。aborted 标志让主循环在 LLM 迟到返回后立即退出。
+    let aborted = false
     const timeoutHandle = setTimeout(async () => {
       if (!completed) {
-        this.logger.warn(`[Executor] TIMEOUT person=${person.name} todo="${todo.title}"`)
-        await this.finishTodo(todo.id, 'deferred')
+        aborted = true
+        this.logger.warn(`[Executor] TIMEOUT person=${person.name} todo="${todo.title}" → requeue`)
+        await this.requeueOrDefer(person, todo, `Execution timed out after ${EXECUTION_TIMEOUT_MS / 60000} min (LLM call may have hung)`).catch(() => {})
         await this.personState.markIdle(person.id)
       }
     }, EXECUTION_TIMEOUT_MS)
 
     let historySummary: string | undefined
+    let retryMarkerCleared = false
     try {
       for (let step = 1; step <= MAX_STEPS; step++) {
+        // 超时定时器已把任务重新排队 → 本次执行立即退出, 不再写任何状态
+        if (aborted) {
+          completed = true
+          return
+        }
         // 提前拦截"重复无进展": 最近 3 步是相同 action+result 时, 直接 defer, 不浪费一次 LLM 调用.
         const earlyStop = this.shouldEarlyStopOnLoop(executionHistory!)
         if (earlyStop) {
@@ -215,9 +233,31 @@ export class ExecutorService {
         try {
           rawResponse = await this.cognition.thinkForTask(person.id, todo, ctx, toolDescriptions)
         } catch (err: any) {
-          this.logger.warn(`[Executor] LLM error person=${person.name} step=${step}: ${err?.message}`)
-          await this.finishTodo(todo.id, 'deferred')
+          // 中断恢复: LLM 调用失败 (限流/网络/服务过载) 是最常见的"任务无故消失"根因。
+          // 不再直接 deferred 打死, 而是带退避自动重试; 连续失败超限才 defer + 通知。
+          this.logger.warn(`[Executor] LLM error person=${person.name} step=${step}: ${err?.message} → requeue`)
+          if (!aborted) {
+            await this.requeueOrDefer(person, todo, `LLM call failed: ${err?.message ?? err}`).catch(() => {})
+          }
+          completed = true
           return
+        }
+
+        // 超时定时器已在等待期间把任务重排队 → 丢弃这次迟到的响应, 避免双重执行
+        // (任务已回 pending, 可能正被 IdleLoop 重新派发)
+        if (aborted) {
+          completed = true
+          return
+        }
+
+        // LLM 成功响应 → 清掉上次系统重试标记 (重试计数只统计"连续"失败)
+        if (!retryMarkerCleared) {
+          retryMarkerCleared = true
+          if (todo.blockedReason === 'SYSTEM_RETRY') {
+            await this.store.updateTodo(todo.id, { blockedReason: null, blockedDetail: null }).catch(() => {})
+            ;(todo as any).blockedReason = null
+            ;(todo as any).blockedDetail = null
+          }
         }
 
         // ── 解析 execution block
@@ -250,6 +290,23 @@ export class ExecutorService {
         // M2.5: 把 loadedSkills 也传下去,load_skill 动作会向数组追加内容
         const stepResult = await this.dispatch(person, todo, action, step, workspace, loadedSkills)
         executionHistory!.push({ step, thought: rawResponse.split('<execution>')[0].trim().slice(0, 300), action: action.action, result: stepResult })
+
+        // setup_project 成功立项后, 当前任务已被回填 projectId/requirementId/codeRepoId:
+        // 重载 workspace 上下文并确保代码仓副本就绪, 让同一次执行的后续步骤立即可用文件工具。
+        if (action.action === 'setup_project') {
+          const freshTodo = await this.store.findTodoById(todo.id).catch(() => null)
+          const nextWorkspace = await this.loadWorkspaceContext(person, freshTodo ?? todo)
+          if (nextWorkspace) {
+            workspace = nextWorkspace
+            if (workspace.codeRepoId) {
+              const cloneOk = await this.ensureProjectClone(workspace, person, todo)
+              if (!cloneOk) {
+                completed = true
+                return
+              }
+            }
+          }
+        }
 
         // 终止动作：退出循环
         // M1: delegate 和 block 也是终止动作
@@ -311,8 +368,9 @@ export class ExecutorService {
 
     } finally {
       clearTimeout(timeoutHandle)
-      if (!completed) {
-        await this.finishTodo(todo.id, 'deferred').catch(() => {})
+      if (!completed && !aborted) {
+        // 执行体内部异常导致的非正常退出: 与 LLM 失败同策略, 带退避重试而非直接 defer
+        await this.requeueOrDefer(person, todo, 'Execution loop exited unexpectedly (internal error)').catch(() => {})
       }
       await this.personState.markIdle(person.id).catch(() => {})
       this.logger.log(`[Executor] DONE person=${person.name} todo="${todo.title}"`)
@@ -420,8 +478,228 @@ export class ExecutorService {
       case 'cancel_delegate':
         return this.handleCancelDelegate(person, todo, action)
 
+      case 'setup_project':
+        return this.handleSetupProject(person, todo, action, workspace)
+
       default:
         return undefined
+    }
+  }
+
+  // ── 中断恢复 (系统性失败的自动重试) ──────────────────────────────────────────
+
+  /** 系统性中断最多自动重试次数, 超过才真正 defer */
+  private static readonly MAX_SYSTEM_RETRIES = 3
+
+  /**
+   * 系统性中断 (LLM 调用失败 / 执行超时 / 进程崩溃恢复) 的统一恢复策略。
+   *
+   * 此前这些路径一律把任务打成 deferred —— 而 deferred 没有任何自动恢复机制,
+   * 一次网络抖动/限流就让整条委派链死掉 ("任务被中断后无法再唤起"的根因)。
+   *
+   * 现在: 带退避重新排队 (pending + dueAt 延后 attempts*2min), 连续失败
+   * MAX_SYSTEM_RETRIES 次才 defer + 通知委派方。重试计数存在
+   * blockedReason='SYSTEM_RETRY' + blockedDetail JSON 里 (无需 schema 变更);
+   * 任意一次 LLM 成功响应即清零 (只统计连续失败)。
+   */
+  async requeueOrDefer(person: DbPersonWithRelations, todo: DbTodo, reason: string): Promise<void> {
+    let attempts = 0
+    try {
+      const fresh = await this.store.findTodoById(todo.id).catch(() => null)
+      const src = fresh ?? todo
+      if (src.blockedReason === 'SYSTEM_RETRY' && src.blockedDetail) {
+        attempts = Number(JSON.parse(src.blockedDetail)?.attempts) || 0
+      }
+    } catch { /* 解析失败按第一次算 */ }
+
+    if (attempts >= ExecutorService.MAX_SYSTEM_RETRIES) {
+      this.logger.warn(`[Executor] requeue exhausted (${attempts} attempts) todo="${todo.title}" → deferred`)
+      await this.finishTodo(todo.id, 'deferred')
+      await this.notifyDeferred(
+        person, todo,
+        `系统自动重试 ${attempts} 次后仍失败: ${reason}。请检查模型配置/网络后在任务详情中点"重新排入队列"重试。`,
+      ).catch(() => {})
+      return
+    }
+
+    const next = attempts + 1
+    const delayMs = next * 2 * 60_000  // 2min / 4min / 6min 退避
+    await this.store.updateTodo(todo.id, {
+      status: 'pending',
+      startedAt: null,
+      blockedReason: 'SYSTEM_RETRY',
+      blockedDetail: JSON.stringify({
+        attempts: next,
+        lastError: String(reason).slice(0, 300),
+        nextAttemptAt: new Date(Date.now() + delayMs).toISOString(),
+      }),
+      dueAt: new Date(Date.now() + delayMs),
+    })
+    this.logger.log(`[Executor] requeued todo="${todo.title}" attempt=${next}/${ExecutorService.MAX_SYSTEM_RETRIES} retryIn=${delayMs / 60000}min reason="${String(reason).slice(0, 120)}"`)
+  }
+
+  /**
+   * setup_project — 立项闭环 (需求 → 项目 → 代码仓 → 任务 一体串联)。
+   *
+   * 此前的断层: 用户在聊天里给 PM 提需求 → PM 直接拆解委派, 但 Requirement 没建、
+   * Project 没建、任务没绑仓 → 实施者 file-write 全部被拒, 整条链路卡死。
+   * AI 唯一的立项途径是 M5.2 的 http-request 模板, 且创建后不回填当前任务, 等于没用。
+   *
+   * 现在一个动作原子完成:
+   *   1. 按名字找项目 (不区分大小写), 没有则经 company-service 创建
+   *      (自动配套 kind='project' 主仓 + archive 仓; AI 创建受 canCreateProject 权限约束)
+   *   2. 解析项目主代码仓 (role='main' 优先, 其次 kind='project')
+   *   3. 创建 Requirement (绑项目 + 主仓, assignee = 当前 person)
+   *   4. 回填当前 todo 的 projectId / requirementId / codeRepoId (含内存对象,
+   *      使后续 delegate / create_subtodo 的子任务自动继承绑定)
+   *   5. 回填来源会话: group chat 补 projectId; direct chat 补 session.projectId
+   *      (此后同一会话里派生的新任务自动继承项目)
+   *
+   * 调用方 (execute 主循环) 在本动作后重载 workspace + ensure clone,
+   * 同一次执行的后续步骤即可使用文件工具。
+   */
+  private async handleSetupProject(
+    person: DbPersonWithRelations,
+    todo: DbTodo,
+    action: WorkerAction,
+    workspace?: WorkspaceContext,
+  ): Promise<string> {
+    const projectName = (action.projectName ?? '').trim()
+    const requirementTitle = (action.requirementTitle ?? action.title ?? '').trim()
+    if (!projectName) return 'setup_project skipped: missing projectName'
+    if (!requirementTitle) return 'setup_project skipped: missing requirementTitle'
+
+    // 已完整绑定则跳过 (防重复立项)
+    if (todo.projectId && (todo as any).requirementId && (todo as any).codeRepoId) {
+      return `setup_project skipped: this task is already bound (projectId=${todo.projectId}). Proceed with the actual work — delegate or use tools now.`
+    }
+
+    // 0. 公司定位: workspace 上下文优先, 否则第一家公司
+    let companyId = workspace?.companyId
+    if (!companyId) {
+      const memberships = await this.store.findPersonCompanies(person.id).catch(() => [])
+      companyId = memberships[0]?.companyId
+    }
+    if (!companyId) {
+      return 'setup_project failed: you are not a member of any company; a project must belong to a company.'
+    }
+    const base = (workspace?.companyServiceUrl ?? process.env.COMPANY_SERVICE_URL ?? 'http://localhost:8083').replace(/\/+$/, '')
+
+    try {
+      // 1. 找同名项目, 没有则创建
+      let project: { id: string; name: string } | null = null
+      const listRes = await fetch(`${base}/companies/${companyId}/projects`)
+      if (listRes.ok) {
+        const projects = await listRes.json() as Array<{ id: string; name: string; status?: string }>
+        const norm = projectName.toLowerCase()
+        const actives = (projects ?? []).filter(p => p.status !== 'archived')
+        project = actives.find(p => String(p.name).toLowerCase() === norm)
+          ?? actives.find(p => String(p.name).toLowerCase().includes(norm) || norm.includes(String(p.name).toLowerCase()))
+          ?? null
+      }
+
+      let createdNewProject = false
+      if (!project) {
+        const createRes = await fetch(`${base}/companies/${companyId}/projects`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: projectName,
+            description: action.requirementDescription?.slice(0, 500) ?? requirementTitle,
+            createdByPersonId: person.id,
+          }),
+        })
+        if (!createRes.ok) {
+          const txt = await createRes.text().catch(() => '')
+          if (createRes.status === 409 && txt.includes('not authorized')) {
+            return `setup_project failed: 你没有创建新项目的权限 (canCreateProject=false)。可选下一步: ` +
+              `(a) 若公司已有相关项目, 用它的准确名字重试 setup_project; ` +
+              `(b) ask_colleague 请 CEO/管理员开通权限或代为创建项目; ` +
+              `(c) block reason=NEED_INFO 说明"需要先创建项目 ${projectName}"。`
+          }
+          return `setup_project failed: create project API ${createRes.status}: ${txt.slice(0, 200)}`
+        }
+        project = await createRes.json() as { id: string; name: string }
+        createdNewProject = true
+      }
+
+      // 2. 解析项目主代码仓 (role='main' 优先, 其次 kind='project')
+      let mainRepo: { id: string; name: string } | null = null
+      const reposRes = await fetch(`${base}/companies/${companyId}/projects/${project.id}/repos`)
+      if (reposRes.ok) {
+        const links = await reposRes.json() as Array<{ codeRepoId: string; role: string; repo?: { id: string; name: string; kind: string } }>
+        const pick = (links ?? []).find(l => l.role === 'main' && l.repo)
+          ?? (links ?? []).find(l => l.repo?.kind === 'project')
+        if (pick?.repo) mainRepo = { id: pick.repo.id, name: pick.repo.name }
+      }
+
+      // 3. 创建 Requirement (幂等靠上面的"已绑定跳过"; 同项目同名需求这里不强查重,
+      //    需求列表 UI 可见, PM 有 delegationHistory 防重复拆解)
+      let requirementId: string | null = null
+      const reqRes = await fetch(`${base}/companies/${companyId}/requirements`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: requirementTitle,
+          description: action.requirementDescription,
+          projectId: project.id,
+          ...(mainRepo ? { codeRepoId: mainRepo.id } : {}),
+          assigneePersonId: person.id,
+          status: 'developing',
+          createdByPersonId: person.id,
+        }),
+      })
+      if (reqRes.ok) {
+        const req = await reqRes.json() as { id: string }
+        requirementId = req.id
+      } else {
+        const txt = await reqRes.text().catch(() => '')
+        this.logger.warn(`[Executor] setup_project: requirement create failed ${reqRes.status}: ${txt.slice(0, 200)}`)
+      }
+
+      // 4. 回填当前 todo (DB + 内存对象, 后续 delegate/create_subtodo 继承)
+      await this.store.updateTodo(todo.id, {
+        projectId: project.id,
+        ...(requirementId ? { requirementId } : {}),
+        ...(mainRepo ? { codeRepoId: mainRepo.id } : {}),
+      })
+      ;(todo as any).projectId = project.id
+      if (requirementId) (todo as any).requirementId = requirementId
+      if (mainRepo) (todo as any).codeRepoId = mainRepo.id
+
+      // 5. 回填来源会话, 让同一会话后续派生的任务自动继承项目
+      if (todo.chatId) {
+        try {
+          const chat = await this.store.findChat(todo.chatId)
+          if (chat) {
+            if (chat.type === 'group' && !(chat as any).projectId) {
+              await this.store.updateChat(chat.id, { projectId: project.id })
+            } else if (chat.type === 'direct' && todo.sessionId) {
+              await this.store.updateChatSession(todo.sessionId, { projectId: project.id })
+            }
+          }
+        } catch (err: any) {
+          this.logger.warn(`[Executor] setup_project: chat backfill failed: ${err?.message}`)
+        }
+      }
+
+      await this.writeBehaviorLog(person.id, 'project_setup', `executor:${person.id}`,
+        `project=${project.name}${createdNewProject ? '(new)' : '(existing)'} requirement=${requirementId ?? '-'} repo=${mainRepo?.name ?? '-'}`).catch(() => {})
+
+      this.logger.log(`[Executor] setup_project OK person=${person.name} project=${project.id}${createdNewProject ? ' (created)' : ''} requirement=${requirementId} repo=${mainRepo?.id ?? '-'}`)
+
+      const parts = [
+        `setup_project OK.`,
+        `Project: "${project.name}" (${createdNewProject ? 'newly created, main code repo auto-initialized' : 'existing project reused'}).`,
+        requirementId ? `Requirement registered: "${requirementTitle}".` : `WARNING: requirement record could not be created (see logs) — project/repo binding still succeeded.`,
+        mainRepo ? `Code repo bound: "${mainRepo.name}". Your workspace will be ready next step — file tools are now enabled for this task.` : `WARNING: no main code repo found for this project; file tools remain unavailable.`,
+        `This task and its source chat are now bound; sub-tasks you delegate will inherit the binding automatically.`,
+        `Next: proceed with the actual work (delegate to specialists, or use tools).`,
+      ]
+      return parts.join(' ')
+    } catch (err: any) {
+      this.logger.warn(`[Executor] setup_project exception: ${err?.message}`)
+      return `setup_project failed: ${err?.message ?? err}. You may retry once; if it keeps failing, block with reason=NEED_INFO.`
     }
   }
 
@@ -1749,6 +2027,8 @@ export class ExecutorService {
     await this.store.updateTodo(todoId, {
       status,
       completedAt: status === 'done' ? new Date() : null,
+      // 完成时清掉系统重试标记, 避免残留在已完成任务上误导看板
+      ...(status === 'done' ? { blockedReason: null, blockedDetail: null } : {}),
     })
 
     // 子任务非正常结束时也要释放父任务, 否则 PM 的 task 会永远卡在
@@ -2429,36 +2709,18 @@ export class ExecutorService {
   }
 
   /**
-   * M0.3: 因前置准备失败而 defer 任务时,同时把原因通知委派方
-   * 让委派树的上游能感知 (而非任务静默地从队列里消失)。
-   *
-   * 直接走 IStore.createChatMessage,与 worker-engine 内其他通信路径一致 (RESULT_REPORT
-   * intent,不触发对方 ChatService 自动回复,避免循环)。
+   * M0.3 → 中断恢复: 前置准备失败 (如 clone API 不可达, 常为 company-service
+   * 短暂不可用) 属于系统性中断, 走 requeueOrDefer 带退避自动重试;
+   * 连续失败超限时 requeueOrDefer 内部会 defer + 通知委派方,
+   * 任务不会静默地从队列里消失。
    */
   private async deferTodoWithReason(
     person: DbPersonWithRelations,
     todo: DbTodo,
     reason: string,
   ): Promise<void> {
-    await this.finishTodo(todo.id, 'deferred').catch(() => {})
+    await this.requeueOrDefer(person, todo, reason).catch(() => {})
     await this.personState.markIdle(person.id).catch(() => {})
-
-    // 通知委派方 (若 todo 有 chat 上下文且有委派来源)
-    if (todo.sourcePersonId && todo.chatId) {
-      try {
-        await this.store.createChatMessage({
-          chatId: todo.chatId,
-          sessionId: todo.sessionId ?? null,
-          fromPersonId: person.id,
-          toPersonId: todo.sourcePersonId,
-          content: `任务 "${todo.title}" 暂时无法执行: ${reason}`,
-          intent: 'RESULT_REPORT',
-          mentionedIds: [],
-        })
-      } catch (err: any) {
-        this.logger.warn(`[Executor] failed to notify source about deferred todo: ${err?.message}`)
-      }
-    }
   }
 
   /**

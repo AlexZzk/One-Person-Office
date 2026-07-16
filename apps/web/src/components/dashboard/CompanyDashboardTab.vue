@@ -148,20 +148,25 @@
         <div v-if="selectedTodo.blockedReason" class="td-row td-blocked">
           <span class="td-label">阻塞原因：</span>{{ blockedReasonLabel(selectedTodo.blockedReason) }}
           <div v-if="selectedTodo.blockedDetail" class="td-blocked-detail">{{ selectedTodo.blockedDetail }}</div>
-          <div v-if="selectedTodo.status === 'blocked'" class="td-blocked-actions">
+        </div>
+        <div v-if="['blocked', 'deferred'].includes(selectedTodo.status)" class="td-row td-blocked">
+          <div class="td-blocked-actions">
             <el-button
               size="small"
               type="primary"
               :loading="retryingTodoId === selectedTodo.id"
               @click="handleRetryBlocked(selectedTodo)"
             >
-              我已解决，重新尝试
+              {{ selectedTodo.status === 'blocked' ? '我已解决，重新尝试' : '重新排入队列' }}
             </el-button>
             <span v-if="selectedTodo.blockedReason === 'NEED_SKILL'" class="td-blocked-hint">
               提示：在 <code>tools/skills/&lt;id&gt;/</code> 放 manifest.json + SKILL.md，重启 worker 后再点重试。
             </span>
             <span v-else-if="selectedTodo.blockedReason === 'NEED_TOOL'" class="td-blocked-hint">
               提示：在公司「工具授权」里把对应工具授给员工后再点重试。
+            </span>
+            <span v-else-if="selectedTodo.status === 'deferred'" class="td-blocked-hint">
+              提示：任务将回到待处理队列，员工空闲时会重新执行。
             </span>
           </div>
         </div>
@@ -248,6 +253,7 @@ const BLOCKED_REASON_LABEL: Record<string, string> = {
   NEED_SKILL:  '缺 Skill 包 (NEED_SKILL)',
   NEED_INFO:   '缺信息 (NEED_INFO)',
   OTHER:       '其它 (OTHER)',
+  SYSTEM_RETRY: '系统自动重试 (SYSTEM_RETRY)',
 }
 const blockedReasonLabel = (r: string) => BLOCKED_REASON_LABEL[r] ?? r
 

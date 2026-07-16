@@ -36,8 +36,43 @@ export class IdleLoopService implements OnModuleInit, OnModuleDestroy {
   onModuleInit() {
     this.intervalHandle = setInterval(() => this.tick(), POLL_INTERVAL_MS)
     this.logger.log(`[IdleLoop] started (interval=${POLL_INTERVAL_MS}ms)`)
-    // 启动后立即执行一次（给系统 2s 初始化时间）
-    setTimeout(() => this.tick(), 2_000)
+    // 启动后先做一次孤儿恢复 (进程重启时 in_progress 任务/busy 状态全是孤儿),
+    // 再立即执行一次调度（给系统 2s 初始化时间）
+    setTimeout(async () => {
+      await this.recoverOrphansOnBoot().catch(err =>
+        this.logger.warn(`[IdleLoop] boot recovery failed: ${err?.message}`))
+      await this.tick()
+    }, 2_000)
+  }
+
+  /**
+   * 启动孤儿恢复 — "任务中断后无法唤起"的根因之一。
+   *
+   * worker-engine 是唯一执行进程: 进程启动时任何 in_progress 的 todo
+   * 都不可能真的在执行 (执行随旧进程一起死了)。此前它们要卡满 30 分钟
+   * 才被 scanTimeouts 打成 deferred (死状态), 委派链随之断裂。
+   *
+   * 现在: 启动时把所有 AI 的 in_progress todo 直接拉回 pending (立即可被
+   * 本轮 tick 重新调度), busy 的 person 重置为 idle。
+   */
+  private async recoverOrphansOnBoot(): Promise<void> {
+    const persons = await this.store.findPersons({ status: 'ACTIVE' })
+    let recovered = 0
+    for (const person of persons) {
+      if (person.cognitiveType === 'HUMAN') continue
+      const stuck = await this.store.findTodos(person.id, 'in_progress').catch(() => [])
+      for (const t of stuck) {
+        await this.store.updateTodo(t.id, { status: 'pending', startedAt: null }).catch(() => {})
+        recovered++
+        this.logger.log(`[IdleLoop] boot-recovered orphaned todo="${t.title}" person=${person.name} → pending`)
+      }
+      if (person.activityStatus === 'busy') {
+        await this.personState.markIdle(person.id).catch(() => {})
+      }
+    }
+    if (recovered > 0) {
+      this.logger.log(`[IdleLoop] boot recovery: ${recovered} orphaned in_progress todo(s) requeued`)
+    }
   }
 
   onModuleDestroy() {
@@ -122,19 +157,38 @@ export class IdleLoopService implements OnModuleInit, OnModuleDestroy {
             const elapsed = now - start
 
             if (status === 'in_progress' && elapsed > IN_PROGRESS_TIMEOUT_MS) {
-              this.logger.warn(`[Timeout] in_progress > 30min, defer person=${person.name} todo="${t.title}" id=${t.id}`)
-              await this.store.updateTodo(t.id, {
-                status: 'deferred',
-                blockedReason: 'OTHER',
-                blockedDetail: `Auto-deferred: in_progress for ${Math.floor(elapsed / 60000)} min (worker may have crashed)`,
-              }).catch(() => {})
+              // 中断恢复: 不再直接 defer 死任务, 走 executor 统一的带退避重排队
+              // (连续失败超限才 defer + 通知)。worker 崩溃/重启场景由 boot recovery 兜底,
+              // 这里命中的是"执行器自身回收失败"的残余情况。
+              this.logger.warn(`[Timeout] in_progress > 30min, requeue person=${person.name} todo="${t.title}" id=${t.id}`)
+              await this.executor.requeueOrDefer(person, t,
+                `in_progress for ${Math.floor(elapsed / 60000)} min (worker may have crashed)`).catch(() => {})
               await this.personState.markIdle(person.id).catch(() => {})
             } else if (status === 'waiting_reply' && elapsed > WAITING_REPLY_TIMEOUT_MS) {
-              this.logger.warn(`[Timeout] waiting_reply > 24h, defer person=${person.name} todo="${t.title}" id=${t.id}`)
+              // 中断恢复: 对方 24h 未回复不再 defer 打死, 而是把任务唤醒回 pending,
+              // 并在等待的会话里留一条系统提示 — 恢复执行的 AI 会在 Recent Context 里
+              // 看到这条提示, 自主决定换人问 / 直接决策 / 上报。
+              this.logger.warn(`[Timeout] waiting_reply > 24h, wake person=${person.name} todo="${t.title}" id=${t.id}`)
+              if (t.waitingChatId) {
+                try {
+                  const waitedName = t.waitingForPersonId
+                    ? (await this.store.findPersonBasic(t.waitingForPersonId).catch(() => null))?.name ?? '对方'
+                    : '对方'
+                  await this.store.createChatMessage({
+                    chatId: t.waitingChatId,
+                    sessionId: t.sessionId ?? null,
+                    fromPersonId: person.id,
+                    toPersonId: t.waitingForPersonId ?? null,
+                    content: `(系统) ${person.name} 等待 ${waitedName} 回复已超过 24 小时, 任务「${t.title}」已自动恢复执行。请 ${person.name} 调整策略: 换人确认 / 基于已有信息决策 / 向委派方上报。`,
+                    intent: 'NOTIFY',
+                    mentionedIds: [],
+                    relayDepth: 0,
+                  })
+                  await this.store.touchChat(t.waitingChatId)
+                } catch { /* 提示写不进也不阻塞唤醒 */ }
+              }
               await this.store.updateTodo(t.id, {
-                status: 'deferred',
-                blockedReason: 'NEED_INFO',
-                blockedDetail: `Auto-deferred: waited 24h with no reply on chat=${t.waitingChatId ?? '?'}`,
+                status: 'pending',
                 waitingChatId: null,
                 waitingForPersonId: null,
               }).catch(() => {})
