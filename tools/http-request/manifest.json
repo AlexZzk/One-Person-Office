@@ -1,14 +1,16 @@
 {
   "id": "http-request",
   "name": "HTTP 请求",
-  "type": "api",
+  "type": "connector",
   "description": "向任意 HTTP/HTTPS 地址发送请求，支持 GET/POST/PUT/DELETE 等方法。适用于调用外部 API、触发 Webhook、抓取网页数据等场景。",
   "version": "1.0.0",
   "handler": "http-request",
   "handlerType": "builtin",
   "inputSchema": {
     "type": "object",
-    "required": ["url"],
+    "required": [
+      "url"
+    ],
     "properties": {
       "url": {
         "type": "string",
@@ -16,14 +18,23 @@
       },
       "method": {
         "type": "string",
-        "enum": ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"],
+        "enum": [
+          "GET",
+          "POST",
+          "PUT",
+          "PATCH",
+          "DELETE",
+          "HEAD"
+        ],
         "description": "HTTP 方法，默认 GET",
         "default": "GET"
       },
       "headers": {
         "type": "object",
         "description": "请求头（会合并到默认头之上）",
-        "additionalProperties": { "type": "string" }
+        "additionalProperties": {
+          "type": "string"
+        }
       },
       "body": {
         "description": "请求体（POST/PUT/PATCH 时使用），可以是对象或字符串"
@@ -38,12 +49,24 @@
   "outputSchema": {
     "type": "object",
     "properties": {
-      "success": { "type": "boolean" },
-      "status": { "type": "number" },
-      "statusText": { "type": "string" },
-      "headers": { "type": "object" },
-      "body": { "description": "响应体（JSON 对象或文本字符串）" },
-      "duration": { "type": "number" }
+      "success": {
+        "type": "boolean"
+      },
+      "status": {
+        "type": "number"
+      },
+      "statusText": {
+        "type": "string"
+      },
+      "headers": {
+        "type": "object"
+      },
+      "body": {
+        "description": "响应体（JSON 对象或文本字符串）"
+      },
+      "duration": {
+        "type": "number"
+      }
     }
   },
   "config": {

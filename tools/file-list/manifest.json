@@ -1,7 +1,7 @@
 {
   "id": "file-list",
   "name": "List Directory",
-  "type": "storage",
+  "type": "workspace",
   "description": "列出工作空间内某目录下的文件 / 子目录条目。默认浅列当前 workspace 根, recursive=true 时递归。自动跳过 node_modules / .git / dist / build 噪音目录。最多返回 200 条 (limit 可调)。沙箱限定在 projectWorkspacePath 内。",
   "version": "1.0.0",
   "handler": "file-list",
@@ -25,7 +25,9 @@
       },
       "excludePrefixes": {
         "type": "array",
-        "items": { "type": "string" },
+        "items": {
+          "type": "string"
+        },
         "description": "额外要跳过的目录/文件名 (默认已含 node_modules / .git / dist 等)"
       }
     }
@@ -33,22 +35,42 @@
   "outputSchema": {
     "type": "object",
     "properties": {
-      "success": { "type": "boolean" },
-      "rootPath": { "type": "string" },
+      "success": {
+        "type": "boolean"
+      },
+      "rootPath": {
+        "type": "string"
+      },
       "entries": {
         "type": "array",
         "items": {
           "type": "object",
           "properties": {
-            "path": { "type": "string" },
-            "type": { "type": "string", "enum": ["file", "dir"] },
-            "size": { "type": "number" }
+            "path": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "file",
+                "dir"
+              ]
+            },
+            "size": {
+              "type": "number"
+            }
           }
         }
       },
-      "count": { "type": "number" },
-      "truncated": { "type": "boolean" },
-      "error": { "type": "string" }
+      "count": {
+        "type": "number"
+      },
+      "truncated": {
+        "type": "boolean"
+      },
+      "error": {
+        "type": "string"
+      }
     }
   }
 }

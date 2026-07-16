@@ -16,7 +16,6 @@ import {
   UpdatePersonDto,
 } from './dto/update-person.dto'
 import { ToolService } from '../tool/tool.service'
-import { CompanyService } from '../company/company.service'
 import type { GrantToolDTO } from '@claw/shared'
 
 @Controller('persons')
@@ -24,7 +23,6 @@ export class PersonController {
   constructor(
     private readonly personService: PersonService,
     private readonly toolService: ToolService,
-    private readonly companyService: CompanyService,
   ) {}
 
   // ─── Person CRUD ──────────────────────────────────────────────────────────
@@ -288,6 +286,6 @@ export class PersonController {
    */
   @Get(':id/companies')
   getPersonCompanies(@Param('id') id: string) {
-    return this.companyService.getPersonCompanies(id)
+    return this.personService.getPersonCompanies(id)
   }
 }

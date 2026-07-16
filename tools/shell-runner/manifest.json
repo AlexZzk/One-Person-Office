@@ -1,14 +1,16 @@
 {
   "id": "shell-runner",
   "name": "Shell 执行器",
-  "type": "execute",
+  "type": "system",
   "description": "执行非破坏性的 shell 命令并返回 stdout/stderr。内置危险命令黑名单（rm -rf /、dd of=/dev、mkfs、curl|sh、sudo、shutdown 等）会被直接拒绝。文件改动应优先用 file-write，不要用 shell-runner 写入。",
   "version": "2.0.0",
   "handler": "shell-runner",
   "handlerType": "builtin",
   "inputSchema": {
     "type": "object",
-    "required": ["command"],
+    "required": [
+      "command"
+    ],
     "properties": {
       "command": {
         "type": "string",
@@ -26,21 +28,41 @@
       "env": {
         "type": "object",
         "description": "额外的环境变量",
-        "additionalProperties": { "type": "string" }
+        "additionalProperties": {
+          "type": "string"
+        }
       }
     }
   },
   "outputSchema": {
     "type": "object",
     "properties": {
-      "success": { "type": "boolean" },
-      "code": { "type": "string", "description": "DANGEROUS_COMMAND (blocked by safety list) | CWD_NOT_FOUND (cwd dir missing — likely repo not cloned yet) | CWD_NOT_A_DIRECTORY" },
-      "needsApproval": { "type": "boolean", "description": "true if blocked; future workflow allows CEO approval" },
-      "stdout": { "type": "string" },
-      "stderr": { "type": "string" },
-      "exitCode": { "type": "number" },
-      "duration": { "type": "number" },
-      "command": { "type": "string" }
+      "success": {
+        "type": "boolean"
+      },
+      "code": {
+        "type": "string",
+        "description": "DANGEROUS_COMMAND (blocked by safety list) | CWD_NOT_FOUND (cwd dir missing — likely repo not cloned yet) | CWD_NOT_A_DIRECTORY"
+      },
+      "needsApproval": {
+        "type": "boolean",
+        "description": "true if blocked; future workflow allows CEO approval"
+      },
+      "stdout": {
+        "type": "string"
+      },
+      "stderr": {
+        "type": "string"
+      },
+      "exitCode": {
+        "type": "number"
+      },
+      "duration": {
+        "type": "number"
+      },
+      "command": {
+        "type": "string"
+      }
     }
   },
   "config": {

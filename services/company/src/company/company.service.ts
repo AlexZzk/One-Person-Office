@@ -365,6 +365,7 @@ export class CompanyService {
       companyId,
       personId: dto.personId,
       projectId: dto.projectId ?? null,
+      codeRepoId: dto.codeRepoId ?? null,
       projectPath: dto.projectPath,
       sourceBranch: dto.sourceBranch,
       targetRef: dto.targetRef ?? 'main',
@@ -548,25 +549,9 @@ export class CompanyService {
     }
 
     const project = await this.store.createProject({ companyId, name: dto.name, description: dto.description, createdByPersonId: dto.createdByPersonId })
-    // 创建项目时，在 share/{projectName}/ 下 git init --bare (老路径,Phase 4 之前保留)
-    const root = await this.getCompanyWorkspaceRoot(companyId)
-    if (root) {
-      const bareRepoPath = this.deriveBareRepoPath(root, project.name)
-      try {
-        await mkdir(joinPath(root, 'share'), { recursive: true })
-        // 若目录已存在且是合法 bare repo 则跳过（幂等）
-        const alreadyValid = await this.isValidBareRepo(bareRepoPath)
-        if (!alreadyValid) {
-          await mkdir(bareRepoPath, { recursive: true })
-          await this.execGit(`git init --bare "${bareRepoPath}"`)
-          this.logger.log(`[Workspace] git init --bare: ${bareRepoPath}`)
-        } else {
-          this.logger.log(`[Workspace] bare repo already exists: ${bareRepoPath}`)
-        }
-      } catch (err: any) {
-        this.logger.warn(`[Workspace] failed to init bare repo ${bareRepoPath}: ${err.message}`)
-      }
-    }
+    // R4 codeRepo 单轨: 不再创建老路径 share/{projectName} 的 bare 仓 —
+    // 该仓没有任何执行路径会使用 (worker clone / PR / 文件 API 全部走主代码仓),
+    // 只会在磁盘上留一个死仓。老路径仅在读取遗留数据时兜底 (deriveBareRepoPath)。
 
     // 单一事实源修复: 自动为 Project 配套主代码仓 (kind='project')。
     // 此前只自动建 archive 仓, 不建主仓 → 全员任务解析不到 codeRepo,
@@ -1214,7 +1199,8 @@ export class CompanyService {
       return { pushRequestId, projectId: pr.projectId, projectName: project?.name ?? pr.projectId, mode: 'git', gitDiff: '', commitLog: '', sourceBranch: pr.sourceBranch, targetRef: pr.targetRef, error: 'Workspace root or project not found' }
     }
 
-    const bareRepo = this.deriveBareRepoPath(root, project.name)
+    // R4: 按 PR 的 codeRepo 解析真实 bare repo (老路径仅兜底)
+    const bareRepo = await this.resolveDeliveryBareRepo(root, pr, project.name)
     // git 的"空 tree" 哈希; 当目标分支还不存在时, 拿它当 base 可以让 diff 显示
     // sourceBranch 的所有文件作为新增, 而不是因 main 不存在直接报 unknown revision.
     const EMPTY_TREE_SHA = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
@@ -1299,7 +1285,8 @@ export class CompanyService {
       if (!root) throw new ConflictException('Company workspace root is not configured')
       const mergeProject = await this.store.findProject(pr.projectId)
       if (!mergeProject) throw new ConflictException(`Project ${pr.projectId} not found`)
-      const bareRepo = this.deriveBareRepoPath(root, mergeProject.name)
+      // R4: 按 PR 的 codeRepo 解析真实 bare repo (老路径仅兜底)
+      const bareRepo = await this.resolveDeliveryBareRepo(root, pr, mergeProject.name)
       try {
         // Get SHA of sourceBranch tip
         const { stdout: sha } = await execAsync(
@@ -1367,6 +1354,11 @@ export class CompanyService {
         mergedByPersonId: dto.mergedByPersonId,
         mergedAt: new Date(),
       })
+
+      // F1 需求状态流转: 交付 PR 合并 → 关联需求置为 done。
+      // 链路: pr.taskId → todo.requirementId → Requirement。失败静默 (merge 已成功)。
+      void this.markRequirementDoneForPr(pr).catch(err =>
+        this.logger.warn(`[F1] requirement done-flip failed pr=${pushRequestId}: ${err?.message ?? err}`))
 
       // M3.4: 交付物清单 — 列出 sourceBranch 相对 targetRef 涉及的所有文件,
       //   每个 path 记录 lastCommitSha / author / time / contentSha256;
@@ -1511,7 +1503,10 @@ export class CompanyService {
     if (!root) throw new NotFoundException('Company workspace root is not configured')
     const project = await this.store.findProject(projectId)
     if (!project) throw new NotFoundException(`Project ${projectId} not found`)
-    return joinPath(deriveMemberPath(root, personId), this.sanitizeName(project.name))
+    // R4: 与 ensurePersonWorkspaceClone 一致 — 有主仓时工作副本目录按主仓名派生
+    const mainRepo = await this.resolveProjectMainRepo(projectId)
+    const dirName = mainRepo?.name ?? this.sanitizeName(project.name)
+    return joinPath(deriveMemberPath(root, personId), dirName)
   }
 
   // ─── Git helpers ───────────────────────────────────────────────────────────
@@ -1541,7 +1536,8 @@ export class CompanyService {
     pr: import('../storage/types').DbWorkspacePushRequest,
   ): Promise<string | null> {
     if (!workspaceRoot) return null
-    const bareRepo = this.deriveBareRepoPath(workspaceRoot, projectName)
+    // R4: 按 PR 的 codeRepo 解析真实 bare repo (老路径仅兜底)
+    const bareRepo = await this.resolveDeliveryBareRepo(workspaceRoot, pr, projectName)
     if (!existsSync(bareRepo)) return null
 
     // 1) 取 base SHA (targetRef 在 fast-forward 之前的位置;merge 后 targetRef === sourceBranch,
@@ -1616,11 +1612,74 @@ export class CompanyService {
   }
 
   /**
-   * Bare repo 路径：{workspaceRoot}/share/{projectName}
-   * 使用项目名称（已 sanitize）作为目录名，与文档工作空间保持一致。
+   * F1 需求状态流转: 交付 PR 合并后, 把 PR 关联任务所属的需求置为 done。
+   *
+   * 需求生命周期: planning → developing (setup_project 登记时)
+   *              → reviewing (根任务完成、交付 PR 创建时, worker-engine 触发)
+   *              → done (交付 PR 合并, 本方法)
+   * 让"需求列表"成为用户视角的真实验收进度视图。
+   */
+  private async markRequirementDoneForPr(pr: { taskId?: string | null }): Promise<void> {
+    if (!pr.taskId) return
+    const todo = await this.store.findTodoById(pr.taskId).catch(() => null)
+    const requirementId = (todo as any)?.requirementId as string | null | undefined
+    if (!requirementId) return
+    const req = await this.store.findRequirement(requirementId).catch(() => null)
+    if (!req || req.status === 'done' || req.status === 'cancelled') return
+    await this.store.updateRequirement(requirementId, { status: 'done', completedAt: new Date() })
+    this.logger.log(`[F1] requirement ${requirementId} → done (delivery PR merged)`)
+  }
+
+  /**
+   * (遗留) Bare repo 老路径：{workspaceRoot}/share/{projectName}
+   *
+   * R4 codeRepo 单轨: 新数据一律走 CodeRepo.bareRepoPath (share/repos/{slug})。
+   * 此函数仅作为无 codeRepo 的历史项目的最后兜底, 不再有新的创建路径。
    */
   private deriveBareRepoPath(workspaceRoot: string, projectName: string): string {
     return joinPath(deriveSharedPath(workspaceRoot), this.sanitizeName(projectName))
+  }
+
+  /**
+   * R4: 解析项目的主代码仓 (ProjectRepo role='main' 优先, 其次 repo.kind='project')。
+   */
+  private async resolveProjectMainRepo(projectId: string): Promise<import('../storage/types').DbCodeRepo | null> {
+    const links = await this.store.findProjectRepos(projectId).catch(() => [])
+    for (const l of links) {
+      if (l.role !== 'main') continue
+      const repo = await this.store.findCodeRepo(l.codeRepoId).catch(() => null)
+      if (repo) return repo
+    }
+    for (const l of links) {
+      const repo = await this.store.findCodeRepo(l.codeRepoId).catch(() => null)
+      if (repo?.kind === 'project') return repo
+    }
+    return null
+  }
+
+  /**
+   * R4 codeRepo 单轨 (关键修复): 解析一个 PR 的 bare repo 路径。
+   *
+   * 此前 PR 的 diff / merge / 交付清单一律按老路径 share/{projectName} 找仓,
+   * 而 worker 的分支实际推送在 CodeRepo.bareRepoPath (share/repos/{slug}) —
+   * 两边不是同一个仓, 新流程的交付 PR 无法 diff / merge。
+   *
+   * 解析优先级: pr.codeRepoId → 项目主仓 → 老路径 (遗留数据兜底)。
+   */
+  private async resolveDeliveryBareRepo(
+    root: string,
+    pr: { codeRepoId?: string | null; projectId?: string | null },
+    projectName: string,
+  ): Promise<string> {
+    if (pr.codeRepoId) {
+      const repo = await this.store.findCodeRepo(pr.codeRepoId).catch(() => null)
+      if (repo?.bareRepoPath && await this.isValidBareRepo(repo.bareRepoPath)) return repo.bareRepoPath
+    }
+    if (pr.projectId) {
+      const main = await this.resolveProjectMainRepo(pr.projectId)
+      if (main?.bareRepoPath && await this.isValidBareRepo(main.bareRepoPath)) return main.bareRepoPath
+    }
+    return this.deriveBareRepoPath(root, projectName)
   }
 
   /**
@@ -1642,6 +1701,15 @@ export class CompanyService {
     const project = await this.store.findProject(projectId)
     if (!project) throw new NotFoundException(`Project ${projectId} not found`)
 
+    // R4 codeRepo 单轨: 项目维度的 clone / 文件 API 统一指向项目主仓。
+    // 此前这里走老路径 share/{projectName} — 与 worker 实际干活的
+    // share/repos/{slug} 是两个不同的仓, UI 里看到的"项目文件"因此永远是空的。
+    const mainRepo = await this.resolveProjectMainRepo(projectId)
+    if (mainRepo) {
+      return this.ensurePersonCodeRepoClone(companyId, mainRepo.id, personId)
+    }
+
+    // 遗留兜底: 无主仓的历史项目仍走老路径
     const bareRepo = this.deriveBareRepoPath(root, project.name)
     const cloneTarget = joinPath(deriveMemberPath(root, personId), this.sanitizeName(project.name))
 
@@ -1789,6 +1857,7 @@ export class CompanyService {
     companyId: string
     personId: string
     projectId?: string | null
+    codeRepoId?: string | null
     projectPath: string
     sourceBranch: string
     targetRef: string
@@ -1820,6 +1889,7 @@ export class CompanyService {
       companyId: pr.companyId,
       personId: pr.personId,
       projectId: pr.projectId ?? undefined,
+      codeRepoId: pr.codeRepoId ?? undefined,
       projectPath: pr.projectPath,
       sourceBranch: pr.sourceBranch,
       targetRef: pr.targetRef,

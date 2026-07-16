@@ -220,6 +220,8 @@ export type DbWorkspacePushRequest = {
   id: string
   companyId: string
   personId: string
+  projectId?: string | null
+  codeRepoId?: string | null // R4: PR 分支所在的代码仓
   projectPath: string
   sourceBranch: string
   targetRef: string
@@ -264,6 +266,9 @@ export interface CreateWorkspaceCommitInput {
 export interface CreateWorkspacePushRequestInput {
   companyId: string
   personId: string
+  projectId?: string | null
+  /** R4 codeRepo 单轨: PR 分支所在的代码仓 */
+  codeRepoId?: string | null
   projectPath: string
   sourceBranch: string
   targetRef: string

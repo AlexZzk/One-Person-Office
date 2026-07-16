@@ -45,6 +45,12 @@ export class CreateWorkspacePushRequestDto {
   @MaxLength(100)
   projectId?: string
 
+  /** R4 codeRepo 单轨: PR 分支所在的代码仓; merge/diff 按它解析 bare repo */
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  codeRepoId?: string
+
   @IsString()
   @MaxLength(300)
   projectPath!: string

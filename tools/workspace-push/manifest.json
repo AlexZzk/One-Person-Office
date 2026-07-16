@@ -1,7 +1,7 @@
 {
   "id": "workspace-push",
   "name": "Push to Dev Branch",
-  "type": "vcs",
+  "type": "workspace",
   "description": "把本地 worker workspace 的改动直接推到远程的开发分支 (非 main/prod/pre). 不走 PR. 用于项目中间过程让队友能 pull 看到你的最新提交. 同一父任务下成员共享 todo.branch, 都推同一分支. 受保护分支 (main/prod/pre) 命中会拒绝, 引导用 workspace-pr.",
   "version": "1.0.0",
   "handler": "workspace-push",
@@ -19,7 +19,9 @@
       },
       "files": {
         "type": "array",
-        "items": { "type": "string" },
+        "items": {
+          "type": "string"
+        },
         "description": "限定要 add 的文件路径列表; 缺省全 add (git add -A)"
       },
       "rebaseBeforePush": {
@@ -28,18 +30,36 @@
         "description": "推送前是否先 pull --rebase, 避免兄弟受派人并发推送冲突. 默认 true."
       }
     },
-    "required": ["commitMessage"]
+    "required": [
+      "commitMessage"
+    ]
   },
   "outputSchema": {
     "type": "object",
     "properties": {
-      "success": { "type": "boolean" },
-      "branch": { "type": "string" },
-      "commitSha": { "type": "string" },
-      "committed": { "type": "boolean", "description": "是否有新 commit (false = 没新改动但仍 push 了之前的)" },
-      "message": { "type": "string" },
-      "code": { "type": "string", "description": "失败时的错误码: PROTECTED_BRANCH / WORKSPACE_MISSING / REBASE_CONFLICT / GIT_PUSH_FAILED 等" },
-      "error": { "type": "string" }
+      "success": {
+        "type": "boolean"
+      },
+      "branch": {
+        "type": "string"
+      },
+      "commitSha": {
+        "type": "string"
+      },
+      "committed": {
+        "type": "boolean",
+        "description": "是否有新 commit (false = 没新改动但仍 push 了之前的)"
+      },
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string",
+        "description": "失败时的错误码: PROTECTED_BRANCH / WORKSPACE_MISSING / REBASE_CONFLICT / GIT_PUSH_FAILED 等"
+      },
+      "error": {
+        "type": "string"
+      }
     }
   }
 }

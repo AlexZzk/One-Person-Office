@@ -295,6 +295,13 @@ export class ToolService implements OnModuleInit {
           config: m.config ?? {},
           enabled: true, builtIn: true,
         } as UpsertToolInput)
+        // 工具三分类迁移: manifest 的 type (workspace/system/connector) 变更时
+        // 刷新存量行, 让 DB 与 manifest 分类保持一致 (upsert 本身不覆盖已存在的行)
+        const seeded = await this.store.findToolByHandler(m.id)
+        if (seeded && seeded.type !== m.type) {
+          await this.store.updateToolById(seeded.id, { type: m.type } as Partial<UpsertToolInput>)
+          this.logger.log(`[ToolService] refreshed tool category: ${m.id} ${seeded.type} → ${m.type}`)
+        }
         this.logger.log(`[ToolService] seeded tool from manifest: ${m.id}`)
       } catch (err: any) {
         this.logger.warn(`[ToolService] failed to seed tool "${m.id}": ${err.message}`)

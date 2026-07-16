@@ -400,6 +400,7 @@ export class PrismaStore extends IStore {
       data: {
         companyId: input.companyId,
         personId: input.personId,
+        codeRepoId: input.codeRepoId ?? null,
         projectPath: input.projectPath,
         sourceBranch: input.sourceBranch,
         targetRef: input.targetRef,

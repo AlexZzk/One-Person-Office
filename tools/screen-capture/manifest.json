@@ -1,7 +1,7 @@
 {
   "id": "screen-capture",
   "name": "屏幕截取 / 录制",
-  "type": "execute",
+  "type": "system",
   "description": "截屏（OS 自带 screencapture / scrot / grim / PowerShell）或录屏（需要 ffmpeg）。用于产出测试证据：复现问题、操作演示、验收材料。失败会返回 NOT_AVAILABLE 并说明需要装哪个工具。",
   "version": "1.0.0",
   "handler": "screen-capture",
@@ -11,7 +11,10 @@
     "properties": {
       "mode": {
         "type": "string",
-        "enum": ["screenshot", "record"],
+        "enum": [
+          "screenshot",
+          "record"
+        ],
         "description": "screenshot=单帧；record=录视频（需 ffmpeg）。默认 screenshot",
         "default": "screenshot"
       },
@@ -35,12 +38,25 @@
   "outputSchema": {
     "type": "object",
     "properties": {
-      "success": { "type": "boolean" },
-      "code": { "type": "string", "description": "NOT_AVAILABLE / CAPTURE_FAILED / RECORD_FAILED / UNSUPPORTED_PLATFORM 等" },
-      "path": { "type": "string" },
-      "sizeBytes": { "type": "number" },
-      "base64": { "type": "string" },
-      "mimeType": { "type": "string" }
+      "success": {
+        "type": "boolean"
+      },
+      "code": {
+        "type": "string",
+        "description": "NOT_AVAILABLE / CAPTURE_FAILED / RECORD_FAILED / UNSUPPORTED_PLATFORM 等"
+      },
+      "path": {
+        "type": "string"
+      },
+      "sizeBytes": {
+        "type": "number"
+      },
+      "base64": {
+        "type": "string"
+      },
+      "mimeType": {
+        "type": "string"
+      }
     }
   },
   "config": {}
