@@ -1,4 +1,5 @@
-# 开发环境：只启动基础设施，服务本地运行热重载
+# 开发环境：只启动数据库，服务本地运行热重载
+#   docker compose -f infra/docker-compose.dev.yml up -d
 name: clawoffice-dev
 
 services:
@@ -7,7 +8,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: clawoffice
-      POSTGRES_PASSWORD: password
+      POSTGRES_PASSWORD: clawoffice
       POSTGRES_DB: clawoffice
     ports:
       - "5432:5432"
@@ -19,19 +20,5 @@ services:
       timeout: 5s
       retries: 10
 
-  redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis_dev_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-
 volumes:
   postgres_dev_data:
-  redis_dev_data:

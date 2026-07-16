@@ -40,3 +40,4 @@ coverage/
 
 # TypeScript 增量编译信息
 *.tsbuildinfo
+.clawoffice-deploy-mode
