@@ -27,6 +27,7 @@ export type ExecutorAction =
   | 'load_skill'
   | 'submit_review'
   | 'cancel_delegate'
+  | 'setup_project'
 
 export interface JobProfile {
   /** 内部 id, 用于日志和 trace */
@@ -59,6 +60,7 @@ const PROFILES: JobProfile[] = [
       'create_subtodo',
       'delegate',
       'cancel_delegate',
+      'setup_project',
     ],
     // 即使硬塞了 use_tool, 这几个也会被 T1-2 的 checkPersonAccess 拦住.
     // T1-8: workspace-push 也禁 (PM 不写代码也就没东西推); workspace-pull 保留 (能看队友进展)
@@ -229,6 +231,7 @@ const PROFILES: JobProfile[] = [
       'ask_colleague',
       'delegate',
       'create_subtodo',
+      'setup_project',
     ],
     // T1-8: CEO 同样不动手不推 (战略层)
     forbiddenTools: ['file-write', 'workspace-push', 'workspace-pr', 'shell-runner', 'http-request', 'browser-automation'],
@@ -253,6 +256,7 @@ const DEFAULT_PROFILE: JobProfile = {
     'delegate',
     'cancel_delegate',
     'submit_review',
+    'setup_project',
   ],
   forbiddenTools: [],
   promptGuidance:

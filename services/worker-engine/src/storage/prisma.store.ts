@@ -199,6 +199,8 @@ export class PrismaStore extends IStore {
     waitingForTodoIds?: string; blockedReason?: string | null; blockedDetail?: string | null;
     chatId?: string | null; sessionId?: string | null;
     branch?: string | null;
+    projectId?: string | null; requirementId?: string | null; codeRepoId?: string | null;
+    dueAt?: Date | null;
   }): Promise<DbTodo> {
     return this.db.todoItem.update({ where: { id }, data: data as any }) as unknown as DbTodo
   }
@@ -546,12 +548,13 @@ export class PrismaStore extends IStore {
     return chats as unknown as DbChatWithDetails[]
   }
 
-  async updateChat(id: string, data: { name?: string; type?: string }): Promise<DbChat> {
+  async updateChat(id: string, data: { name?: string; type?: string; projectId?: string | null }): Promise<DbChat> {
     return this.db.chat.update({
       where: { id },
       data: {
         ...(data.name !== undefined && { name: data.name }),
         ...(data.type !== undefined && { type: data.type }),
+        ...(data.projectId !== undefined && { projectId: data.projectId }),
       },
     }) as unknown as DbChat
   }
@@ -578,10 +581,13 @@ export class PrismaStore extends IStore {
     return this.db.chatSession.findMany({ where: { chatId }, orderBy: { createdAt: 'asc' } }) as unknown as DbChatSession[]
   }
 
-  async updateChatSession(sessionId: string, data: { topic?: string }): Promise<DbChatSession> {
+  async updateChatSession(sessionId: string, data: { topic?: string; projectId?: string | null }): Promise<DbChatSession> {
     return this.db.chatSession.update({
       where: { id: sessionId },
-      data: { ...(data.topic !== undefined && { topic: data.topic }) },
+      data: {
+        ...(data.topic !== undefined && { topic: data.topic }),
+        ...(data.projectId !== undefined && { projectId: data.projectId }),
+      },
     }) as unknown as DbChatSession
   }
 

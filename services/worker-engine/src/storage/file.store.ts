@@ -276,6 +276,8 @@ export class FileStore extends IStore {
     waitingForTodoIds?: string; blockedReason?: string | null; blockedDetail?: string | null;
     chatId?: string | null; sessionId?: string | null;
     branch?: string | null;
+    projectId?: string | null; requirementId?: string | null; codeRepoId?: string | null;
+    dueAt?: Date | null;
   }): Promise<DbTodo> {
     const todo = this.data.todos[id]
     if (!todo) throw new Error(`Todo ${id} not found`)
@@ -628,11 +630,12 @@ export class FileStore extends IStore {
     return chats.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()).map(c => this.attachChatDetails(c))
   }
 
-  async updateChat(id: string, data: { name?: string; type?: string }): Promise<DbChat> {
+  async updateChat(id: string, data: { name?: string; type?: string; projectId?: string | null }): Promise<DbChat> {
     const c = this.data.chats[id]
     Object.assign(c, {
       ...(data.name !== undefined && { name: data.name }),
       ...(data.type !== undefined && { type: data.type }),
+      ...(data.projectId !== undefined && { projectId: data.projectId }),
       updatedAt: this.now(),
     })
     this.save()
@@ -677,10 +680,13 @@ export class FileStore extends IStore {
     return Object.values(this.data.chatSessions).filter((s: any) => s.chatId === chatId).sort((a: any, b: any) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) as DbChatSession[]
   }
 
-  async updateChatSession(sessionId: string, data: { topic?: string }): Promise<DbChatSession> {
+  async updateChatSession(sessionId: string, data: { topic?: string; projectId?: string | null }): Promise<DbChatSession> {
     const s = this.data.chatSessions[sessionId]
     if (!s) throw new Error(`ChatSession ${sessionId} not found`)
-    Object.assign(s, { ...(data.topic !== undefined && { topic: data.topic }) })
+    Object.assign(s, {
+      ...(data.topic !== undefined && { topic: data.topic }),
+      ...(data.projectId !== undefined && { projectId: data.projectId }),
+    })
     this.save()
     return s
   }

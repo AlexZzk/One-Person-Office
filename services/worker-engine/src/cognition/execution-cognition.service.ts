@@ -283,7 +283,7 @@ export class ExecutionCognitionService {
         lines.push(`Forbidden tools for your role: ${ctx.jobProfile.forbiddenTools.join(', ')}. Attempts will be rejected.`)
       }
       // 标记禁用的动作 (从全集中算差集), 避免 LLM 反复尝试被拦的动作
-      const ALL_ACTIONS = ['complete','send_message','ask_colleague','use_tool','create_subtodo','delegate','block','defer','load_skill','submit_review','cancel_delegate']
+      const ALL_ACTIONS = ['complete','send_message','ask_colleague','use_tool','create_subtodo','delegate','block','defer','load_skill','submit_review','cancel_delegate','setup_project']
       const forbiddenActions = ALL_ACTIONS.filter(a => !ctx.jobProfile!.actionWhitelist.includes(a))
       if (forbiddenActions.length > 0) {
         lines.push(`Forbidden actions for your role: ${forbiddenActions.join(', ')}. Choose from your allowed set instead.`)
@@ -506,6 +506,25 @@ export class ExecutionCognitionService {
     lines.push('   This is NOT a terminal action — after cancelling, output another action (e.g. delegate to someone else).')
     lines.push('')
     }
+    if (allowAction('setup_project')) {
+    lines.push('12. Set up project & requirement binding (立项) — connect this task to a project + requirement + code repo in ONE step:')
+    lines.push('   <execution>{"action":"setup_project","projectName":"<short-slug-friendly-name>","requirementTitle":"<one-line requirement>","requirementDescription":"<detailed markdown description>"}</execution>')
+    lines.push('   WHEN to use: this task came from a chat request that needs DELIVERABLES (code/docs/design), but the')
+    lines.push('   Workspace section above says the task is NOT bound to a project / no code repo is bound.')
+    lines.push('   Effect (atomic):')
+    lines.push('     • Finds an existing project by name (case-insensitive), or creates one (auto-initializes its main code repo)')
+    lines.push('     • Registers the Requirement (visible in the company requirement list) bound to the project + repo')
+    lines.push('     • Re-binds THIS task and its source chat to the project — file tools become available on your NEXT step,')
+    lines.push('       and every sub-task you delegate afterwards inherits the binding automatically')
+    lines.push('   Rules:')
+    lines.push('     ✓ Do this BEFORE delegating implementation work — otherwise your team cannot read/write any files.')
+    lines.push('     ✓ Reuse an existing project when the request belongs to it (e.g. new feature for an existing app);')
+    lines.push('       create a new project only for a genuinely new initiative.')
+    lines.push('     ✗ Creating a NEW project requires canCreateProject permission; without it the action tells you')
+    lines.push('       how to proceed (bind existing project / ask the CEO). Binding to an EXISTING project always works.')
+    lines.push('     This is NOT a terminal action — after setup succeeds, continue with delegate / use_tool.')
+    lines.push('')
+    }
     lines.push('--- Autonomous Decision Rules ---')
     lines.push('You are a real professional. Think independently and make smart judgment calls.')
     lines.push('')
@@ -672,41 +691,29 @@ export class ExecutionCognitionService {
         lines.push('If this task is purely conversational, use complete:')
         lines.push('  <execution>{"action":"complete","result":"<your answer or confirmation>"}</execution>')
         lines.push('')
-        lines.push('If the task clearly requires writing files:')
-        lines.push('  • First, check whether task title/description already names an existing company project.')
-        lines.push('    The system may auto-bind it for you.')
-        lines.push('  • If no existing project is identified, you MAY write to your local temp workspace:')
-        lines.push('      <workersBasePath>/_local/<task-slug>/')
-        lines.push('    using file-write tool. This is for temporary/local development output.')
-        lines.push('  • If the requester expects company-project collaboration/review, ask for project confirmation.')
+        lines.push('If the task clearly requires producing deliverables (code / docs / design files):')
+        lines.push('  • FIRST use setup_project (action option above, if allowed for your role) to bind this task to a')
+        lines.push('    project + requirement + code repo in one step. File tools become available on your next step,')
+        lines.push('    and sub-tasks you delegate will inherit the binding.')
+        lines.push('  • If setup_project is not in your allowed actions, ask_colleague your PM / delegator to set up the')
+        lines.push('    project binding, or block with reason=NEED_INFO explaining the missing project binding.')
+        lines.push('  • Do NOT try to write files while unbound — file tools are disabled for unbound tasks, because')
+        lines.push('    output outside a company repo is invisible to teammates and the user.')
       }
 
-      // ── M5.2: AI 自主创建项目 (canCreateProject) ─────────────────────────
+      // ── M5.2 → setup_project: AI 自主立项权限提示 ─────────────────────────
       if (person.canCreateProject) {
         lines.push('')
-        lines.push('━━━ M5.2: You can create a NEW company project (canCreateProject=true) ━━━')
-        lines.push('When the task clearly asks to start a brand-new initiative (e.g. "start a new mobile app project",')
-        lines.push('"let\'s build a CRM system") and no existing project matches, you may create one yourself via http-request:')
-        lines.push('')
-        lines.push(`  <execution>{"action":"use_tool","toolId":"http-request","input":{`)
-        lines.push(`    "url":"${ws.companyServiceUrl}/companies/${ws.companyId}/projects",`)
-        lines.push(`    "method":"POST",`)
-        lines.push(`    "body":{ "name":"<short-name>", "description":"<one paragraph>", "createdByPersonId":"${person.id}" }`)
-        lines.push(`  }}</execution>`)
-        lines.push('')
-        lines.push('After success the bare repo and shared workspace are auto-initialized. Next steps:')
-        lines.push('  1. Announce the project in the chat: <execution>{"action":"send_message","targetPersonName":"<assigner>","content":"..."}</execution>')
-        lines.push('  2. Optionally delegate the first sub-tasks (frontend / backend / docs) to colleagues with the new projectId.')
-        lines.push('  3. Then output complete for THIS task.')
-        lines.push('')
-        lines.push('Rules:')
-        lines.push('  ✗ DO NOT create a project just because the current task lacks one — only create when explicitly asked for a NEW initiative.')
-        lines.push('  ✗ DO NOT duplicate an existing project (check listed projects via ask_colleague if unsure).')
-        lines.push('  ✓ Pick a concise, slug-friendly name (no spaces, no special chars work best for git).')
+        lines.push('━━━ You can create NEW company projects (canCreateProject=true) ━━━')
+        lines.push('Use the setup_project action (see Action Options) — it creates the project, auto-initializes the')
+        lines.push('main code repo, registers the requirement, and re-binds this task + chat in one atomic step.')
+        lines.push('Do NOT create projects via raw http-request; setup_project handles the full binding chain.')
+        lines.push('Pick a concise, slug-friendly project name (no spaces / special chars work best for git).')
       } else if (!ws.projectId) {
         lines.push('')
-        lines.push('Note: you do NOT have permission to create new projects (canCreateProject=false). ')
-        lines.push('If the task requires creating a new company project, use block with reason=NEED_PERSON or ask_colleague the CEO/PM to create it.')
+        lines.push('Note: you do NOT have permission to create new projects (canCreateProject=false).')
+        lines.push('setup_project can still BIND this task to an EXISTING project by name. For a genuinely new project,')
+        lines.push('ask_colleague the CEO/PM to create it (or enable the permission), then setup_project with that name.')
       }
     }
 
