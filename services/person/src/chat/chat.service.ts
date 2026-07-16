@@ -40,8 +40,9 @@ import type { CreateChatDto, CreateChatSessionDto, PromoteToGroupDto } from './d
 import type { SendChatMessageDto } from './dto/send-chat-message.dto'
 import { mapChat } from './chat.mapper'
 
-// 安全上限：防止极端情况下的无限循环（正常对话由 AI 自主通过 done action 结束）
-const MAX_RELAY_DEPTH = 20
+// 安全上限：AI↔AI 自动回复链的最大深度（正常对话由 AI 自主通过 done action 结束）。
+// R1 清理: relay 动作已删除, 此值只约束群聊/直聊里 AI 互相自动回复的往返次数。
+const MAX_RELAY_DEPTH = 8
 
 // Intent 列表：不需要 AI 自动回复的意图
 const SILENT_INTENTS = new Set(['NOTIFY', 'RESULT_REPORT', 'FEEDBACK', 'SYSTEM_NOTICE'])
@@ -59,10 +60,6 @@ export interface ChatMessageResult {
   /** AI 自动生成的回复 */
   replies?: Array<{ personId: string; personName: string; content: string }>
 }
-
-type RelayResult =
-  | { ok: true }
-  | { ok: false; reason: 'target_not_found' | 'target_is_self' | 'cross_company' }
 
 @Injectable()
 export class ChatService {
@@ -856,29 +853,8 @@ export class ChatService {
         }
       }
 
-      // 处理 action：relay（在同一 Chat 系统内转发；done action 不触发 relay）
-      if (action?.type === 'relay' && action.targetPersonName && action.message && currentDepth + 1 < MAX_RELAY_DEPTH) {
-        this.logger.log(`[CHAT] relay requested target="${action.targetPersonName}" from=${recipientId}`)
-        const relayResult = await this.relayToPerson(
-          recipientId,
-          action.targetPersonName,
-          action.message,
-          currentDepth + 1,
-          chatId,
-          chatType,
-        )
-
-        if (!relayResult.ok) {
-          if (relayResult.reason === 'cross_company' || relayResult.reason === 'target_not_found') {
-            finalContent = `我在当前公司找不到员工「${action.targetPersonName}」，请确认姓名或成员归属。`
-          } else if (relayResult.reason === 'target_is_self') {
-            finalContent = '我无法把消息转发给自己，请指定其他同事。'
-          }
-        }
-      }
-
       if (!finalContent) {
-        finalContent = action?.type === 'relay' ? '好的，我来处理。' : '收到。'
+        finalContent = '收到。'
       }
 
       // done action：AI 主动结束对话，存为 NOTIFY（不触发后续自动回复）
@@ -926,92 +902,6 @@ export class ChatService {
       }
       return fallbackContent
     }
-  }
-
-  // ── Relay ──────────────────────────────────────────────────────────────────
-
-  /** AI 主动将消息转发给另一个 Person（通过 Chat 系统） */
-  private async relayToPerson(
-    fromPersonId: string,
-    targetPersonName: string,
-    content: string,
-    relayDepth: number,
-    sourceChatId?: string,
-    sourceChatType?: 'direct' | 'group',
-  ): Promise<RelayResult> {
-    const persons = await this.store.findPersons()
-    const target =
-      persons.find(p => p.name === targetPersonName) ??
-      persons.find(p => p.name.includes(targetPersonName) || targetPersonName.includes(p.name))
-    if (!target) return { ok: false, reason: 'target_not_found' }
-    if (target.id === fromPersonId) return { ok: false, reason: 'target_is_self' }
-
-    // 检查通信权限（公司边界）
-    const allowed = await this.canCommunicate(fromPersonId, target.id)
-    if (!allowed) {
-      this.logger.warn(`[RELAY] blocked: ${fromPersonId} and ${target.id} are not in the same company`)
-      return { ok: false, reason: 'cross_company' }
-    }
-
-    // 确保两人之间存在 Direct Chat（用于通知目标 AI）
-    let chat = await this.store.findDirectChat(fromPersonId, target.id)
-    if (!chat) {
-      const created = await this.store.createChat({
-        type: 'direct',
-        participantIds: [fromPersonId, target.id],
-        initialSessionTopic: 'default',
-        createdByPersonId: fromPersonId,
-      })
-      chat = created
-    }
-
-    // 确定 active session
-    const sessions = await this.store.findChatSessions(chat.id)
-    let sessionId: string | null = null
-    if (sessions.length > 0) {
-      const active = sessions.find(s => s.status === 'active') ?? sessions[sessions.length - 1]
-      sessionId = active.id
-    } else {
-      const newSession = await this.store.createChatSession({
-        chatId: chat.id,
-        topic: 'default',
-        createdByPersonId: fromPersonId,
-      })
-      sessionId = newSession.id
-    }
-
-    await this.store.createChatMessage({
-      chatId: chat.id,
-      sessionId,
-      fromPersonId,
-      toPersonId: target.id,
-      content,
-      intent: 'NOTIFY',
-      relayDepth,
-    })
-
-    await this.store.touchChat(chat.id)
-    this.logger.log(`[RELAY] P2P relay from=${fromPersonId} to=${target.id} chat=${chat.id} depth=${relayDepth}`)
-
-    if (target.cognitiveType !== 'HUMAN' && relayDepth < MAX_RELAY_DEPTH) {
-      const targetPerson = await this.store.findPerson(target.id)
-      if (!targetPerson?.cognition) return { ok: true }
-
-      // 如果来源是群聊，且目标 AI 是群成员，则让目标 AI 直接在群里回复
-      if (sourceChatType === 'group' && sourceChatId) {
-        const groupChat = await this.store.findChat(sourceChatId)
-        const isGroupMember = groupChat?.participants.some(p => p.personId === target.id)
-        if (isGroupMember) {
-          this.logger.log(`[RELAY] target=${target.name} is group member → posting to group chat=${sourceChatId}`)
-          await this.generateAIReply(sourceChatId, null, target.id, fromPersonId, content, relayDepth, 'group')
-          return { ok: true }
-        }
-      }
-
-      // 默认：在 P2P 直聊中触发回复
-      await this.generateAIReply(chat.id, sessionId, target.id, fromPersonId, content, relayDepth, 'direct')
-    }
-    return { ok: true }
   }
 
   // ── 确定接收方 ─────────────────────────────────────────────────────────────
@@ -1097,12 +987,10 @@ export class ChatService {
   private extractAction(rawReply: string): {
     reply: string
     action?: {
-      type: 'todo' | 'relay' | 'done'
+      type: 'todo' | 'done'
       title?: string
       description?: string
       priority?: number
-      targetPersonName?: string
-      message?: string
       dueAt?: string
     }
   } {
@@ -1127,24 +1015,21 @@ export class ChatService {
         title?: string
         description?: string
         priority?: number
-        targetPersonName?: string
-        message?: string
         dueAt?: string
       }
-      if (parsed.type === 'todo' || parsed.type === 'relay' || parsed.type === 'done') {
+      if (parsed.type === 'todo' || parsed.type === 'done') {
         return {
           reply: cleanedReply,
           action: {
-            type: parsed.type as 'todo' | 'relay' | 'done',
+            type: parsed.type as 'todo' | 'done',
             title: parsed.title,
             description: parsed.description,
             priority: parsed.priority,
-            targetPersonName: parsed.targetPersonName,
-            message: parsed.message,
             dueAt: parsed.dueAt,
           },
         }
       }
+      // R1: relay 动作已删除 — 老模型输出的 relay 块按"无动作"处理, 只保留可读回复
       return { reply: cleanedReply }
     } catch {
       return { reply: cleanedReply }

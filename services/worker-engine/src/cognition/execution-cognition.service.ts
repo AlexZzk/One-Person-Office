@@ -57,7 +57,11 @@ export interface TaskExecutionContext {
     sourceBranch: string
     targetRef: string
     authorPersonName?: string
-    diffUrl: string                // GET 这个就拿到 diff
+    /** 工具三分类改造: diff 内容由 executor 预取注入 (不再让 AI 用 http-request 调平台 API) */
+    diffText?: string
+    commitLog?: string
+    /** diff 预取失败时的兜底提示 */
+    diffError?: string
     reviewPolicy?: { minReviewers: number; requiredReviewerNames?: string[] }
   }
 }
@@ -354,12 +358,23 @@ export class ExecutionCognitionService {
         }
       }
       lines.push('')
-      lines.push('Your job: read the diff, judge whether it is mergeable, then submit a review.')
+      lines.push('Your job: read the diff (provided below), judge whether it is mergeable, then submit a review.')
       lines.push('')
-      lines.push('STEP 1 — Fetch the diff (use http-request):')
-      lines.push(`  <execution>{"action":"use_tool","toolId":"http-request","input":{"url":"${pr.diffUrl}","method":"GET"}}</execution>`)
-      lines.push('  Response shape: { files: [{ path, status, additions, deletions, hunks: [{ header, content }] }] }.')
-      lines.push('  If the project context is unclear, you may also use http-request to list/read project files (see Workspace section below).')
+      if (pr.diffText) {
+        lines.push('━━━ DIFF (pre-fetched by the system) ━━━')
+        lines.push(pr.diffText)
+        if (pr.commitLog) {
+          lines.push('')
+          lines.push('Commit log:')
+          lines.push(pr.commitLog)
+        }
+        lines.push('━━━ END DIFF ━━━')
+      } else {
+        lines.push(`(Diff could not be pre-fetched${pr.diffError ? `: ${pr.diffError}` : ''}.)`)
+        lines.push('Use workspace-pull + file-read to inspect the source branch content in your workspace copy instead.')
+      }
+      lines.push('')
+      lines.push('STEP 1 — If project context is unclear, use file-list / file-read to inspect surrounding code (see Workspace section below).')
       lines.push('')
       lines.push('STEP 2 — (Optional) load_skill "code-review-checklist" if it exists in your Skill Index.')
       lines.push('')
@@ -423,10 +438,13 @@ export class ExecutionCognitionService {
     }
     if (allowAction('create_subtodo')) {
     lines.push('5. Create a sub-task (for yourself) — ONLY to break a genuinely LARGE task into smaller pieces YOU will execute.')
+    lines.push('   Effect: a child task is created for you and THIS task pauses (status=waiting_for_subtasks) until the child')
+    lines.push('   finishes — then this task auto-resumes and you continue (or complete with the aggregated result).')
+    lines.push('   The child inherits this task\'s project / requirement / repo / branch binding automatically.')
     lines.push('   ✗ FORBIDDEN — do NOT use create_subtodo to:')
     lines.push('     • "record that you will handle it" or "note it for later"')
     lines.push('     • defer work you cannot do right now')
-    lines.push('     • split off the entire task unchanged onto yourself')
+    lines.push('     • split off the entire task unchanged onto yourself (the parent would wait on a clone of itself)')
     lines.push('   If you cannot do the work now → use defer (option 8) instead.')
     lines.push('   If a piece should go to a SPECIFIC COLLEAGUE → use delegate (option 6) instead.')
     lines.push('   <execution>{"action":"create_subtodo","title":"...","description":"...","priority":50}</execution>')
@@ -443,12 +461,10 @@ export class ExecutionCognitionService {
     lines.push('   You can delegate multiple sub-tasks to different colleagues; this task waits for ALL to finish.')
     lines.push('   Pick "assignToPersonName" from the colleagues list given above. If no suitable colleague exists,')
     lines.push('   use "block" with reason=NEED_PERSON instead — DO NOT delegate to yourself.')
-    lines.push('   Collab channel:')
-    lines.push('     • First delegate on this task → opens a 1:1 direct chat with that colleague.')
-    lines.push('     • From the 2nd delegate on (this task now has ≥2 collaborators) → auto-creates a coordination GROUP chat')
-    lines.push('       (you + every colleague you delegated to). All process messages, ask_colleague, and completion reports')
-    lines.push('       aggregate into the group; the first colleague\'s prior subtask is automatically migrated to the group.')
-    lines.push('     • You can still chat 1:1 privately with any of them on the side; private chat is visible to the user.')
+    lines.push('   Collab channel: every delegation goes into ONE coordination group chat for this task')
+    lines.push('     (created on your first delegate; reuses the requirement group if the task was born in one).')
+    lines.push('     All process messages, ask_colleague, and completion reports aggregate there — visible to the user.')
+    lines.push('     You can still chat 1:1 privately with any colleague on the side; private chats are visible to the user.')
     lines.push('   ⚠️ description content RULES (CRITICAL — read carefully):')
     lines.push('     ✗ NEVER include absolute filesystem paths (D:\\..., /home/..., /workspace/.../worker/<id>/...).')
     lines.push('       Those are YOUR private path; the assignee has a DIFFERENT private clone.')
@@ -637,15 +653,13 @@ export class ExecutionCognitionService {
         lines.push('━━━ WORKFLOW — Read or Write files within this repo ━━━')
         lines.push('')
 
-        // 读文件 API 路径目前仍是 /projects/:pid/files (Phase 4 暂未切, 兼容)
-        if (ws.projectId) {
-          lines.push('READ existing files (走 git 工作副本):')
-          lines.push(`  • 列文件: <execution>{"action":"use_tool","toolId":"http-request","input":{"url":"${ws.companyServiceUrl}/companies/${ws.companyId}/projects/${ws.projectId}/files?personId=${person.id}","method":"GET"}}</execution>`)
-          lines.push(`  • 读单文件: <execution>{"action":"use_tool","toolId":"http-request","input":{"url":"${ws.companyServiceUrl}/companies/${ws.companyId}/projects/${ws.projectId}/file?personId=${person.id}&path=README.md","method":"GET"}}</execution>`)
-          lines.push('  ✓ list 返回 { entries: [{name, type, path, size, modifiedAt}] };read 返回 { path, content }')
-          lines.push('  ✗ 不要用 shell-runner 读文件 — 用上面的 HTTP API。')
-          lines.push('')
-        }
+        // R5: 读文件统一走 file-* 工具 (沙箱安全 + 省 token); HTTP 文件 API 只服务前端 UI
+        lines.push('READ / EXPLORE files (use the workspace file tools — NOT http-request, NOT shell-runner):')
+        lines.push('  • 列目录: <execution>{"action":"use_tool","toolId":"file-list","input":{"dirPath":"."}}</execution>')
+        lines.push(`  • 读文件: <execution>{"action":"use_tool","toolId":"file-read","input":{"filePath":"${writeRoot}/README.md"}}</execution>`)
+        lines.push('  • 搜内容: <execution>{"action":"use_tool","toolId":"file-search","input":{"pattern":"<regex>"}}</execution>')
+        lines.push('  These tools are sandboxed to your workspace copy automatically.')
+        lines.push('')
 
         lines.push('WRITE files (your repo workspace has already been cloned for you):')
         lines.push(`  Your repo workspace is READY at: ${writeRoot}`)
@@ -664,16 +678,10 @@ export class ExecutionCognitionService {
         lines.push(`    <execution>{"action":"use_tool","toolId":"file-write","input":{"filePath":"${writeRoot}/<filename>","content":"<full file content>"}}</execution>`)
         lines.push('    • One file-write call per file. Include the COMPLETE file content.')
         lines.push('    • file-write rejects any path outside your repo workspace (沙箱).')
-        if (ws.projectId) {
-          lines.push('  STEP 2 — Submit changes via workspace-pr (执行 git add/commit/push 并建 PR 记录):')
-          lines.push('    <execution>{"action":"use_tool","toolId":"workspace-pr","input":{"commitMessage":"<short commit msg>","summary":"<what changed and why>"}}</execution>')
-          lines.push('  STEP 3 — Complete with 1-3 sentence natural-language summary:')
-          lines.push('    <execution>{"action":"complete","result":"<short summary of what you wrote and submitted>"}</execution>')
-        } else {
-          // 没有项目归属 (standalone requirement): PR 流程当前仍依赖 projectId, 跳 STEP 2
-          lines.push('  STEP 2 — Complete with 1-3 sentence summary (this requirement is standalone, no PR submission):')
-          lines.push('    <execution>{"action":"complete","result":"<short summary of what you wrote>"}</execution>')
-        }
+        lines.push('    • Each successful file-write auto-commits & pushes to the task branch ([auto-push] note in the result).')
+        lines.push('  STEP 2 — Complete with 1-3 sentence natural-language summary:')
+        lines.push('    <execution>{"action":"complete","result":"<short summary of what you wrote>"}</execution>')
+        lines.push('    Delivery is AUTOMATIC: when the ROOT task completes, the system opens the delivery PR to main for review.')
         lines.push('')
         lines.push('CRITICAL RULES:')
         lines.push(`  ✗ NEVER write files outside ${writeRoot}/`)
@@ -750,6 +758,19 @@ export class ExecutionCognitionService {
       const allDone = ctx.delegationHistory.every(d => d.status === 'done')
       if (allDone) {
         parts.push('All sub-tasks are DONE. You should COMPLETE the main task now with a summary of what each colleague produced, NOT re-delegate.')
+      }
+      // F3: deferred / blocked 子任务的决策指引 — 此前 PM 看到 [deferred] 不知所措,
+      // 常见错误是原样重派同一个人再失败一轮。给出明确的决策树。
+      const stuck = ctx.delegationHistory.filter(d => d.status === 'deferred' || d.status === 'blocked')
+      if (stuck.length > 0) {
+        parts.push('')
+        parts.push(`⚠️ ${stuck.length} sub-task(s) above are [deferred] or [blocked] — the assignee could NOT finish. Decide now:`)
+        parts.push('  1. Check Recent Context for their stated reason (they reported it in the collaboration chat).')
+        parts.push('  2. If the reason is fixable by clarification → re-delegate to the SAME person with a CLEARER, more specific description addressing their reported problem. Do NOT resend the identical description.')
+        parts.push('  3. If the person lacks the capability → delegate to a DIFFERENT colleague whose role fits better.')
+        parts.push('  4. If no colleague can do it → block with reason=NEED_PERSON / NEED_TOOL so the CEO can fix the gap.')
+        parts.push('  5. If that sub-task is no longer essential → proceed without it and note the gap in your final result.')
+        parts.push('  Never silently ignore a deferred sub-task and complete the main task as if it succeeded.')
       }
       parts.push('')
     }

@@ -446,6 +446,8 @@ export class FileStore extends IStore {
       id: this.id(),
       companyId: input.companyId,
       personId: input.personId,
+      projectId: input.projectId ?? null,
+      codeRepoId: input.codeRepoId ?? null,
       projectPath: input.projectPath,
       sourceBranch: input.sourceBranch,
       targetRef: input.targetRef,

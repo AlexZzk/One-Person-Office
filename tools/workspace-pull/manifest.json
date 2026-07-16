@@ -1,7 +1,7 @@
 {
   "id": "workspace-pull",
   "name": "Pull Dev Branch",
-  "type": "vcs",
+  "type": "workspace",
   "description": "从远程拉取某个开发分支到本地 worker workspace, 让你能看到队友刚推的代码 / 文档. 默认拉任务级分支 (executor 注入), 也可显式拉别的分支. 本地有未提交改动时按 dirtyPolicy 处理 (默认 stash 暂存).",
   "version": "1.0.0",
   "handler": "workspace-pull",
@@ -15,7 +15,11 @@
       },
       "dirtyPolicy": {
         "type": "string",
-        "enum": ["stash", "refuse", "discard"],
+        "enum": [
+          "stash",
+          "refuse",
+          "discard"
+        ],
         "default": "stash",
         "description": "本地有未 commit 改动时如何处理: stash=临时收起 (默认) / refuse=拒绝先要求 push / discard=丢弃 (危险)"
       }
@@ -24,23 +28,42 @@
   "outputSchema": {
     "type": "object",
     "properties": {
-      "success": { "type": "boolean" },
-      "branch": { "type": "string" },
-      "headSha": { "type": "string" },
+      "success": {
+        "type": "boolean"
+      },
+      "branch": {
+        "type": "string"
+      },
+      "headSha": {
+        "type": "string"
+      },
       "recentCommits": {
         "type": "array",
-        "items": { "type": "string" },
+        "items": {
+          "type": "string"
+        },
         "description": "最近 5 个 commit 的简短 log (hash author date subject)"
       },
       "changedFiles": {
         "type": "array",
-        "items": { "type": "string" },
+        "items": {
+          "type": "string"
+        },
         "description": "相对上一次 HEAD 的变更文件 / 或 HEAD 下的文件前 30 项"
       },
-      "stashed": { "type": "boolean" },
-      "stashConflict": { "type": "boolean", "description": "stash pop 时是否冲突, true 时需手动解决" },
-      "message": { "type": "string" },
-      "error": { "type": "string" }
+      "stashed": {
+        "type": "boolean"
+      },
+      "stashConflict": {
+        "type": "boolean",
+        "description": "stash pop 时是否冲突, true 时需手动解决"
+      },
+      "message": {
+        "type": "string"
+      },
+      "error": {
+        "type": "string"
+      }
     }
   }
 }

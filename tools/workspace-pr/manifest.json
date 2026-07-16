@@ -1,7 +1,7 @@
 {
   "id": "workspace-pr",
   "name": "Submit Workspace PR",
-  "type": "execute",
+  "type": "workspace",
   "description": "将工作空间的变更提交（git commit）并推送到共享裸库，然后创建 Push Request 等待审核。用于 Person 完成文档或代码编写后提交成果。",
   "version": "1.0.0",
   "handler": "workspace-pr",
@@ -43,19 +43,43 @@
         "default": "main"
       }
     },
-    "required": ["workspacePath", "branch", "commitMessage", "summary", "companyId", "projectId", "personId"]
+    "required": [
+      "workspacePath",
+      "branch",
+      "commitMessage",
+      "summary",
+      "companyId",
+      "projectId",
+      "personId"
+    ]
   },
   "outputSchema": {
     "type": "object",
     "properties": {
-      "success": { "type": "boolean" },
-      "prId": { "type": "string" },
-      "prStatus": { "type": "string" },
-      "branch": { "type": "string" },
-      "targetBranch": { "type": "string" },
-      "workspacePath": { "type": "string" },
-      "duration": { "type": "number" },
-      "error": { "type": "string" }
+      "success": {
+        "type": "boolean"
+      },
+      "prId": {
+        "type": "string"
+      },
+      "prStatus": {
+        "type": "string"
+      },
+      "branch": {
+        "type": "string"
+      },
+      "targetBranch": {
+        "type": "string"
+      },
+      "workspacePath": {
+        "type": "string"
+      },
+      "duration": {
+        "type": "number"
+      },
+      "error": {
+        "type": "string"
+      }
     }
   }
 }

@@ -1,7 +1,7 @@
 {
   "id": "file-write",
   "name": "Write File",
-  "type": "storage",
+  "type": "workspace",
   "description": "将内容写入当前任务绑定的项目工作目录。AI 必须在系统提示词给出的 projectWorkspacePath 范围内提供 filePath；越界路径会被沙箱拒绝。写入后需配合 workspace_pr 工具提交推送。",
   "version": "1.0.0",
   "handler": "file-write",
@@ -20,20 +20,38 @@
       "encoding": {
         "type": "string",
         "description": "文件编码，默认 utf-8",
-        "enum": ["utf-8", "utf8", "ascii", "base64"],
+        "enum": [
+          "utf-8",
+          "utf8",
+          "ascii",
+          "base64"
+        ],
         "default": "utf-8"
       }
     },
-    "required": ["filePath", "content"]
+    "required": [
+      "filePath",
+      "content"
+    ]
   },
   "outputSchema": {
     "type": "object",
     "properties": {
-      "success": { "type": "boolean" },
-      "filePath": { "type": "string" },
-      "bytesWritten": { "type": "number" },
-      "duration": { "type": "number" },
-      "error": { "type": "string" }
+      "success": {
+        "type": "boolean"
+      },
+      "filePath": {
+        "type": "string"
+      },
+      "bytesWritten": {
+        "type": "number"
+      },
+      "duration": {
+        "type": "number"
+      },
+      "error": {
+        "type": "string"
+      }
     }
   }
 }

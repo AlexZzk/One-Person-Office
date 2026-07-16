@@ -1,7 +1,7 @@
 {
   "id": "file-read",
   "name": "Read File",
-  "type": "storage",
+  "type": "workspace",
   "description": "读取当前任务工作空间内的文件内容, 带行号返回。支持 offsetLine / limit 分页防止巨型文件刷爆 context。沙箱限定在 projectWorkspacePath 内, 越界拒绝。AI 写代码前应先 file-list 看结构, 再 file-read 看具体文件。",
   "version": "1.0.0",
   "handler": "file-read",
@@ -25,27 +25,50 @@
       },
       "encoding": {
         "type": "string",
-        "enum": ["utf-8", "utf8", "ascii", "base64"],
+        "enum": [
+          "utf-8",
+          "utf8",
+          "ascii",
+          "base64"
+        ],
         "default": "utf-8"
       }
     },
-    "required": ["filePath"]
+    "required": [
+      "filePath"
+    ]
   },
   "outputSchema": {
     "type": "object",
     "properties": {
-      "success": { "type": "boolean" },
-      "filePath": { "type": "string" },
+      "success": {
+        "type": "boolean"
+      },
+      "filePath": {
+        "type": "string"
+      },
       "content": {
         "type": "string",
         "description": "形如 '<lineNo>\\t<text>' 的多行字符串"
       },
-      "startLine": { "type": "number" },
-      "endLine": { "type": "number" },
-      "totalLines": { "type": "number" },
-      "truncated": { "type": "boolean" },
-      "hint": { "type": "string" },
-      "error": { "type": "string" }
+      "startLine": {
+        "type": "number"
+      },
+      "endLine": {
+        "type": "number"
+      },
+      "totalLines": {
+        "type": "number"
+      },
+      "truncated": {
+        "type": "boolean"
+      },
+      "hint": {
+        "type": "string"
+      },
+      "error": {
+        "type": "string"
+      }
     }
   }
 }

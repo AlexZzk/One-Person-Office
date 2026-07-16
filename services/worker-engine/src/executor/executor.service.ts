@@ -123,11 +123,15 @@ export class ExecutorService {
     const allToolDescriptions = await this.toolService
       .getToolDescriptionsForPerson(person.id)
       .catch(() => [] as string[])
+    // 工具面收缩: 交付 PR 由根任务完成时系统自动创建 (autoDeliverRootTodo),
+    // workspace-pr 不再展示给 LLM (handler 保留供系统内部调用), 减少提示词噪音与误用。
+    const HIDDEN_FROM_LLM = new Set(['workspace-pr'])
     // 形如 "Read File [file-read]: ..." 中间用 "[handler]" 标记 handler id, 按 forbiddenTools 滤掉
     const toolDescriptions = allToolDescriptions.filter(desc => {
       const m = desc.match(/\[([^\]]+)\]:/)
       const handler = m?.[1]
       if (!handler) return true
+      if (HIDDEN_FROM_LLM.has(handler)) return false
       return !jobProfile.forbiddenTools.includes(handler)
     })
 
@@ -1075,6 +1079,7 @@ export class ExecutorService {
       summary: this.sanitizeResult(result),
       companyId: workspace.companyId,
       projectId: workspace.projectId,
+      codeRepoId: workspace.codeRepoId,
       personId: person.id,
       taskId: todo.id,
       targetBranch: 'main',
@@ -1082,6 +1087,20 @@ export class ExecutorService {
     const out = (prOutput as any)?.data ?? {}
     if (out.success) {
       this.logger.log(`[Executor] auto-deliver PR created todo=${todo.id} pr=${out.prId}`)
+
+      // F1 需求状态流转: 交付 PR 已创建 → 需求进入 reviewing (合并后 company-service 置 done)
+      if (workspace.requirementId) {
+        try {
+          const res = await fetch(
+            `${workspace.companyServiceUrl}/companies/${workspace.companyId}/requirements/${workspace.requirementId}`,
+            { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'reviewing' }) },
+          )
+          if (res.ok) this.logger.log(`[Executor] requirement ${workspace.requirementId} → reviewing (delivery PR opened)`)
+        } catch (err: any) {
+          this.logger.warn(`[Executor] requirement reviewing-flip failed: ${err?.message}`)
+        }
+      }
+
       return `📦 交付 PR 已创建 (id=${out.prId}, 分支 ${branch} → main)${out.idempotentHit ? ' [已存在,复用]' : ''}。请在"推送请求"页审核; 通过后代码合入公司主库。`
     }
     this.logger.log(`[Executor] auto-deliver skipped todo=${todo.id}: ${out.error ?? 'unknown'}`)
@@ -1353,6 +1372,14 @@ export class ExecutorService {
       return 'TOOL_FAILED: No toolId provided'
     }
 
+    // 工具面收缩: 交付 PR 全自动 (file-write 自动推分支, 根任务完成自动开 PR)。
+    // LLM 主动调 workspace-pr 一律拦下并解释, 防止重复 PR / 提前交付。
+    if (action.toolId === 'workspace-pr') {
+      return 'TOOL_UNAVAILABLE: workspace-pr is system-managed now. ' +
+        'Your file-write calls auto-commit & push to the task branch, and the delivery PR to main is created ' +
+        'automatically when the ROOT task completes. Just finish your work and use complete — no manual PR needed.'
+    }
+
     // M0.2 / M5.3 Phase 6: 沙箱注入 (file-write / file-read / file-list / file-search 共用).
     // 单一事实源修复: 任务解析不到 codeRepo 时不再静默退到 workersBasePath/_local/<slug>
     // 私有沙箱 — 那里的产出不进 git, 队友和用户永远看不到 ("说完成了文档却找不到"的根因之一)。
@@ -1447,11 +1474,18 @@ export class ExecutorService {
     }
   }
 
-  /** create_subtodo: 拆分子任务，原 Todo 标记为 done */
+  /**
+   * create_subtodo: 给自己拆一个子任务。
+   *
+   * R2 修复: 此前的语义是"创建新任务 + 把原任务直接标 done" —— 任务树在这里断裂:
+   * 委派方收到的是虚假的完成信号, 根任务这样"拆分"还会跳过自动交付 PR 环节。
+   * 现在与 delegate 统一为真正的父子结构: 父任务进 waiting_for_subtasks 等待,
+   * 子任务完成后经 unblockParentIfReady 唤醒父任务继续 (含最终 complete + 交付)。
+   */
   private async handleCreateSubtodo(person: DbPersonWithRelations, todo: DbTodo, action: WorkerAction): Promise<void> {
     if (!action.title) return
 
-    await this.store.createTodo({
+    const sub = await this.store.createTodo({
       personId: person.id,
       title: action.title,
       description: action.description,
@@ -1460,16 +1494,29 @@ export class ExecutorService {
       sourceType: 'SELF',
       sourceId: todo.id,
       sourcePersonId: todo.sourcePersonId,
+      // 协作上下文继承: 子任务完成回报仍回到父任务的会话
+      chatId: todo.chatId,
+      sessionId: todo.sessionId,
       // M5.3: 自分裂的子任务继承父任务的项目/需求/代码仓
       projectId: todo.projectId,
       requirementId: (todo as any).requirementId ?? null,
       codeRepoId: (todo as any).codeRepoId ?? null,
+      // R2: 真正的父子结构 (与 delegate 一致, 只是受派人是自己)
+      parentTodoId: todo.id,
+      delegatedByPersonId: person.id,
       interruptable: true,
       dueAt: null,
+      branch: (todo as any).branch ?? null,
     })
 
-    await this.finishTodo(todo.id, 'done')
-    this.logger.log(`[Executor] create_subtodo "${action.title}" for person=${person.name}`)
+    const currentWaiting = this.parseWaitingIds(todo.waitingForTodoIds)
+    const nextWaiting = currentWaiting.includes(sub.id) ? currentWaiting : [...currentWaiting, sub.id]
+    await this.store.updateTodo(todo.id, {
+      status: 'waiting_for_subtasks',
+      waitingForTodoIds: JSON.stringify(nextWaiting),
+    })
+
+    this.logger.log(`[Executor] create_subtodo "${action.title}" for person=${person.name} (parent=${todo.id} → waiting_for_subtasks)`)
   }
 
   /**
@@ -1745,7 +1792,34 @@ export class ExecutorService {
         this.logger.warn(`[Executor] PR_REVIEW todo=${todo.id} pr=${todo.sourceId} not found, skipping prReview`)
         return undefined
       }
-      const diffUrl = `${baseUrl}/companies/${workspace.companyId}/workspace/push-requests/${todo.sourceId}/diff`
+
+      // 工具三分类改造: diff 由 executor 预取注入 prompt。
+      // 此前让 AI 用 http-request 调平台 API 拉 diff — connector 工具现在禁止访问
+      // 平台内部服务, 且注入省一次工具往返。超长 diff 截断防 token 爆。
+      const DIFF_MAX_CHARS = 24_000
+      let diffText: string | undefined
+      let commitLog: string | undefined
+      let diffError: string | undefined
+      try {
+        const diffUrl = `${baseUrl}/companies/${workspace.companyId}/workspace/push-requests/${todo.sourceId}/diff`
+        const diffRes = await fetch(diffUrl)
+        if (diffRes.ok) {
+          const d = await diffRes.json() as { gitDiff?: string; commitLog?: string; error?: string }
+          if (d.error) {
+            diffError = d.error
+          } else {
+            const raw = d.gitDiff ?? ''
+            diffText = raw.length > DIFF_MAX_CHARS
+              ? raw.slice(0, DIFF_MAX_CHARS) + `\n... [diff truncated at ${DIFF_MAX_CHARS} chars — inspect remaining files via file-read]`
+              : raw
+            commitLog = (d.commitLog ?? '').slice(0, 2_000) || undefined
+          }
+        } else {
+          diffError = `diff API ${diffRes.status}`
+        }
+      } catch (err: any) {
+        diffError = err?.message ?? String(err)
+      }
 
       // 解析 reviewer 名字 (尽量友好,失败用 id)
       let requiredReviewerNames: string[] | undefined
@@ -1764,7 +1838,9 @@ export class ExecutorService {
         sourceBranch: pr.sourceBranch ?? '',
         targetRef: pr.targetRef ?? 'main',
         authorPersonName: pr.personName ?? undefined,
-        diffUrl,
+        diffText,
+        commitLog,
+        diffError,
         reviewPolicy: policy ? {
           minReviewers: Math.max(1, Number(policy.minReviewers ?? 1)),
           requiredReviewerNames,
@@ -2236,27 +2312,22 @@ export class ExecutorService {
    * 找到或创建两人之间的 Direct Chat（内联实现，无需依赖 ChatService）。
    */
   /**
-   * 决定本次委派的协作通道.
+   * 决定本次委派的协作通道 — R3 简化: 委派一律进协作群。
    *
-   * 规则:
-   *   1. 找父任务现有的 active 子任务 (即将成为新子任务的兄弟).
-   *      "active" = 未 terminal (terminal = done/cancelled/deferred).
-   *   2. 没有兄弟 (第一次委派) → 用 PM↔新受派人 的 Direct Chat. 简单, 不开群.
-   *   3. 有兄弟 → 升级到协作群聊 (chat.type='group',
-   *      name='_coord:<parentTodoId>'):
-   *        - 如群已存在, 把新受派人加入 (若不在);
-   *        - 如群不存在, 创建群, 成员 = PM + 现有兄弟受派人 + 新受派人,
-   *          并把现有兄弟子任务的 chatId 迁到这个群 (使过程消息汇聚).
-   *   4. 返回 { chat, sessionId, isGroup }, 调用方据此决定提示词措辞.
+   * 此前"首次委派走 1v1 直聊、第二次委派升级建群 + 子任务迁移"的逻辑复杂且
+   * 让协作过程对用户不可见 (钻进私聊)。现在统一为:
+   *   1. 任务源头本来就是群聊 (用户建的需求群) → 直接用它, 受派人不在群则拉入
+   *   2. 已有本任务的 `_coord:` 协作群 → 用它, 拉入新受派人 + 未入群的人类主管
+   *   3. 都没有 → 首次委派即创建协作群 (委派方 + 受派人 + 源会话里的人类主管)
+   *
+   * 返回的 isGroup 恒为 true (保留字段以兼容调用方措辞逻辑)。
    */
   private async acquireDelegationChat(
     parentTodo: DbTodo,
     delegator: DbPersonWithRelations,
     newAssignee: { id: string; name: string },
   ): Promise<{ chat: any; sessionId: string | null; isGroup: boolean }> {
-    // 群聊协作修复: 任务源头本来就是群聊 (用户建的需求群, 成员齐全) 时,
-    // 直接用它作为协作通道 — 委派/过程/汇报全部发生在用户眼前的群里,
-    // 而不是第一次委派先落进 1v1 私聊。受派人不在群则拉入。
+    // 1. 任务源头就是群聊 → 直接用 (委派/过程/汇报全部发生在用户眼前的群里)
     if (parentTodo.chatId) {
       const originChat = await this.store.findChat(parentTodo.chatId).catch(() => null)
       if (originChat && originChat.type === 'group'
@@ -2272,78 +2343,31 @@ export class ExecutorService {
       }
     }
 
-    // BUG-FIX: 之前只看 waitingForTodoIds (活跃兄弟). 顺序委派时第一个子任务可能已完成,
-    // waitingIds=[] → 永远走 direct chat, 即便 PM 已派了 N 个不同人也建不出群。
-    // 改为: 看父任务下所有曾派出过的子任务(含已完成),只要曾经存在 ≥1 个不同受派人, 就建协作群。
-    const allChildren = await this.store.findChildTodos(parentTodo.id).catch(() => [] as DbTodo[])
-    const siblings: DbTodo[] = allChildren.filter(t => t.personId !== newAssignee.id)
-    // 优先把活跃的(未 terminal)兄弟用于"群内迁移"; 已完成的兄弟仅贡献其受派人入群
-    const terminal = new Set(['done', 'cancelled', 'deferred', 'rejected'])
-    const activeSiblings = siblings.filter(s => !terminal.has(s.status))
-
-    // Bug-fix(群聊): 父任务源会话里若有人类主管在旁观 (用户给 PM 下的需求),
-    // 即便是第一次委派也应拉群, 让主管全程可见 —— "增加第三个人时拉入群聊",
-    // 而不是钻进 PM↔dev 私聊把用户排除在外。
     const humanStakeholders = await this.collectOriginHumanStakeholders(parentTodo, delegator.id, newAssignee.id)
 
-    // 情况 A: 父任务下从未派过别人 且 无人类主管旁观 → 纯 2 人直聊
-    if (siblings.length === 0 && humanStakeholders.length === 0) {
-      const chat = await this.findOrCreateDirectChat(delegator.id, newAssignee.id)
-      const sessionId = await this.ensureSession(chat.id, delegator.id)
-      return { chat, sessionId, isGroup: false }
-    }
-
-    // 情况 B: 多协作者 (≥2 次委派) 或 有人类主管旁观 → 协作群聊
+    // 2. 已有协作群 → 拉入新受派人 + 人类主管
     let group = await this.store.findCoordinationGroupChat(parentTodo.id)
-
-    if (!group) {
-      // 新建群: PM + 所有曾经/正在协作的受派人 + 新受派人 + 人类主管
-      const memberIds = new Set<string>([delegator.id, newAssignee.id, ...humanStakeholders])
-      for (const s of siblings) memberIds.add(s.personId)
-
-      // name 编码: '_coord:<parentTodoId>|<父任务标题截断>'.
-      // findCoordinationGroupChat 走前缀匹配; 前端展示时拆出 title 显示 "协作: <title>".
-      const safeTitle = (parentTodo.title ?? '协作任务').replace(/[\r\n|]/g, ' ').slice(0, 60)
-      group = await this.store.createChat({
-        type: 'group',
-        name: `_coord:${parentTodo.id}|${safeTitle}`,
-        participantIds: Array.from(memberIds),
-        createdByPersonId: delegator.id,
-        ...(parentTodo.projectId ? { projectId: parentTodo.projectId } : {}),
-      })
-
-      // 迁移现有"活跃"兄弟子任务的 chatId / sessionId → 群聊
-      // (已完成的兄弟保留原 chatId, 没必要再搬历史)
-      const groupSessionId = await this.ensureSession(group.id, delegator.id)
-      for (const s of activeSiblings) {
-        if (s.chatId !== group.id) {
-          await this.store.updateTodo(s.id, {
-            chatId: group.id,
-            sessionId: groupSessionId,
-          })
-          // 在群里贴一条简短迁移提示, 让群成员知道这是历史子任务被并进来
-          await this.store.createChatMessage({
-            chatId: group.id,
-            sessionId: groupSessionId,
-            fromPersonId: delegator.id,
-            toPersonId: s.personId,
-            content: `(系统) 因新增协作者, 此前派给 @${(await this.store.findPersonBasic(s.personId).catch(() => null))?.name ?? s.personId} 的子任务「${s.title}」改到本群协作.`,
-            intent: 'NOTIFY',
-            mentionedIds: [s.personId],
-            relayDepth: 0,
-          }).catch(() => {})
-        }
-      }
-      await this.store.touchChat(group.id)
-      this.logger.log(`[Executor] coordinationGroup created parent=${parentTodo.id} chat=${group.id} members=${Array.from(memberIds).length}`)
-    } else {
-      // 群已存在: 把新受派人 + 尚未在群的人类主管加进去
+    if (group) {
       for (const pid of [newAssignee.id, ...humanStakeholders]) {
         if (group.participants.some(p => p.personId === pid)) continue
         await this.store.addChatParticipant(group.id, pid, 'member').catch(err => {
           this.logger.warn(`[Executor] addChatParticipant failed group=${group!.id} person=${pid}: ${err?.message}`)
         })
       }
+    } else {
+      // 3. 首次委派即建群: 委派方 + 受派人 + 人类主管
+      // name 编码: '_coord:<parentTodoId>|<父任务标题截断>'.
+      // findCoordinationGroupChat 走前缀匹配; 前端展示时拆出 title 显示 "协作: <title>".
+      const safeTitle = (parentTodo.title ?? '协作任务').replace(/[\r\n|]/g, ' ').slice(0, 60)
+      group = await this.store.createChat({
+        type: 'group',
+        name: `_coord:${parentTodo.id}|${safeTitle}`,
+        participantIds: Array.from(new Set([delegator.id, newAssignee.id, ...humanStakeholders])),
+        createdByPersonId: delegator.id,
+        ...(parentTodo.projectId ? { projectId: parentTodo.projectId } : {}),
+      })
+      await this.store.touchChat(group.id)
+      this.logger.log(`[Executor] coordinationGroup created parent=${parentTodo.id} chat=${group.id}`)
     }
 
     const sessionId = await this.ensureSession(group.id, delegator.id)

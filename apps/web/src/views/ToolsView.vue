@@ -1,16 +1,15 @@
 <template>
   <div class="tools-view">
-    <!-- Header -->
-    <div class="tools-header">
-      <div class="header-left">
-        <h2 class="header-title">工具</h2>
-        <span class="header-count">{{ tools.length }} 个 · 内置工具全员默认可用，角色负责边界</span>
+    <!-- Header: 与其它页面统一的 page-header 模式 -->
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">工具</h1>
+        <p class="page-subtitle">{{ tools.length }} 个能力 · 按作用域分为 工作空间 / 系统能力 / 外部连接 三类</p>
       </div>
     </div>
 
-    <!-- Content -->
-    <div class="tools-content">
-      <!-- Left: tool list -->
+    <div class="tools-layout">
+      <!-- Left: grouped tool list -->
       <div class="tool-list">
         <div v-if="loading" class="tool-list-loading">
           <el-skeleton :rows="4" animated />
@@ -20,28 +19,38 @@
             <div class="empty-hint">工具通过 tools/ 目录中的 manifest.json 自动注册，重启服务后生效。</div>
           </el-empty>
         </div>
-        <div
-          v-for="tool in tools"
-          :key="tool.id"
-          class="tool-card"
-          :class="{ selected: selectedId === tool.id, disabled: !tool.enabled }"
-          @click="selectTool(tool)"
-        >
-          <div class="tool-card-header">
-            <el-tag :type="typeColor(tool.type)" size="small" class="tool-type-tag">{{ typeLabel(tool.type) }}</el-tag>
-            <el-tag v-if="needsConfig(tool)" size="small" type="warning" class="builtin-tag">需凭证</el-tag>
-            <el-switch
-              :model-value="tool.enabled"
-              @change="(v: boolean) => toggleEnabled(tool, v)"
-              size="small"
-              style="margin-left: auto"
-              @click.stop
-            />
-          </div>
-          <div class="tool-card-name">{{ tool.name }}</div>
-          <div class="tool-card-handler">{{ tool.handler }}</div>
-          <div class="tool-card-desc">{{ tool.description }}</div>
-        </div>
+        <template v-else>
+          <template v-for="group in groupedTools" :key="group.id">
+            <div v-if="group.tools.length" class="group-header">
+              <span class="group-dot" :class="`dot-${group.id}`" />
+              <span class="group-name">{{ group.label }}</span>
+              <span class="group-desc">{{ group.desc }}</span>
+            </div>
+            <div
+              v-for="tool in group.tools"
+              :key="tool.id"
+              class="tool-card"
+              :class="{ selected: selectedId === tool.id, disabled: !tool.enabled }"
+              @click="selectTool(tool)"
+            >
+              <div class="tool-card-header">
+                <span class="tool-card-name">{{ tool.name }}</span>
+                <el-switch
+                  :model-value="tool.enabled"
+                  size="small"
+                  style="margin-left: auto"
+                  @change="(v: boolean) => toggleEnabled(tool, v)"
+                  @click.stop
+                />
+              </div>
+              <div class="tool-card-handler">{{ tool.handler }}</div>
+              <div class="tool-card-badges">
+                <el-tag size="small" :type="accessBadge(tool).type" effect="plain">{{ accessBadge(tool).label }}</el-tag>
+                <el-tag v-if="needsConfig(tool)" size="small" type="warning" effect="plain">需凭证</el-tag>
+              </div>
+            </div>
+          </template>
+        </template>
       </div>
 
       <!-- Right: detail -->
@@ -49,24 +58,33 @@
         <div class="detail-section">
           <div class="detail-title">{{ selected.name }}</div>
           <div class="detail-meta">
-            <el-tag :type="typeColor(selected.type)" size="small">{{ typeLabel(selected.type) }}</el-tag>
-            <el-tag v-if="selected.builtIn" size="small" type="success">内置 · 全员默认可用</el-tag>
-            <el-tag v-else size="small" type="warning">外部 · 需公司启用</el-tag>
+            <el-tag :type="categoryOf(selected) === 'system' ? 'danger' : categoryOf(selected) === 'connector' ? 'warning' : 'success'" size="small">
+              {{ categoryLabel(categoryOf(selected)) }}
+            </el-tag>
+            <el-tag size="small" :type="accessBadge(selected).type" effect="plain">{{ accessBadge(selected).label }}</el-tag>
             <span class="detail-version">v{{ selected.version }}</span>
           </div>
           <div class="detail-desc">{{ selected.description }}</div>
         </div>
 
-        <!-- 访问模型说明 (简化后) -->
+        <!-- 谁能用: 按分类的授权模型说明 -->
         <div class="detail-block access-model">
           <div class="detail-block-label">谁能用</div>
           <div class="access-model-body">
-            <template v-if="selected.builtIn">
-              内置工具无需授权，公司全员可直接使用；<b>按角色收边界</b>——管理岗（PM/CEO/秘书）
-              由 JobProfile 自动禁用实施类工具，无需逐人配置。
+            <template v-if="categoryOf(selected) === 'workspace'">
+              <b>工作空间工具</b>——只作用于当前任务绑定的代码仓沙箱内，天然安全。
+              内置即用、全员默认可用；管理岗（PM/CEO/秘书）由角色（JobProfile）自动收掉写入类工具，无需逐人配置。
+            </template>
+            <template v-else-if="categoryOf(selected) === 'system'">
+              <b>系统能力工具</b>——会触碰本机资源（终端 / 屏幕 / 浏览器），风险较高。
+              全员默认可用但受角色边界约束；shell 命令另有危险命令黑名单拦截。
+            </template>
+            <template v-else-if="categoryOf(selected) === 'connector'">
+              <b>外部连接工具</b>——用于访问外部世界（第三方 API / 网页 / Webhook）。
+              需要凭证时在下方为公司配置一次即全员生效；<b>平台自身服务的地址被防火墙拦截</b>——内部能力一律走执行动作，不经此工具。
             </template>
             <template v-else>
-              外部工具需在下方为公司启用一次；启用后全员可用（同样受角色边界约束）。
+              旧分类工具——建议在 manifest.json 中迁移到 workspace / system / connector 三类之一。
             </template>
           </div>
         </div>
@@ -139,35 +157,41 @@
           <div v-else class="detail-empty">无输入参数</div>
         </div>
 
-        <!-- Quick Execute -->
+        <!-- Quick Execute (开发者调试, 默认折叠) -->
         <div class="detail-block">
-          <div class="detail-block-label">快速执行（调试用）</div>
-          <el-input
-            v-model="executeInput"
-            type="textarea"
-            :rows="5"
-            placeholder='{"command": "ls -la"}'
-            class="execute-input"
-            :disabled="executing"
-          />
-          <el-button
-            type="primary"
-            :loading="executing"
-            :disabled="!selected.enabled"
-            @click="runTool"
-            style="margin-top: 8px; width: 100%"
-          >
-            {{ executing ? '执行中...' : '执行' }}
-          </el-button>
-          <div v-if="executeResult" class="execute-result" :class="{ error: !executeResult.success }">
-            <div class="result-meta">
-              <el-tag :type="executeResult.success ? 'success' : 'danger'" size="small">
-                {{ executeResult.success ? '成功' : '失败' }}
-              </el-tag>
-              <span class="result-duration" v-if="executeResult.duration">{{ executeResult.duration }}ms</span>
-            </div>
-            <pre class="result-body">{{ executeResult.body }}</pre>
-          </div>
+          <el-collapse class="debug-collapse">
+            <el-collapse-item name="debug">
+              <template #title>
+                <span class="detail-block-label" style="margin-bottom:0">开发者调试 · 快速执行</span>
+              </template>
+              <el-input
+                v-model="executeInput"
+                type="textarea"
+                :rows="5"
+                placeholder='{"command": "ls -la"}'
+                class="execute-input"
+                :disabled="executing"
+              />
+              <el-button
+                type="primary"
+                :loading="executing"
+                :disabled="!selected.enabled"
+                @click="runTool"
+                style="margin-top: 8px; width: 100%"
+              >
+                {{ executing ? '执行中...' : '执行' }}
+              </el-button>
+              <div v-if="executeResult" class="execute-result" :class="{ error: !executeResult.success }">
+                <div class="result-meta">
+                  <el-tag :type="executeResult.success ? 'success' : 'danger'" size="small">
+                    {{ executeResult.success ? '成功' : '失败' }}
+                  </el-tag>
+                  <span class="result-duration" v-if="executeResult.duration">{{ executeResult.duration }}ms</span>
+                </div>
+                <pre class="result-body">{{ executeResult.body }}</pre>
+              </div>
+            </el-collapse-item>
+          </el-collapse>
         </div>
 
         <!-- Actions (non-builtin only) -->
@@ -178,11 +202,12 @@
       <div class="tool-detail tool-detail-empty" v-else>
         <el-empty description="选择一个工具查看详情" :image-size="80">
           <div class="empty-guide">
-            <div class="guide-title">工具模型（已简化）</div>
+            <div class="guide-title">工具三分类模型</div>
             <ul class="guide-steps">
-              <li><b>内置工具全员默认可用</b>——不需要逐人授权；管理岗由角色（JobProfile）自动收掉实施类工具。</li>
-              <li><b>凭证在公司配一次</b>即可全员生效；个人覆盖仅在需要独立凭证时使用。</li>
-              <li>新增工具：在 <code>packages/tools-runtime</code> 实现 handler + <code>tools/&lt;name&gt;/manifest.json</code>，重启即自动注册。</li>
+              <li><b>工作空间</b>——文件读写 / 分支同步，只作用于任务绑定的代码仓沙箱内，内置即用。</li>
+              <li><b>系统能力</b>——终端 / 截屏 / 浏览器，触碰本机资源，受角色边界与危险命令黑名单约束。</li>
+              <li><b>外部连接</b>——访问外部 API 与网页；凭证在公司配一次全员生效，平台内部服务被防火墙拦截。</li>
+              <li>新增工具：在 <code>packages/tools-runtime</code> 实现 handler + <code>tools/&lt;name&gt;/manifest.json</code>（type 填三类之一），重启即自动注册。</li>
             </ul>
           </div>
         </el-empty>
@@ -215,6 +240,46 @@ const savingConfig = ref(false)
 
 const selected = computed(() => tools.value.find(t => t.id === selectedId.value) ?? null)
 
+// ── 工具三分类 ───────────────────────────────────────────────────────────────
+
+type Category = 'workspace' | 'system' | 'connector' | 'other'
+
+/** 兼容存量数据: 旧 type 值按 handler/语义映射到新分类 */
+function categoryOf(tool: ToolDTO): Category {
+  const t = tool.type as string
+  if (t === 'workspace' || t === 'system' || t === 'connector') return t
+  // 旧值兜底映射
+  if (t === 'storage' || t === 'vcs') return 'workspace'
+  if (t === 'api') return 'connector'
+  if (t === 'execute') return 'system'
+  return 'other'
+}
+
+function categoryLabel(c: Category) {
+  return ({ workspace: '工作空间', system: '系统能力', connector: '外部连接', other: '其它' } as Record<Category, string>)[c]
+}
+
+const GROUPS: Array<{ id: Category; label: string; desc: string }> = [
+  { id: 'workspace', label: '工作空间', desc: '任务代码仓沙箱内 · 内置即用' },
+  { id: 'system',    label: '系统能力', desc: '触碰本机资源 · 角色受限' },
+  { id: 'connector', label: '外部连接', desc: '访问外部世界 · 公司配凭证' },
+  { id: 'other',     label: '其它',    desc: '未分类（旧格式）' },
+]
+
+const groupedTools = computed(() =>
+  GROUPS.map(g => ({ ...g, tools: tools.value.filter(t => categoryOf(t) === g.id) })),
+)
+
+/** 列表卡片上的授权状态徽章 */
+function accessBadge(tool: ToolDTO): { label: string; type: '' | 'success' | 'warning' | 'info' | 'danger' } {
+  if (!tool.enabled) return { label: '已禁用', type: 'danger' }
+  const c = categoryOf(tool)
+  if (c === 'workspace') return { label: '内置即用', type: 'success' }
+  if (c === 'system') return { label: '角色受限', type: 'warning' }
+  if (c === 'connector') return { label: needsConfig(tool) ? '公司配凭证' : '公司启用', type: 'info' }
+  return { label: tool.builtIn ? '内置' : '外部', type: 'info' }
+}
+
 function schemaToProps(schema: any) {
   const props = schema?.properties ?? {}
   const required = schema?.required ?? []
@@ -236,22 +301,6 @@ const configProps = computed(() => selected.value ? schemaToProps(selected.value
 function needsConfig(tool: ToolDTO) {
   const props = (tool.configSchema as any)?.properties
   return props && Object.keys(props).length > 0
-}
-
-function typeLabel(t: string) {
-  const map: Record<string, string> = {
-    execute: '执行', search: '搜索', api: 'API',
-    storage: '存储', database: '数据库', communication: '通信', custom: '自定义',
-  }
-  return map[t] ?? t
-}
-
-function typeColor(t: string): '' | 'success' | 'warning' | 'info' | 'danger' {
-  const map: Record<string, '' | 'success' | 'warning' | 'info' | 'danger'> = {
-    execute: 'danger', search: 'success', api: '',
-    storage: 'warning', database: 'info', communication: 'success', custom: 'info',
-  }
-  return map[t] ?? 'info'
 }
 
 function selectTool(tool: ToolDTO) {
@@ -369,45 +418,52 @@ onMounted(load)
 
 <style scoped>
 .tools-view {
+  padding: var(--space-8);
   height: 100%;
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 
-.tools-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-4) var(--space-6);
-  background: var(--color-bg-surface);
-  border-bottom: 1px solid var(--color-border);
-  flex-shrink: 0;
-}
-.header-left { display: flex; align-items: baseline; gap: var(--space-3); }
-.header-title { font-size: 16px; font-weight: 600; margin: 0; }
-.header-count { font-size: 12px; color: var(--color-text-tertiary); }
-
-.tools-content {
+.tools-layout {
   display: flex;
   flex: 1;
+  min-height: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-surface);
   overflow: hidden;
 }
 
-/* Left: list */
+/* Left: grouped list */
 .tool-list {
-  width: 300px;
+  width: 320px;
   flex-shrink: 0;
-  border-right: 1px solid var(--glass-border);
+  border-right: 1px solid var(--color-border);
   overflow-y: auto;
   padding: var(--space-3);
-  background: transparent;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
 }
 .tool-list-loading, .tool-list-empty { padding: var(--space-4); }
 .empty-hint { font-size: 11px; color: var(--color-text-tertiary); text-align: center; line-height: 1.5; }
+
+.group-header {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-2) var(--space-1);
+}
+.group-header:first-child { padding-top: var(--space-1); }
+.group-dot { width: 8px; height: 8px; border-radius: 50%; align-self: center; flex-shrink: 0; }
+.dot-workspace { background: var(--color-success); }
+.dot-system    { background: var(--color-danger); }
+.dot-connector { background: var(--color-warning); }
+.dot-other     { background: var(--color-border); }
+.group-name { font-size: 12px; font-weight: 700; color: var(--color-text-primary); }
+.group-desc { font-size: 11px; color: var(--color-text-tertiary); }
+
 .tool-card {
   padding: var(--space-3);
   border: 1px solid var(--color-border);
@@ -419,11 +475,10 @@ onMounted(load)
 .tool-card:hover { border-color: var(--color-primary); box-shadow: var(--shadow-sm); transform: translateY(-1px); }
 .tool-card.selected { border-color: var(--color-primary); background: var(--color-primary-bg); box-shadow: 0 0 0 1px var(--color-primary) inset; }
 .tool-card.disabled { opacity: 0.5; }
-.tool-card-header { display: flex; align-items: center; gap: var(--space-1); margin-bottom: 6px; }
-.tool-type-tag, .builtin-tag { font-size: 10px !important; }
+.tool-card-header { display: flex; align-items: center; gap: var(--space-1); }
 .tool-card-name { font-size: 13px; font-weight: 600; color: var(--color-text-primary); }
-.tool-card-handler { font-size: 11px; color: var(--color-text-tertiary); font-family: var(--font-mono); margin: 2px 0; }
-.tool-card-desc { font-size: 11px; color: var(--color-text-secondary); line-height: 1.4; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.tool-card-handler { font-size: 11px; color: var(--color-text-tertiary); font-family: var(--font-mono); margin: 2px 0 6px; }
+.tool-card-badges { display: flex; gap: var(--space-1); flex-wrap: wrap; }
 
 /* Right: detail */
 .tool-detail {
@@ -431,7 +486,6 @@ onMounted(load)
   overflow-y: auto;
   padding: var(--space-8) var(--space-6);
 }
-/* 内容居中 + 舒适阅读宽度 */
 .tool-detail > * { max-width: 720px; margin-left: auto; margin-right: auto; }
 .tool-detail-empty {
   display: flex;
@@ -439,7 +493,7 @@ onMounted(load)
   justify-content: center;
   max-width: none;
 }
-.empty-guide { text-align: left; margin-top: var(--space-4); max-width: 420px; }
+.empty-guide { text-align: left; margin-top: var(--space-4); max-width: 460px; }
 .guide-title { font-size: 13px; font-weight: 600; margin-bottom: var(--space-2); color: var(--color-text-primary); }
 .guide-steps { margin: 0; padding-left: 20px; }
 .guide-steps li { font-size: 12px; color: var(--color-text-secondary); margin-bottom: var(--space-2); line-height: 1.6; }
@@ -495,6 +549,10 @@ onMounted(load)
 .prop-desc { font-size: 11px; color: var(--color-text-secondary); }
 .prop-default { font-size: 11px; color: var(--color-text-tertiary); margin-top: 2px; }
 .detail-empty { font-size: 12px; color: var(--color-text-tertiary); }
+
+.debug-collapse { border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow: hidden; }
+.debug-collapse :deep(.el-collapse-item__header) { padding: 0 var(--space-3); background: var(--color-bg-base); }
+.debug-collapse :deep(.el-collapse-item__content) { padding: var(--space-3); }
 
 .execute-input :deep(textarea) { font-family: var(--font-mono); font-size: 12px; }
 .execute-result {

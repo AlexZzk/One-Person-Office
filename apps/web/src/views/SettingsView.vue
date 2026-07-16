@@ -35,10 +35,10 @@
             <div class="brand-icon">🦀</div>
             <div>
               <div class="brand-name">ClawOffice</div>
-              <div class="brand-tagline">虚拟员工管理平台 · 基于 AI 的智能组织协作系统</div>
+              <div class="brand-tagline">一人公司 · AI 协作交付平台</div>
               <div class="brand-version">
-                <span class="version-pill">v0.1.0</span>
-                <span class="version-phase">C1 · Company Module</span>
+                <span class="version-pill">v0.9</span>
+                <span class="version-phase">多 Agent 协作 · 需求-项目-代码仓一体化</span>
               </div>
             </div>
           </div>
@@ -50,7 +50,7 @@
             </div>
             <div class="stat-card">
               <div class="stat-label">数据库</div>
-              <div class="stat-value">SQLite · Prisma</div>
+              <div class="stat-value">PostgreSQL · Prisma</div>
             </div>
             <div class="stat-card">
               <div class="stat-label">前端</div>
@@ -58,7 +58,7 @@
             </div>
             <div class="stat-card">
               <div class="stat-label">AI 引擎</div>
-              <div class="stat-value">Claude · GPT</div>
+              <div class="stat-value">多模型接入</div>
             </div>
           </div>
 
@@ -71,26 +71,15 @@
                 刷新
               </el-button>
             </div>
-            <div class="health-row">
-              <div class="health-dot" :class="serviceHealth.person ? 'online' : 'offline'" />
-              <span class="health-name">Person 服务</span>
-              <span class="health-url">:8081</span>
-              <span class="health-status" :class="serviceHealth.person ? 'text-success' : 'text-danger'">
-                {{ serviceHealth.person ? '运行中' : '未连接' }}
+            <div v-for="svc in services" :key="svc.id" class="health-row">
+              <div class="health-dot" :class="dotClass(svc.status)" />
+              <span class="health-name">{{ svc.name }}</span>
+              <span class="health-url">{{ svc.port }}</span>
+              <span class="health-status" :class="statusClass(svc.status)">
+                {{ statusLabel(svc.status) }}
               </span>
             </div>
-            <div class="health-row disabled">
-              <div class="health-dot pending" />
-              <span class="health-name">Gateway</span>
-              <span class="health-url">:8080</span>
-              <span class="health-status text-tertiary">E2 启用</span>
-            </div>
-            <div class="health-row disabled">
-              <div class="health-dot pending" />
-              <span class="health-name">Worker Engine</span>
-              <span class="health-url">:8082</span>
-              <span class="health-status text-tertiary">E3 启用</span>
-            </div>
+            <div class="health-hint">经由 Gateway (:8080) 代理探测；「未连接」通常表示对应服务未启动。</div>
           </div>
         </template>
 
@@ -103,33 +92,30 @@
           <div class="setting-group">
             <div class="setting-item">
               <div class="setting-info">
-                <div class="setting-name">Person 服务地址</div>
-                <div class="setting-desc">Vite dev server 的代理目标；修改需重启前端服务</div>
+                <div class="setting-name">请求入口</div>
+                <div class="setting-desc">前端所有请求经 <code>/api</code> 代理到 Gateway，由 Gateway 路由到各服务</div>
               </div>
               <div class="setting-control">
-                <code class="url-code">http://localhost:8081</code>
+                <code class="url-code">/api → :8080 (Gateway)</code>
               </div>
             </div>
-
             <div class="setting-item">
               <div class="setting-info">
-                <div class="setting-name">请求超时</div>
-                <div class="setting-desc">Axios 超时时间（含 LLM 等长响应），单位：秒</div>
+                <div class="setting-name">路由表</div>
+                <div class="setting-desc">Gateway 按路径前缀分发请求</div>
               </div>
-              <div class="setting-control">
-                <el-input-number
-                  v-model="apiTimeout"
-                  :min="5" :max="300"
-                  size="small"
-                  style="width: 110px"
-                />
+              <div class="setting-control route-table">
+                <div class="route-row"><code>/persons /chats /tools</code><span>→ Person :8081</span></div>
+                <div class="route-row"><code>/companies</code><span>→ Company :8083</span></div>
+                <div class="route-row"><code>/workers</code><span>→ Worker Engine :8082</span></div>
+                <div class="route-row"><code>/office</code><span>→ Virtual Office :8084</span></div>
               </div>
             </div>
           </div>
 
           <div class="info-banner">
             <span>💡</span>
-            <span>当前所有 API 请求通过 Vite 代理转发。E2 Gateway 完成后将统一由 <code>:8080</code> 路由。</span>
+            <span>服务地址通过各服务的环境变量配置（<code>PERSON_SERVICE_URL</code> 等），修改后需重启对应服务。</span>
           </div>
         </template>
 
@@ -143,7 +129,7 @@
             <div class="setting-item">
               <div class="setting-info">
                 <div class="setting-name">主题色</div>
-                <div class="setting-desc">实时生效，刷新后还原（持久化将在 E3 实现）</div>
+                <div class="setting-desc">实时生效，已持久化到本浏览器（localStorage）</div>
               </div>
               <div class="color-swatches">
                 <button
@@ -155,16 +141,6 @@
                   :title="c.label"
                   @click="applyColor(c.value)"
                 />
-              </div>
-            </div>
-
-            <div class="setting-item">
-              <div class="setting-info">
-                <div class="setting-name">侧边栏默认展开</div>
-                <div class="setting-desc">启动时侧边栏初始状态</div>
-              </div>
-              <div class="setting-control">
-                <el-switch v-model="sidebarExpanded" />
               </div>
             </div>
           </div>
@@ -257,7 +233,7 @@
             <div class="setting-item">
               <div class="setting-info">
                 <div class="setting-name danger-label">员工数据</div>
-                <div class="setting-desc">删除所有 Person 及其关联数据（认知配置、技能、Todo 等）</div>
+                <div class="setting-desc">删除所有 Person 及其关联数据（认知配置、Todo 等）</div>
               </div>
               <div class="setting-control">
                 <el-checkbox v-model="clearTargets.persons" />
@@ -303,32 +279,6 @@
           </div>
         </template>
 
-        <!-- ── 路线图 ─────────────────────────────────────────────── -->
-        <template v-if="activeSection === 'roadmap'">
-          <div class="panel-header">
-            <div class="panel-title">开发路线图</div>
-          </div>
-
-          <div class="timeline">
-            <div v-for="(item, i) in roadmap" :key="item.id" class="timeline-item">
-              <div class="timeline-left">
-                <div class="timeline-dot" :class="item.status" />
-                <div v-if="i < roadmap.length - 1" class="timeline-line" />
-              </div>
-              <div class="timeline-body">
-                <div class="timeline-head">
-                  <span class="timeline-name">{{ item.name }}</span>
-                  <span class="timeline-badge" :class="item.status">{{ item.statusLabel }}</span>
-                </div>
-                <div class="timeline-desc">{{ item.desc }}</div>
-                <div v-if="item.features" class="timeline-features">
-                  <span v-for="f in item.features" :key="f" class="feature-tag">{{ f }}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </template>
-
       </div>
     </div>
   </div>
@@ -350,10 +300,7 @@ const identityStore = useIdentityStore()
 
 const activeSection   = ref('about')
 const checking        = ref(false)
-const apiTimeout      = ref(30)
-const sidebarExpanded = ref(true)
-const selectedColor   = ref('#5E6AD2')
-const serviceHealth   = ref({ person: false })
+const selectedColor   = ref(localStorage.getItem('claw-primary-color') ?? '#5E6AD2')
 const clearing        = ref(false)
 const clearTargets    = ref({ persons: false, companies: false, chats: false })
 
@@ -371,11 +318,46 @@ const sections = [
   { id: 'identity',   label: '我的身份', icon: '👤' },
   { id: 'api',        label: 'API',     icon: '🔌' },
   { id: 'appearance', label: '外观',    icon: '🎨' },
-  { id: 'roadmap',    label: '路线图',  icon: '🗺️' },
   { id: 'danger',     label: '危险区域', icon: '⚠️' },
 ]
 
-onMounted(() => personsStore.fetchAll())
+// ── 服务健康: 经 gateway 代理真实探测四个服务 ─────────────────────────────
+type HealthStatus = 'unknown' | 'checking' | 'online' | 'offline'
+const services = ref<Array<{ id: string; name: string; port: string; probe: string; status: HealthStatus }>>([
+  { id: 'gateway', name: 'Gateway',       port: ':8080', probe: '/health',         status: 'unknown' },
+  { id: 'person',  name: 'Person 服务',    port: ':8081', probe: '/persons',        status: 'unknown' },
+  { id: 'worker',  name: 'Worker Engine', port: ':8082', probe: '/workers/health', status: 'unknown' },
+  { id: 'company', name: 'Company 服务',   port: ':8083', probe: '/companies',      status: 'unknown' },
+])
+
+async function checkHealth() {
+  checking.value = true
+  await Promise.allSettled(services.value.map(async (svc) => {
+    svc.status = 'checking'
+    try {
+      await client.get(svc.probe, { timeout: 5000 })
+      svc.status = 'online'
+    } catch {
+      svc.status = 'offline'
+    }
+  }))
+  checking.value = false
+}
+
+function dotClass(s: HealthStatus) {
+  return { online: 'online', offline: 'offline', checking: 'pending', unknown: 'pending' }[s]
+}
+function statusClass(s: HealthStatus) {
+  return { online: 'text-success', offline: 'text-danger', checking: 'text-tertiary', unknown: 'text-tertiary' }[s]
+}
+function statusLabel(s: HealthStatus) {
+  return { online: '运行中', offline: '未连接', checking: '探测中…', unknown: '—' }[s]
+}
+
+onMounted(() => {
+  personsStore.fetchAll()
+  checkHealth()
+})
 
 const themeColors = [
   { label: 'Indigo（默认）', value: '#5E6AD2' },
@@ -384,51 +366,6 @@ const themeColors = [
   { label: 'Rose',           value: '#E11D48' },
   { label: 'Amber',          value: '#D97706' },
 ]
-
-const roadmap = [
-  {
-    id: 'e1', status: 'done', statusLabel: '已完成',
-    name: 'E1 · Person 模块',
-    desc: 'Person 基础类、7 系统组合模型（Identity / SOUL / Cognition / Memory / Reflection / Relationship / Action）、消息系统（intent 路由）',
-    features: ['CRUD', 'SOUL', 'Cognition', 'TodoItem', 'Chat', 'LLM 抽象层'],
-  },
-  {
-    id: 'ui', status: 'done', statusLabel: '已完成',
-    name: 'UI · 可视化层',
-    desc: '完整前端界面，涵盖 Person 管理、对话、任务、大脑配置、公司管理',
-    features: ['Dashboard', 'Person 列表', '对话窗口', '任务看板', '公司页面', '设置'],
-  },
-  {
-    id: 'e2', status: 'done', statusLabel: '已完成',
-    name: 'C1 · Company 模块',
-    desc: '公司实体管理，Person 入职 · 离职，成员角色与职位，Dashboard 可视化',
-    features: ['公司 CRUD', '成员管理', 'CompanyMember 关系', 'Dashboard 集成'],
-  },
-  {
-    id: 'e3', status: 'planned', statusLabel: '规划中',
-    name: 'E3 · Worker Engine',
-    desc: '异步任务队列，跨 Person 消息通信，Reflection 系统，记忆向量检索',
-    features: ['任务队列', 'Person 互发', 'Reflection', 'pgvector 记忆'],
-  },
-  {
-    id: 'e4', status: 'planned', statusLabel: '规划中',
-    name: 'E4 · Virtual Office',
-    desc: '虚拟办公室空间可视化，AI 自主性（审视心跳），规则引擎，实时协作',
-    features: ['2D 办公室', '自主心跳', 'RULE 模式', 'WebSocket'],
-  },
-]
-
-async function checkHealth() {
-  checking.value = true
-  try {
-    await client.get('/persons?limit=1')
-    serviceHealth.value.person = true
-  } catch {
-    serviceHealth.value.person = false
-  } finally {
-    checking.value = false
-  }
-}
 
 async function confirmClear() {
   const targets = clearTargets.value
@@ -486,14 +423,15 @@ async function confirmClear() {
 function applyColor(color: string) {
   selectedColor.value = color
   document.documentElement.style.setProperty('--color-primary', color)
+  localStorage.setItem('claw-primary-color', color)
 }
 </script>
 
 <style scoped>
 /* ── 页面容器 ─────────────────────────────────────────────────────── */
 .settings-page {
-  padding: var(--space-6) var(--space-8);
-  max-width: 860px;
+  padding: var(--space-8);
+  max-width: 900px;
 }
 
 .settings-layout {
@@ -666,8 +604,7 @@ function applyColor(color: string) {
   border-bottom: 1px solid var(--color-border-light);
   font-size: 13px;
 }
-.health-row:last-child { border-bottom: none; }
-.health-row.disabled { opacity: 0.5; }
+.health-row:last-of-type { border-bottom: none; }
 .health-dot {
   width: 8px; height: 8px;
   border-radius: 50%;
@@ -679,6 +616,7 @@ function applyColor(color: string) {
 .health-name  { flex: 1; color: var(--color-text-primary); font-weight: 500; }
 .health-url   { font-family: var(--font-mono); font-size: 11px; color: var(--color-text-tertiary); }
 .health-status { font-size: 12px; font-weight: 500; min-width: 52px; text-align: right; }
+.health-hint  { font-size: 11px; color: var(--color-text-tertiary); margin-top: var(--space-2); }
 .text-success { color: var(--color-success); }
 .text-danger  { color: var(--color-danger); }
 .text-tertiary { color: var(--color-text-tertiary); }
@@ -699,6 +637,7 @@ function applyColor(color: string) {
 .setting-info { flex: 1; min-width: 0; }
 .setting-name { font-size: 13px; font-weight: 500; color: var(--color-text-primary); }
 .setting-desc { font-size: 12px; color: var(--color-text-tertiary); margin-top: 2px; line-height: 1.4; }
+.setting-desc code { font-family: var(--font-mono); font-size: 11px; background: var(--color-border-light); padding: 1px 4px; border-radius: 3px; }
 .setting-control { flex-shrink: 0; }
 
 .url-code {
@@ -709,6 +648,23 @@ function applyColor(color: string) {
   border-radius: var(--radius-sm);
   padding: 4px 10px;
   color: var(--color-text-secondary);
+}
+
+.route-table { display: flex; flex-direction: column; gap: 4px; }
+.route-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+.route-row code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  background: var(--color-bg-base);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 2px 8px;
 }
 
 .info-banner {
@@ -861,87 +817,4 @@ function applyColor(color: string) {
   font-weight: 500;
 }
 .danger-selected-hint.muted { color: var(--color-text-tertiary); font-weight: 400; }
-
-/* ── 路线图：时间轴 ───────────────────────────────────────────────── */
-.timeline {
-  padding: var(--space-4) var(--space-5);
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-}
-.timeline-item {
-  display: flex;
-  gap: var(--space-4);
-}
-.timeline-left {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  flex-shrink: 0;
-  width: 16px;
-}
-.timeline-dot {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  border: 2px solid transparent;
-  flex-shrink: 0;
-  margin-top: 3px;
-}
-.timeline-dot.done    { background: var(--color-success); border-color: var(--color-success); }
-.timeline-dot.next    { background: var(--color-primary); border-color: var(--color-primary); box-shadow: 0 0 0 3px var(--color-primary-bg); }
-.timeline-dot.planned { background: var(--color-bg-surface); border-color: var(--color-border); }
-.timeline-line {
-  width: 2px;
-  flex: 1;
-  min-height: 16px;
-  background: var(--color-border);
-  margin: 4px 0;
-}
-.timeline-body {
-  flex: 1;
-  padding-bottom: var(--space-5);
-  min-width: 0;
-}
-.timeline-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
-  flex-wrap: wrap;
-}
-.timeline-name {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-.timeline-badge {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 8px;
-  border-radius: var(--radius-full);
-}
-.timeline-badge.done    { background: rgba(34,197,94,.1);  color: var(--color-success); }
-.timeline-badge.next    { background: var(--color-primary-bg); color: var(--color-primary); }
-.timeline-badge.planned { background: var(--color-border-light); color: var(--color-text-tertiary); }
-.timeline-desc {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  line-height: 1.5;
-  margin-bottom: 8px;
-}
-.timeline-features {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-.feature-tag {
-  font-size: 11px;
-  padding: 2px 8px;
-  background: var(--color-bg-base);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-full);
-  color: var(--color-text-secondary);
-  font-family: var(--font-mono);
-}
 </style>

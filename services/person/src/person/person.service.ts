@@ -404,6 +404,36 @@ export class PersonService {
     return this.soulProfileService.deleteProfile(personId)
   }
 
+  /**
+   * 获取 Person 所属公司列表（含工作空间路径）。
+   * R4: 原实现位于 person 服务内的 company 死代码目录 (公司逻辑早已迁到
+   * company-service), 该目录删除后此方法移入 PersonService。
+   */
+  async getPersonCompanies(personId: string) {
+    const path = await import('node:path')
+    const joinPath = (base: string, ...segments: string[]) =>
+      /^[A-Za-z]:[\\/]/.test(base) || base.includes('\\')
+        ? path.win32.join(base, ...segments)
+        : path.posix.join(base, ...segments)
+
+    const memberships = await this.store.findPersonCompanies(personId)
+    return Promise.all(memberships.map(async (m) => {
+      const company = await this.store.findCompany(m.companyId)
+      // sharedWorkspacePath 是根目录，从中派生共享和员工路径
+      const workspaceRoot = company?.sharedWorkspacePath ?? null
+      const workspacePath = m.workspacePath ?? (workspaceRoot ? joinPath(workspaceRoot, 'worker', personId) : undefined)
+      return {
+        companyId: m.companyId,
+        companyName: company?.name ?? m.companyId,
+        memberRole: m.role,
+        memberTitle: m.title ?? undefined,
+        workspacePath,
+        sharedWorkspacePath: workspaceRoot ?? undefined,
+        joinedAt: m.joinedAt,
+      }
+    }))
+  }
+
   // ─── Internal helpers ─────────────────────────────────────────────────────
 
   private async assertExists(id: string) {

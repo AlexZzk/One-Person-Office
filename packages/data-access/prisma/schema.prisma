@@ -608,6 +608,9 @@ model WorkspacePushRequest {
   companyId          String
   personId           String
   projectId          String?  // references Project.id (git-based workflow)
+  /// R4 codeRepo 单轨: PR 的分支实际所在的代码仓 (CodeRepo.id)。
+  /// diff / merge / 交付清单按它解析 bare repo; 为空时回退 项目主仓 → 老路径 share/{projectName}
+  codeRepoId         String?
   projectPath        String
   sourceBranch       String
   targetRef          String

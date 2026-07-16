@@ -20,6 +20,8 @@ export interface WorkspacePrInput {
   companyId: string
   /** 项目 ID */
   projectId: string
+  /** R4 codeRepo 单轨: PR 分支所在的代码仓 (merge/diff 按它解析 bare repo) */
+  codeRepoId?: string
   /** Person ID */
   personId: string
   /** Todo ID（可选，用于页面追踪） */
@@ -52,6 +54,7 @@ export class WorkspacePrHandler implements IToolHandler {
       summary,
       companyId,
       projectId,
+      codeRepoId,
       personId,
       taskId,
       targetBranch = 'main',
@@ -189,6 +192,7 @@ export class WorkspacePrHandler implements IToolHandler {
           body: JSON.stringify({
             personId,
             projectId,
+            codeRepoId: codeRepoId ?? null,
             projectPath: workspacePath,
             sourceBranch: branch,
             targetRef: targetBranch,

@@ -320,12 +320,13 @@ export class CognitionService {
     )
     lines.push('If you need to track work: <action>{"type":"todo","title":"...","description":"...","priority":50}</action>')
     lines.push(
-      'If you need to relay a message to another person: ' +
-      '<action>{"type":"relay","targetPersonName":"...","message":"..."}</action>',
-    )
-    lines.push(
       'If this conversation is complete and no further exchange is needed: ' +
       '<action>{"type":"done"}</action>',
+    )
+    lines.push(
+      'If work involves OTHER colleagues (delegation, coordination, asking them to do something): ' +
+      'do NOT try to message them from chat — create a todo for yourself instead; ' +
+      'the task execution engine will let you delegate and communicate with them properly.',
     )
     lines.push('Never output more than one <action> block. Omit the block entirely if no action is needed.')
     lines.push(

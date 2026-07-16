@@ -16,6 +16,12 @@ if (savedTheme === 'dark' || (!savedTheme && prefersDark)) {
   document.documentElement.classList.add('dark')
 }
 
+// 主题色初始化: 设置页选择的主色持久化在 localStorage, 启动时恢复
+const savedPrimary = localStorage.getItem('claw-primary-color')
+if (savedPrimary && /^#[0-9a-fA-F]{6}$/.test(savedPrimary)) {
+  document.documentElement.style.setProperty('--color-primary', savedPrimary)
+}
+
 const app = createApp(App)
 
 // 注册所有 Element Plus 图标
