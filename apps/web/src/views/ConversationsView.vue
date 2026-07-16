@@ -140,8 +140,11 @@
       </div>
 
       <!-- 有 activeChat 时展示 ChatPanel -->
+      <!-- key 绑定 chat.id: 每个会话独立实例, 避免"等待回复中"等本地状态跨会话泄漏
+           (给 A 发完在等回复时, 切到 B 不应继承 A 的禁发状态) -->
       <template v-else-if="activeChat">
         <ChatPanel
+          :key="activeChat.id"
           :chat="activeChat"
           :supervisor-person-id="identityStore.personId"
           @refresh-chats="refreshChats"

@@ -121,6 +121,9 @@ export class PrismaStore extends IStore {
         ...(data.communicationStyle !== undefined && { communicationStyle: data.communicationStyle }),
         ...(data.memoryEnabled !== undefined && { memoryEnabled: data.memoryEnabled }),
         ...(data.reflectionEnabled !== undefined && { reflectionEnabled: data.reflectionEnabled }),
+        // BUG-FIX: 之前漏了 canCreateProject → "允许自主创建公司项目"开关保存后不落库,
+        // 刷新读回数据库默认值(false), 开关看起来永远关不上/打不开。
+        ...(data.canCreateProject !== undefined && { canCreateProject: data.canCreateProject }),
         ...(cognition && {
           cognition: {
             upsert: {
