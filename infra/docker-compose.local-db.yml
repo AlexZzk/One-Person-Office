@@ -1,0 +1,48 @@
+# 内置 PostgreSQL overlay — 没有现成云数据库时叠加使用:
+#   docker compose -f infra/docker-compose.yml -f infra/docker-compose.local-db.yml up -d
+#
+# 有现成云 PostgreSQL 时不要用本文件, 直接在 .env 里配 DATABASE_URL。
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-clawoffice}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-clawoffice}
+      POSTGRES_DB: ${POSTGRES_DB:-clawoffice}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-clawoffice}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  db-init:
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-clawoffice}:${POSTGRES_PASSWORD:-clawoffice}@postgres:5432/${POSTGRES_DB:-clawoffice}
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  person:
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-clawoffice}:${POSTGRES_PASSWORD:-clawoffice}@postgres:5432/${POSTGRES_DB:-clawoffice}
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  company:
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-clawoffice}:${POSTGRES_PASSWORD:-clawoffice}@postgres:5432/${POSTGRES_DB:-clawoffice}
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  worker-engine:
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-clawoffice}:${POSTGRES_PASSWORD:-clawoffice}@postgres:5432/${POSTGRES_DB:-clawoffice}
+    depends_on:
+      postgres: { condition: service_healthy }
+
+volumes:
+  postgres_data:

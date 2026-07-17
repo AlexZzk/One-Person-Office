@@ -260,6 +260,7 @@ CEO 确认的模型: `CodeRepo` 公司级仓池 + `Project↔CodeRepo` M:N + 新
 ```bash
 pnpm install
 pnpm --filter @claw/shared build      # 构建共享类型
+pnpm --filter @claw/data-access build # 构建共享存储层 (R6 后三服务编译依赖它)
 pnpm db:generate                       # 生成 Prisma client（schema 改了之后必跑）
 pnpm dev:person:file                   # 终端 1 — Person 服务（文件模式）
 pnpm dev:company:file                  # 终端 2 — Company 服务

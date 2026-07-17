@@ -9,6 +9,7 @@ COPY . .
 RUN pnpm install --frozen-lockfile \
     && pnpm --filter @claw/shared build \
     && pnpm --filter @claw/tools-runtime build \
+    && pnpm --filter @claw/data-access build \
     && pnpm db:generate \
     && pnpm --filter @claw/worker-engine build
 ENV NODE_ENV=production

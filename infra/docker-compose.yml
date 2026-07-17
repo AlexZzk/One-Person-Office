@@ -1,42 +1,33 @@
+# ClawOffice — 业务服务编排 (数据库无关)
+#
+# 数据库两种接法 (deploy.sh / deploy.ps1 会自动选择):
+#   1. 内置 PostgreSQL: 叠加 local-db overlay
+#      docker compose -f infra/docker-compose.yml -f infra/docker-compose.local-db.yml up -d
+#   2. 现成云 PostgreSQL: 只用本文件, .env 里配好 DATABASE_URL 即可
+#      docker compose -f infra/docker-compose.yml up -d
+#      (宿主机上的 PG 用 host.docker.internal 代替 localhost)
+#
+# 数据库初始化 (幂等, 首次部署或 schema 变更后执行一次):
+#   docker compose -f ... --profile init run --rm db-init
 name: clawoffice
 
 services:
   # ===========================================================================
-  # 基础设施层
+  # 一次性任务: 同步 Prisma schema 到数据库 (profile=init, 不随 up 启动)
   # ===========================================================================
-
-  postgres:
-    image: pgvector/pgvector:pg16
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-clawoffice}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
-      POSTGRES_DB: ${POSTGRES_DB:-clawoffice}
-    ports:
-      - "5432:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-clawoffice}"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-  redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-    ports:
-      - "6379:6379"
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
+  db-init:
+    build:
+      context: ..
+      dockerfile: infra/docker/person.Dockerfile
+    profiles: ["init"]
+    env_file: ../.env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    working_dir: /app
+    entrypoint: ["pnpm", "db:push"]
 
   # ===========================================================================
-  # 业务服务层（依赖基础设施健康检查通过后启动）
+  # 业务服务层
   # ===========================================================================
 
   person:
@@ -45,12 +36,8 @@ services:
       dockerfile: infra/docker/person.Dockerfile
     restart: unless-stopped
     env_file: ../.env
-    environment:
-      - DATABASE_URL=postgresql://${POSTGRES_USER:-clawoffice}:${POSTGRES_PASSWORD:-password}@postgres:5432/${POSTGRES_DB:-clawoffice}
-      - REDIS_URL=redis://redis:6379
-    depends_on:
-      postgres: { condition: service_healthy }
-      redis:    { condition: service_healthy }
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8081/health"]
       interval: 10s
@@ -64,17 +51,14 @@ services:
     restart: unless-stopped
     env_file: ../.env
     environment:
-      - DATABASE_URL=postgresql://${POSTGRES_USER:-clawoffice}:${POSTGRES_PASSWORD:-password}@postgres:5432/${POSTGRES_DB:-clawoffice}
-      - REDIS_URL=redis://redis:6379
       - COMPANY_PORT=8083
       - PERSON_SERVICE_URL=http://person:8081
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       # company 与 worker-engine 必须共享同一 workspace 文件系统
       # (bare repo 由 company 管理, worker clone / auto-push 由 worker-engine 操作)
       - workspace_data:/workspace
-    depends_on:
-      postgres: { condition: service_healthy }
-      redis:    { condition: service_healthy }
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8083/health"]
       interval: 10s
@@ -88,15 +72,13 @@ services:
     restart: unless-stopped
     env_file: ../.env
     environment:
-      - DATABASE_URL=postgresql://${POSTGRES_USER:-clawoffice}:${POSTGRES_PASSWORD:-password}@postgres:5432/${POSTGRES_DB:-clawoffice}
-      - REDIS_URL=redis://redis:6379
       - PERSON_SERVICE_URL=http://person:8081
       - COMPANY_SERVICE_URL=http://company:8083
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - workspace_data:/workspace
     depends_on:
-      postgres:  { condition: service_healthy }
-      redis:     { condition: service_healthy }
       person:    { condition: service_healthy }
       company:   { condition: service_healthy }
     healthcheck:
@@ -115,7 +97,7 @@ services:
     environment:
       - VIRTUAL_OFFICE_PORT=8084
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8084/health"]
+      test: ["CMD", "curl", "-f", "http://localhost:8084/office/health"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -158,7 +140,5 @@ services:
       - gateway
 
 volumes:
-  postgres_data:
-  redis_data:
   # 公司 workspace (bare repos + worker clones + deliveries), company 与 worker-engine 共享
   workspace_data:

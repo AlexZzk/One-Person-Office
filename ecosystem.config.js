@@ -3,7 +3,7 @@
  *
  * 前置条件（见 docs/deployment.md）：
  *   pnpm install
- *   pnpm --filter @claw/shared build && pnpm --filter @claw/tools-runtime build
+ *   pnpm --filter @claw/shared build && pnpm --filter @claw/data-access build && pnpm --filter @claw/tools-runtime build
  *   pnpm db:generate   # prisma 模式；文件模式可跳过
  *   pnpm -r --filter './services/*' build
  *   pnpm --filter @claw/web build
