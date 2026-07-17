@@ -57,7 +57,7 @@ pnpm install
 pnpm install prisma --save-dev -w
 
 # 3. 编译共享包（必须先于各服务）
-pnpm --filter @claw/shared build
+pnpm --filter @claw/shared build && pnpm --filter @claw/data-access build
 pnpm --filter @claw/data-access build
 ```
 
@@ -545,7 +545,7 @@ COMPANY_SERVICE_URL=http://localhost:8083
 
 **解决**：
 ```bash
-pnpm --filter @claw/shared build
+pnpm --filter @claw/shared build && pnpm --filter @claw/data-access build
 pnpm --filter @claw/data-access build
 ```
 
