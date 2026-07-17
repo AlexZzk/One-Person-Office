@@ -131,7 +131,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, watch, onMounted, onUnmounted } from 'vue'
 import { Clock, MoreFilled, View, Warning } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import * as personsApi from '@/api/persons'
@@ -222,6 +222,16 @@ let pollTimer: ReturnType<typeof setInterval> | null = null
 onMounted(() => {
   load()
   pollTimer = setInterval(() => silentLoad(), 15_000)
+})
+
+// 切换员工时该组件实例被复用 (activeTab 仍是"待办"), personId prop 变化但不会重挂载,
+// 必须显式监听 prop 重新拉取, 否则会一直显示上一个员工的待办列表。
+watch(() => props.personId, () => {
+  todos.value = []
+  filter.value = ''
+  showDetail.value = false
+  detailTodo.value = null
+  load()
 })
 
 onUnmounted(() => {
